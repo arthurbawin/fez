@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-21
+
+### Fixed
+Fix the BDF coefficients of the first step after restarting with a different time step, without time step adaptation. [#132](https://github.com/arthurbawin/fez/pull/132)
+
 ## [0.0.0] 2026-12-20
 
 ### Fixed

@@ -73,6 +73,16 @@ if(Python3_Interpreter_FOUND)
   set_tests_properties(incompressible_chns/quasi_incompressible_bdf2
     PROPERTIES TIMEOUT 600 PROCESSORS 1
       FIXTURES_REQUIRED "test_dependency/incompressible_chns.executable")
+  add_test(
+    NAME incompressible_chns/quasi_incompressible_stabilized
+    COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/validate_quasi_incompressible.py
+      --solver $<TARGET_FILE:incompressible_chns>
+      --workdir ${CMAKE_CURRENT_BINARY_DIR}/quasi_incompressible_stabilized
+      --suite stabilized)
+  set_tests_properties(incompressible_chns/quasi_incompressible_stabilized
+    PROPERTIES TIMEOUT 900 PROCESSORS 1
+      FIXTURES_REQUIRED "test_dependency/incompressible_chns.executable")
   if(DEAL_II_MPIEXEC)
     add_test(
       NAME incompressible_chns/chns_postprocessing_mpi

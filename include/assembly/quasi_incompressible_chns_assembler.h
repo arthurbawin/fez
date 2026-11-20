@@ -6,6 +6,7 @@
 #include <deal.II/base/symmetric_tensor.h>
 #include <deal.II/base/tensor.h>
 #include <parameter_reader.h>
+#include <stabilization_tools.h>
 
 #include <cmath>
 #include <vector>
@@ -61,6 +62,12 @@ namespace Assembly
      * c0 rho~ v + sqrt(rho~) sum_{i>=1} c_i sqrt(rho~^{n+1-i}) v^{n+1-i}, i.e.
      * the BDF2 derivative of sqrt(rho~) v multiplied by sqrt(rho~), and the
      * potential uses the implicit F'(phi) = phi^3 - phi.
+     *
+     * Optional residual-based stabilization (SUPG/PSPG, see
+     * stabilization_residual()) adds element terms built on the strong
+     * residuals of the momentum and phase equations. It is consistent, but
+     * the discrete energy identity above then holds only up to the work of
+     * these terms.
      */
     namespace EnergyStable
     {
@@ -81,6 +88,12 @@ namespace Assembly
         Tensor<1, dim> phase_gradient;
         double         potential = 0.;
         Tensor<1, dim> potential_gradient;
+        // Second derivatives, only used by the strong residuals of the
+        // stabilization terms (zero otherwise).
+        Tensor<1, dim> velocity_laplacian  = {};
+        Tensor<1, dim> velocity_grad_div   = {};
+        double         pressure_laplacian  = 0.;
+        double         potential_laplacian = 0.;
       };
 
       /**
@@ -117,6 +130,7 @@ namespace Assembly
         // Positive viscosity extension eta~(phi) and its derivative.
         double viscosity, viscosity_derivative;
         double mobility, mobility_derivative;
+        double mobility_second_derivative = 0.;
         double alpha;
         // Leading BDF coefficient (1/dt for BDF1).
         double c0;
@@ -129,6 +143,11 @@ namespace Assembly
         Tensor<1, dim> weighted_velocity_history;
         Tensor<1, dim> old_velocity, body_force, source_velocity;
         double source_pressure = 0., source_phase = 0., source_potential = 0.;
+        // Residual-based stabilization, see stabilization_residual(). The
+        // parameters tau are data: the assembler evaluates them at t^n.
+        bool   momentum_stabilization = false, phase_stabilization = false,
+             mass_consistency = false;
+        double tau_momentum = 0., tau_phase = 0.;
       };
 
       template <int dim>
@@ -170,6 +189,7 @@ namespace Assembly
                      "at every quadrature point, including overshoots."));
         d.mobility            = mobility.value;
         d.mobility_derivative = mobility.first_derivative;
+        d.mobility_second_derivative = mobility.second_derivative;
         d.alpha               = (rho1 - rho0) / (rho0 + rho1);
         d.c0                  = coefficients[0];
         // The third coefficient is zero during the BDF1 startup of a BDF2
@@ -347,8 +367,212 @@ namespace Assembly
       }
 
       /**
-       * Volume assembler of the energy-stable scheme, on a fixed mesh and
-       * without stabilization.
+       * Strong residuals of the momentum and phase equations, for the
+       * residual-based stabilization.
+       */
+      template <int dim>
+      struct StrongResiduals
+      {
+        Tensor<1, dim> momentum;
+        double         phase = 0.;
+      };
+
+      /**
+       * Strong residuals at state @p s, with the discrete time derivatives of
+       * the Galerkin form and the manufactured sources, beta = drho/dphi:
+       *
+       *   R_m   = inertia(v) + rho (grad v) v
+       *           + 1/2 (rho div v + beta v.grad phi) v
+       *           - eta~ (lap v + (1 - 2/d) grad div v)
+       *           - 2 eta~' (D(v) - (div v / d) I) grad phi
+       *           + grad p + phi grad mu - rho g + f_v,
+       *   R_phi = c0 phi + sum_{i>=1} c_i phi^{n+1-i} + v.grad phi
+       *           + phi div v - div J + f_phi,
+       *   div J = M' grad phi.(grad mu + alpha grad p)
+       *           + M (lap mu + alpha lap p).
+       *
+       * On simplices, lap p = 0 for a P1 pressure and lap mu = 0 for a P1
+       * potential.
+       */
+      template <int dim>
+      StrongResiduals<dim> strong_residuals(const Field<dim>     &s,
+                                            const PointData<dim> &d)
+      {
+        const auto  &v     = s.velocity;
+        const double div_v = trace(s.velocity_gradient);
+        const auto   deviatoric_strain =
+          symmetrize(s.velocity_gradient) -
+          (div_v / dim) * unit_symmetric_tensor<dim>();
+        const auto w = s.potential_gradient + d.alpha * s.pressure_gradient;
+
+        StrongResiduals<dim> R;
+        R.momentum =
+          inertia(v, d) + d.density * (s.velocity_gradient * v) +
+          0.5 *
+            (d.density * div_v +
+             d.density_derivative * (v * s.phase_gradient)) *
+            v -
+          d.viscosity *
+            (s.velocity_laplacian + (1. - 2. / dim) * s.velocity_grad_div) -
+          2. * d.viscosity_derivative * (deviatoric_strain * s.phase_gradient) +
+          s.pressure_gradient + s.phase * s.potential_gradient -
+          d.density * d.body_force + d.source_velocity;
+        R.phase =
+          d.c0 * s.phase + d.phase_history + v * s.phase_gradient +
+          s.phase * div_v - d.mobility_derivative * (s.phase_gradient * w) -
+          d.mobility *
+            (s.potential_laplacian + d.alpha * s.pressure_laplacian) +
+          d.source_phase;
+        return R;
+      }
+
+      /**
+       * Gateaux derivative of strong_residuals() at @p s in the direction
+       * @p z. rho~ and eta~ are piecewise linear in phi (zero second
+       * derivative); M'' enters through div J.
+       */
+      template <int dim>
+      StrongResiduals<dim>
+      strong_residuals_derivative(const Field<dim>     &s,
+                                  const Field<dim>     &z,
+                                  const PointData<dim> &d)
+      {
+        const auto  &v      = s.velocity;
+        const auto  &dv     = z.velocity;
+        const double div_v  = trace(s.velocity_gradient);
+        const double div_dv = trace(z.velocity_gradient);
+        const double drho   = d.density_derivative * z.phase;
+        const double deta   = d.viscosity_derivative * z.phase;
+        const auto   identity = unit_symmetric_tensor<dim>();
+        const auto   deviatoric_strain =
+          symmetrize(s.velocity_gradient) - (div_v / dim) * identity;
+        const auto ddeviatoric_strain =
+          symmetrize(z.velocity_gradient) - (div_dv / dim) * identity;
+        const double mass_flux_divergence =
+          d.density * div_v + d.density_derivative * (v * s.phase_gradient);
+        const double dmass_flux_divergence =
+          drho * div_v + d.density * div_dv +
+          d.density_derivative *
+            (dv * s.phase_gradient + v * z.phase_gradient);
+        const auto w  = s.potential_gradient + d.alpha * s.pressure_gradient;
+        const auto dw = z.potential_gradient + d.alpha * z.pressure_gradient;
+        // Same linearization of the inertia as in jacobian().
+        const auto dinertia =
+          d.second_order ?
+            d.c0 * d.positive_density * dv +
+              d.positive_density_derivative * z.phase *
+                (d.c0 * v + d.weighted_velocity_history /
+                              (2. * std::sqrt(d.positive_density))) :
+            0.5 * d.c0 *
+              ((d.positive_density + d.old_positive_density) * dv +
+               d.positive_density_derivative * z.phase * v);
+
+        StrongResiduals<dim> dR;
+        dR.momentum =
+          dinertia + drho * (s.velocity_gradient * v) +
+          d.density * (z.velocity_gradient * v + s.velocity_gradient * dv) +
+          0.5 * (dmass_flux_divergence * v + mass_flux_divergence * dv) -
+          deta *
+            (s.velocity_laplacian + (1. - 2. / dim) * s.velocity_grad_div) -
+          d.viscosity *
+            (z.velocity_laplacian + (1. - 2. / dim) * z.velocity_grad_div) -
+          2. * d.viscosity_derivative *
+            (ddeviatoric_strain * s.phase_gradient +
+             deviatoric_strain * z.phase_gradient) +
+          z.pressure_gradient + z.phase * s.potential_gradient +
+          s.phase * z.potential_gradient - drho * d.body_force;
+        dR.phase =
+          d.c0 * z.phase + dv * s.phase_gradient + v * z.phase_gradient +
+          z.phase * div_v + s.phase * div_dv -
+          d.mobility_second_derivative * z.phase * (s.phase_gradient * w) -
+          d.mobility_derivative *
+            (z.phase_gradient * w + s.phase_gradient * dw +
+             z.phase *
+               (s.potential_laplacian + d.alpha * s.pressure_laplacian)) -
+          d.mobility *
+            (z.potential_laplacian + d.alpha * z.pressure_laplacian);
+        return dR;
+      }
+
+      /**
+       * Residual-based stabilization terms, added to residual(s; t) when
+       * enabled, with R = strong_residuals(s, d). With the fine scales
+       * v' = -(tau_m / rho~) R_m and phi' = -tau_phi R_phi:
+       *
+       *   momentum SUPG      + tau_m (R_m, (grad z) v),
+       *   PSPG               - tau_m / rho~ (R_m, grad q),
+       *   mass consistency   + tau_m / rho~ (phi R_m, grad psi),
+       *   phase SUPG         + tau_phi (R_phi, v.grad psi).
+       *
+       * The continuity row is the opposite of the strong equation, hence the
+       * sign of the PSPG term. The mass consistency term is the flux phi v'
+       * in the phase equation: with it, beta (phase) - rho_bar (continuity)
+       * transports the affine density rho = rho_bar + beta phi with v + v',
+       * instead of rho_bar. All terms vanish for q = 1 and psi = 1.
+       * The tau are data; rho~ is evaluated at the current phase.
+       */
+      template <int dim>
+      double stabilization_residual(const Field<dim>           &s,
+                                    const Field<dim>           &t,
+                                    const StrongResiduals<dim> &R,
+                                    const PointData<dim>       &d)
+      {
+        double r = 0.;
+        if (d.momentum_stabilization)
+        {
+          const double tau_over_rho = d.tau_momentum / d.positive_density;
+          r += d.tau_momentum *
+                 (R.momentum * (t.velocity_gradient * s.velocity)) -
+               tau_over_rho * (R.momentum * t.pressure_gradient);
+          if (d.mass_consistency)
+            r += tau_over_rho * s.phase * (R.momentum * t.phase_gradient);
+        }
+        if (d.phase_stabilization)
+          r += d.tau_phase * R.phase * (s.velocity * t.phase_gradient);
+        return r;
+      }
+
+      /**
+       * Exact Gateaux derivative of stabilization_residual() in the direction
+       * @p z, with dR = strong_residuals_derivative(s, z, d). It includes the
+       * variation of the SUPG test functions (grad z) v and v.grad psi with v,
+       * and of 1/rho~ with phi.
+       */
+      template <int dim>
+      double stabilization_jacobian(const Field<dim>           &s,
+                                    const Field<dim>           &t,
+                                    const Field<dim>           &z,
+                                    const StrongResiduals<dim> &R,
+                                    const StrongResiduals<dim> &dR,
+                                    const PointData<dim>       &d)
+      {
+        double r = 0.;
+        if (d.momentum_stabilization)
+        {
+          const double tau_over_rho = d.tau_momentum / d.positive_density;
+          const double dtau_over_rho = -tau_over_rho *
+                                       d.positive_density_derivative *
+                                       z.phase / d.positive_density;
+          r += d.tau_momentum *
+               (dR.momentum * (t.velocity_gradient * s.velocity) +
+                R.momentum * (t.velocity_gradient * z.velocity));
+          r -= (dtau_over_rho * R.momentum + tau_over_rho * dR.momentum) *
+               t.pressure_gradient;
+          if (d.mass_consistency)
+            r += ((dtau_over_rho * s.phase + tau_over_rho * z.phase) *
+                    R.momentum +
+                  tau_over_rho * s.phase * dR.momentum) *
+                 t.phase_gradient;
+        }
+        if (d.phase_stabilization)
+          r += d.tau_phase * (dR.phase * (s.velocity * t.phase_gradient) +
+                              R.phase * (z.velocity * t.phase_gradient));
+        return r;
+      }
+
+      /**
+       * Volume assembler of the energy-stable scheme, on a fixed mesh, with
+       * optional SUPG/PSPG stabilization.
        */
       template <int dim, typename ScratchData, typename CopyData>
       class VolumeAssembler : public AssemblerBase<ScratchData, CopyData>
@@ -365,53 +589,100 @@ namespace Assembly
           {
             const auto s = state(sd, q);
             const auto d = data(sd, q);
+            const bool stabilized =
+              d.momentum_stabilization || d.phase_stabilization;
+            const auto R =
+              stabilized ? strong_residuals(s, d) : StrongResiduals<dim>();
             for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
-              rhs(i) -= sd.JxW_moving[q] * residual(s, shape(sd, q, i), d);
+            {
+              const auto t = shape(sd, q, i);
+              double     r = residual(s, t, d);
+              if (stabilized)
+                r += stabilization_residual(s, t, R, d);
+              rhs(i) -= sd.JxW_moving[q] * r;
+            }
           }
         }
 
         void assemble_matrix(const ScratchData &sd,
                              CopyData          &copy) const override
         {
-          auto                   &matrix = copy.local_matrix();
-          std::vector<Field<dim>> shapes(sd.dofs_per_cell);
+          auto                             &matrix = copy.local_matrix();
+          std::vector<Field<dim>>           shapes(sd.dofs_per_cell);
+          std::vector<StrongResiduals<dim>> dR(sd.dofs_per_cell);
           for (unsigned int q = 0; q < sd.n_q_points; ++q)
           {
             const auto s = state(sd, q);
             const auto d = data(sd, q);
+            const bool stabilized =
+              d.momentum_stabilization || d.phase_stabilization;
             for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
               shapes[i] = shape(sd, q, i);
+            StrongResiduals<dim> R;
+            if (stabilized)
+            {
+              R = strong_residuals(s, d);
+              for (unsigned int j = 0; j < sd.dofs_per_cell; ++j)
+                dR[j] = strong_residuals_derivative(s, shapes[j], d);
+            }
             for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
               for (unsigned int j = 0; j < sd.dofs_per_cell; ++j)
-                matrix(i, j) +=
-                  sd.JxW_moving[q] * jacobian(s, shapes[i], shapes[j], d);
+              {
+                double a = jacobian(s, shapes[i], shapes[j], d);
+                if (stabilized)
+                  a += stabilization_jacobian(
+                    s, shapes[i], shapes[j], R, dR[j], d);
+                matrix(i, j) += sd.JxW_moving[q] * a;
+              }
           }
         }
 
       private:
         static Field<dim> state(const ScratchData &sd, const unsigned int q)
         {
-          return {sd.present_velocity_values[q],
-                  sd.present_velocity_gradients[q],
-                  sd.present_pressure_values[q],
-                  sd.present_pressure_gradients[q],
-                  sd.tracer_values[q],
-                  sd.tracer_gradients[q],
-                  sd.potential_values[q],
-                  sd.potential_gradients[q]};
+          Field<dim> s{sd.present_velocity_values[q],
+                       sd.present_velocity_gradients[q],
+                       sd.present_pressure_values[q],
+                       sd.present_pressure_gradients[q],
+                       sd.tracer_values[q],
+                       sd.tracer_gradients[q],
+                       sd.potential_values[q],
+                       sd.potential_gradients[q]};
+          if (sd.enable_stabilization)
+          {
+            s.velocity_laplacian = sd.present_velocity_laplacians[q];
+            s.velocity_grad_div  = sd.present_velocity_grad_div[q];
+          }
+          if (sd.enable_tracer_stabilization)
+          {
+            s.pressure_laplacian  = sd.present_pressure_laplacians[q];
+            s.potential_laplacian = sd.potential_laplacians[q];
+          }
+          return s;
         }
 
         static Field<dim>
         shape(const ScratchData &sd, const unsigned int q, const unsigned int i)
         {
-          return {sd.phi_u[q][i],
-                  sd.grad_phi_u[q][i],
-                  sd.phi_p[q][i],
-                  sd.grad_phi_p[q][i],
-                  sd.shape_phi[q][i],
-                  sd.grad_shape_phi[q][i],
-                  sd.shape_mu[q][i],
-                  sd.grad_shape_mu[q][i]};
+          Field<dim> t{sd.phi_u[q][i],
+                       sd.grad_phi_u[q][i],
+                       sd.phi_p[q][i],
+                       sd.grad_phi_p[q][i],
+                       sd.shape_phi[q][i],
+                       sd.grad_shape_phi[q][i],
+                       sd.shape_mu[q][i],
+                       sd.grad_shape_mu[q][i]};
+          if (sd.enable_stabilization)
+          {
+            t.velocity_laplacian = sd.laplacian_phi_u[q][i];
+            t.velocity_grad_div  = sd.grad_div_phi_u[q][i];
+          }
+          if (sd.enable_tracer_stabilization)
+          {
+            t.pressure_laplacian  = sd.laplacian_phi_p[q][i];
+            t.potential_laplacian = sd.laplacian_shape_mu[q][i];
+          }
+          return t;
         }
 
         PointData<dim> data(const ScratchData &sd, const unsigned int q) const
@@ -436,6 +707,56 @@ namespace Assembly
           d.source_pressure  = sd.source_term_pressure[q];
           d.source_phase     = sd.source_term_tracer[q];
           d.source_potential = sd.source_term_potential[q];
+
+          // The stabilization parameters are evaluated on the state at t^n:
+          // they do not depend on the unknowns, so the Jacobian stays exact.
+          const auto &stabilization = param.stabilization;
+          if (stabilization.enable_supg || stabilization.enable_tracer_supg)
+          {
+            const double old_phase    = sd.previous_tracer_values.at(0)[q];
+            const auto  &old_velocity = sd.previous_velocity_values.at(0)[q];
+            if (stabilization.enable_supg)
+            {
+              const double clipped = CahnHilliard::tracer_limiter(old_phase);
+              const double kinematic_viscosity =
+                CahnHilliard::linear_mixing(clipped,
+                                            sd.dynamic_viscosity0,
+                                            sd.dynamic_viscosity1) /
+                CahnHilliard::linear_mixing(clipped, sd.density0, sd.density1);
+              // Scalar shape functions of the first velocity component, at q.
+              std::vector<Tensor<1, dim>> grad_scalar_shape(sd.dofs_per_cell);
+              for (unsigned int k = 0; k < sd.dofs_per_cell; ++k)
+                grad_scalar_shape[k] = sd.grad_phi_u[q][k][0];
+              d.tau_momentum = StabilizationTools::compute_tau_supg(
+                sd.time_handler,
+                sd.dofs_per_cell,
+                sd.cell_diameter,
+                param.finite_elements.velocity_degree,
+                kinematic_viscosity,
+                old_velocity,
+                grad_scalar_shape);
+              d.momentum_stabilization = true;
+              d.mass_consistency =
+                stabilization.enable_quasi_incompressible_mass_consistency;
+            }
+            if (stabilization.enable_tracer_supg)
+            {
+              // Diffusivity of phi in the Cahn-Hilliard flux near the pure
+              // phases: M F''(+-1) sigma~/eps = 2 M sigma~/eps.
+              const double old_mobility =
+                CahnHilliard::evaluate_mobility(param.cahn_hilliard, old_phase)
+                  .value;
+              d.tau_phase = StabilizationTools::compute_tau_supg(
+                sd.time_handler,
+                sd.dofs_per_cell,
+                sd.cell_diameter,
+                param.finite_elements.tracer_degree,
+                2. * old_mobility * d.well_coefficient,
+                old_velocity,
+                sd.grad_shape_phi[q]);
+              d.phase_stabilization = true;
+            }
+          }
           return d;
         }
 

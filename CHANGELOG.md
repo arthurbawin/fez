@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-11-20
+
+### Added
+Added optional SUPG/PSPG stabilization to the quasi-incompressible CHNS model (`enable supg`, `enable tracer supg`), with a PSPG mass consistency term in the phase equation (`quasi incompressible mass consistency`, default `true`). The stabilization parameters are evaluated at t^n, so the Newton Jacobian stays exact. Equal-order velocity/pressure pairs are accepted with `enable supg`. [#TBD](https://github.com/arthurbawin/fez/pull/TBD)
+
 ## [0.0.0] 2026-11-10
 
 ### Added

@@ -26,11 +26,15 @@ Field<dim> shifted(Field<dim> s, const Field<dim> &z, const double h)
   s.phase_gradient += h * z.phase_gradient;
   s.potential += h * z.potential;
   s.potential_gradient += h * z.potential_gradient;
+  s.velocity_laplacian += h * z.velocity_laplacian;
+  s.velocity_grad_div += h * z.velocity_grad_div;
+  s.pressure_laplacian += h * z.pressure_laplacian;
+  s.potential_laplacian += h * z.potential_laplacian;
   return s;
 }
 
 template <int dim>
-std::vector<Field<dim>> jet_basis()
+std::vector<Field<dim>> jet_basis(const bool with_second_derivatives = false)
 {
   std::vector<Field<dim>> basis;
   for (unsigned int i = 0; i < dim; ++i)
@@ -57,6 +61,24 @@ std::vector<Field<dim>> jet_basis()
                 (k == 1 ? z.phase_gradient : z.potential_gradient))[j] = 1.;
       basis.push_back(z);
     }
+  }
+  if (with_second_derivatives)
+  {
+    for (unsigned int i = 0; i < dim; ++i)
+    {
+      Field<dim> z;
+      z.velocity_laplacian[i] = 1.;
+      basis.push_back(z);
+      z                      = {};
+      z.velocity_grad_div[i] = 1.;
+      basis.push_back(z);
+    }
+    Field<dim> z;
+    z.pressure_laplacian = 1.;
+    basis.push_back(z);
+    z                     = {};
+    z.potential_laplacian = 1.;
+    basis.push_back(z);
   }
   return basis;
 }
@@ -148,6 +170,121 @@ void test()
           << ": BDF1/BDF2 constant/variable-step Jacobians, two mobility laws, "
              "equal/unequal densities and extensions OK"
           << std::endl;
+
+  // Stabilization terms: exact Jacobian against finite differences, with
+  // nonzero second derivatives, sources, both mobility laws, density ratios
+  // 1000 in both directions, clipped phases, BDF1 and BDF2.
+  {
+    Field<dim> a0 = s;
+    for (unsigned int i = 0; i < dim; ++i)
+    {
+      a0.velocity_laplacian[i] = 0.4 - 0.3 * i;
+      a0.velocity_grad_div[i]  = -0.2 + 0.25 * i;
+    }
+    a0.pressure_laplacian  = 0.8;
+    a0.potential_laplacian = -0.6;
+    const auto stabilization_basis = jet_basis<dim>(true);
+    for (const std::string law : {"constant", "degenerate_absolute"})
+    {
+      prm.enter_subsection("Cahn Hilliard");
+      prm.set("mobility model", law);
+      prm.leave_subsection();
+      param.read_parameters(prm);
+      for (const auto rho : std::array<std::array<double, 2>, 2>{
+             {{{1000., 1.}}, {{1., 1000.}}}})
+        for (const double phi : {-1.3, -0.8, 0.2, 0.9, 1.4})
+          for (const std::vector<double> &coefficients :
+               {std::vector<double>{1. / 0.017, -1. / 0.017, 0.},
+                std::vector<double>{1.5 / 0.017, -2. / 0.017, 0.5 / 0.017}})
+          {
+            a0.phase             = phi;
+            const auto make_data = [&](const Field<dim> &a) {
+              auto d = make_point_data(param,
+                                       rho[0],
+                                       rho[1],
+                                       1.3,
+                                       0.07,
+                                       coefficients,
+                                       a.phase,
+                                       0.1,
+                                       old_v,
+                                       body,
+                                       -0.45,
+                                       0.3 * old_v);
+              d.momentum_stabilization = true;
+              d.phase_stabilization    = true;
+              d.mass_consistency       = true;
+              d.tau_momentum           = 3.e-3;
+              d.tau_phase              = 7.e-3;
+              d.source_velocity[0]     = 0.05;
+              d.source_phase           = -0.02;
+              return d;
+            };
+            const auto d = make_data(a0);
+            const auto R = strong_residuals(a0, d);
+            for (const auto &z : stabilization_basis)
+            {
+              const auto dR = strong_residuals_derivative(a0, z, d);
+              for (const auto &t : stabilization_basis)
+              {
+                const auto f = [&](const double h) {
+                  const auto a  = shifted(a0, z, h);
+                  const auto da = make_data(a);
+                  return stabilization_residual(a,
+                                                t,
+                                                strong_residuals(a, da),
+                                                da);
+                };
+                const double h = 1e-3;
+                const double fd =
+                  (-f(2. * h) + 8. * f(h) - 8. * f(-h) + f(-2. * h)) /
+                  (12. * h);
+                check(stabilization_jacobian(a0, t, z, R, dR, d), fd, 1e-7);
+              }
+            }
+          }
+    }
+    deallog << "dim " << dim
+            << ": stabilized Jacobian (SUPG, PSPG, mass consistency, phase "
+               "SUPG) OK"
+            << std::endl;
+
+    // beta (phase row) - rho_bar (continuity row), tested with w (gradient
+    // g), carries the mass flux rho(phi) v' with mass consistency and
+    // rho_bar v' without, where v' = -(tau_m/rho~) R_m.
+    Tensor<1, dim> g;
+    for (unsigned int i = 0; i < dim; ++i)
+      g[i] = 0.3 - 0.2 * i;
+    for (const double phi : {-1.3, -0.95, 0., 0.6, 1.2})
+    {
+      a0.phase = phi;
+      auto d   = make_point_data(param,
+                               1000.,
+                               1.,
+                               1.3,
+                               0.07,
+                               {1. / 0.017, -1. / 0.017},
+                               phi,
+                               0.1,
+                               old_v,
+                               body);
+      d.momentum_stabilization = true;
+      d.tau_momentum           = 3.e-3;
+      const double rho_bar     = 0.5 * (1000. + 1.);
+      Field<dim>   t;
+      t.phase_gradient    = d.density_derivative * g;
+      t.pressure_gradient = -rho_bar * g;
+      const auto   R      = strong_residuals(a0, d);
+      const double flux =
+        d.tau_momentum / d.positive_density * (R.momentum * g);
+      d.mass_consistency = true;
+      check(stabilization_residual(a0, t, R, d), d.density * flux, 1e-12);
+      d.mass_consistency = false;
+      check(stabilization_residual(a0, t, R, d), rho_bar * flux, 1e-12);
+    }
+    deallog << "dim " << dim << ": PSPG mass consistency flux OK"
+            << std::endl;
+  }
 
   // Independently verify the discrete kinetic/free-energy chain rule. The
   // combined energy test is w=v, q=-p, psi=mu, xi=-(phi-old_phi)/dt.

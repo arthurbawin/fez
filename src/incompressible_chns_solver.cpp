@@ -33,8 +33,8 @@ namespace
   /**
    * Check that the parameters are within the scope of the energy-stable
    * quasi-incompressible scheme: fixed mesh, BDF1/BDF2, Taylor-Hood
-   * velocity-pressure pair with equal phase/potential degrees, no
-   * stabilization, closed (no-slip or slip) or periodic boundaries.
+   * velocity-pressure pair (or equal orders with PSPG), closed (no-slip or
+   * slip) or periodic boundaries.
    */
   template <int dim>
   void check_quasi_incompressible_parameters(const ParameterReader<dim> &param,
@@ -61,16 +61,16 @@ namespace
                    time.bdf_starting_step_ratio < 1.),
                 ExcMessage("Quasi-incompressible BDF2 requires "
                            "0 < bdf start step ratio < 1."));
-    AssertThrow(!param.stabilization.enable_supg &&
-                  !param.stabilization.enable_tracer_supg,
-                ExcMessage("Disable SUPG/PSPG stabilization for the "
-                           "quasi-incompressible CHNS Galerkin scheme."));
+    const bool taylor_hood = fe.velocity_degree == fe.pressure_degree + 1;
+    const bool equal_order_pspg =
+      param.stabilization.enable_supg &&
+      fe.velocity_degree == fe.pressure_degree;
     AssertThrow(fe.tracer_degree >= 1 && fe.potential_degree >= 1 &&
-                  fe.pressure_degree >= 1 &&
-                  fe.velocity_degree == fe.pressure_degree + 1,
+                  fe.pressure_degree >= 1 && (taylor_hood || equal_order_pspg),
                 ExcMessage("Quasi-incompressible CHNS requires "
                            "phase/potential degrees >= 1 and a Taylor-Hood "
-                           "velocity/pressure pair (e.g. 2/1)."));
+                           "velocity/pressure pair (e.g. 2/1), or equal "
+                           "velocity/pressure degrees with enable supg."));
     AssertThrow(ch.epsilon_interface > 0. && ch.surface_tension > 0.,
                 ExcMessage("Interface thickness and surface tension must be "
                            "strictly positive."));

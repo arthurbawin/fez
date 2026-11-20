@@ -1588,6 +1588,14 @@ namespace Parameters
                         "Enable SUPG stabilization for the tracer equation in "
                         "the Cahn-Hilliard "
                         "Navier-Stokes equations.");
+      prm.declare_entry(
+        "quasi incompressible mass consistency",
+        "true",
+        Patterns::Bool(),
+        "Quasi-incompressible CHNS with enable supg = true only: add "
+        "(tau_m/rho~)(phi R_m, grad psi) to the phase equation, so that the "
+        "PSPG fine-scale velocity v' = -(tau_m/rho~) R_m transports the "
+        "density rho(phi) rather than its mean (rho_0 + rho_1)/2.");
     }
     prm.leave_subsection();
   }
@@ -1598,6 +1606,8 @@ namespace Parameters
     {
       enable_supg        = prm.get_bool("enable supg");
       enable_tracer_supg = prm.get_bool("enable tracer supg");
+      enable_quasi_incompressible_mass_consistency =
+        prm.get_bool("quasi incompressible mass consistency");
     }
     prm.leave_subsection();
   }

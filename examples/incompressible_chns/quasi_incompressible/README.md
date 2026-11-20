@@ -151,14 +151,14 @@ $\phi^{n+1} = \phi^n$.
 ### Space discretization
 
 The velocity and pressure use a Taylor-Hood pair (e.g. $P_2/P_1$ or
-$Q_2/Q_1$) and the phase and potential use continuous elements of degree
+$Q_2/Q_1$), or equal orders with PSPG (see Stabilization), and the phase and potential use continuous elements of degree
 $\ge 1$. The energy identity below requires the same space for the phase and
 the potential; with different degrees (e.g. a $P_2$ phase and a $P_1$
 potential) the scheme still runs, but the identity no longer holds. The fully
 coupled nonlinear system is solved with Newton's
 
 method and the exact Jacobian; the fields at $t^n$ are fixed during the
-solve. No stabilization is used.
+solve. The SUPG/PSPG stabilization below is optional and off by default.
 
 ### Discrete energy identity
 
@@ -200,6 +200,63 @@ $\phi^3-\phi$. This variant is second order in time, but the energy estimate
 above is not proved for it. The diagnostics report the corresponding BDF2
 modified energies and identity residuals for constant time steps.
 
+### Stabilization
+
+With `enable supg` and/or `enable tracer supg` (`subsection Stabilization`),
+element terms built on the strong residuals are added. The time derivatives in
+these residuals are the discrete ones of the Galerkin scheme
+($\partial_t\to$ `inertia`, BDF phase rate) and the manufactured sources are
+included, so the terms vanish for the exact solution:
+
+$$
+\begin{aligned}
+R_m &= \mathrm{inertia}(\mathbf v) + \rho(\nabla\mathbf v)\mathbf v
+ + \tfrac12\big(\rho\nabla\cdot\mathbf v + \beta\,\mathbf v\cdot\nabla\phi\big)\mathbf v
+ - \tilde\eta\big(\Delta\mathbf v + (1-\tfrac2d)\nabla\nabla\cdot\mathbf v\big)\\
+&\qquad - 2\tilde\eta'\big(\mathbf D(\mathbf v) - \tfrac1d(\nabla\cdot\mathbf v)\mathbf I\big)\nabla\phi
+ + \nabla p + \phi\nabla\mu - \rho\mathbf g,\\
+R_\phi &= D_t\phi + \mathbf v\cdot\nabla\phi + \phi\nabla\cdot\mathbf v - \nabla\cdot\mathbf J,\qquad
+\nabla\cdot\mathbf J = M'\nabla\phi\cdot(\nabla\mu+\alpha\nabla p) + M(\Delta\mu+\alpha\Delta p),
+\end{aligned}
+$$
+
+with $\beta = (\rho_1-\rho_2)/2$. With the fine scales
+$\mathbf v' = -(\tau_m/\tilde\rho)R_m$ and $\phi' = -\tau_\phi R_\phi$, the
+added terms are, on each cell $K$:
+
+| Term | Row | Enabled by |
+|---|---|---|
+| $+\tau_m(R_m, (\mathbf v\cdot\nabla)\mathbf z)_K$ | momentum (SUPG) | `enable supg` |
+| $-(\tau_m/\tilde\rho)(R_m, \nabla q)_K$ | continuity (PSPG, row assembled as $-(C)$) | `enable supg` |
+| $+(\tau_m/\tilde\rho)(\phi R_m, \nabla\psi)_K$ | phase (mass consistency) | `enable supg` and `quasi incompressible mass consistency` (default `true`) |
+| $+\tau_\phi(R_\phi, \mathbf v\cdot\nabla\psi)_K$ | phase (SUPG) | `enable tracer supg` |
+
+The mass consistency term is the flux $\phi\mathbf v'$ of the phase equation.
+With it, $\beta\,$(phase) $+\bar\rho\,$(continuity) gives
+$\partial_t\rho + \nabla\cdot(\rho\mathbf v + \rho\mathbf v' + \beta\phi'\mathbf v) = 0$;
+without it, $\mathbf v'$ carries $\bar\rho = (\rho_1+\rho_2)/2$ instead of
+$\rho$, which in the light phase is a spurious mass flux of about
+$\bar\rho\,\mathbf v'$. All terms vanish for $q = 1$ and $\psi = 1$, so
+$\int\phi$ and $\int\rho$ are conserved as without stabilization.
+
+$\tau_m$ and $\tau_\phi$ follow `StabilizationTools::compute_tau_supg`, with the
+velocity degree and $\nu = \tilde\eta/\tilde\rho$ for $\tau_m$, the phase degree
+and the diffusivity $2M\tilde\sigma/\varepsilon$ for $\tau_\phi$. Both are
+evaluated with $\mathbf v^n$ and $\phi^n$: they do not depend on the unknowns,
+and the Newton Jacobian, which differentiates $1/\tilde\rho(\phi)$, the SUPG
+test functions and both strong residuals, is exact.
+
+Remarks:
+
+- PSPG is optional with Taylor-Hood pairs and required with equal
+  velocity/pressure orders, which are accepted only with `enable supg`.
+- On simplices, $\Delta p = 0$ for a $P_1$ pressure and $\Delta\mu = 0$ for a
+  $P_1$ potential: $R_\phi$ then lacks $M(\Delta\mu + \alpha\Delta p)$, as for
+  any SUPG method on linear elements.
+- The stabilization terms are not sign-definite when tested with
+  $(\mathbf v, -p, \mu, \cdot)$: the energy identity above then holds up to
+  their work, which appears in `energy_balance_residual`.
+
 ## Parameters
 
 In `subsection Cahn Hilliard`:
@@ -215,8 +272,8 @@ In `subsection Cahn Hilliard`:
 | `quasi incompressible periodic box` | periodic rectangle, see above |
 
 The model requires a fixed mesh (no mesh adaptation, no ALE), `scheme = BDF1`
-or `BDF2`, `enable supg = false` and `enable tracer supg = false`, and two
-fluids with positive densities. These requirements are checked at startup.
+or `BDF2`, and two fluids with positive densities. These requirements are
+checked at startup.
 
 ## Outputs
 

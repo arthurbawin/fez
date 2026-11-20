@@ -273,6 +273,9 @@ namespace NavierStokesScratch
       if (enable_pressure_gradients)
         fe_values[pressure].get_function_gradients(current_solution,
                                                    present_pressure_gradients);
+      if (enable_pressure_laplacians)
+        fe_values[pressure].get_function_laplacians(
+          current_solution, present_pressure_laplacians);
       if (enable_stabilization)
       {
         fe_values[velocity].get_function_laplacians(
@@ -323,6 +326,8 @@ namespace NavierStokesScratch
           phi_p[q][k]          = fe_values[pressure].value(k, q);
           if (enable_pressure_gradients)
             grad_phi_p[q][k] = fe_values[pressure].gradient(k, q);
+          if (enable_pressure_laplacians)
+            laplacian_phi_p[q][k] = trace(fe_values[pressure].hessian(k, q));
 
           if (enable_stabilization)
           {
@@ -1291,6 +1296,9 @@ namespace NavierStokesScratch
     // Pressure gradients (values and shape functions) are needed by PSPG and
     // by the quasi-incompressible diffusive flux M (grad mu + alpha grad p).
     bool enable_pressure_gradients;
+    // Pressure Laplacians (values and shape functions) are needed by the
+    // strong phase residual of the stabilized quasi-incompressible model.
+    bool enable_pressure_laplacians;
 
   public:
     unsigned int active_fe_index;
@@ -1351,6 +1359,7 @@ namespace NavierStokesScratch
     std::vector<Tensor<1, dim>>              present_velocity_grad_div;
     std::vector<Tensor<1, dim>>              present_velocity_time_derivatives;
     std::vector<double>                      present_pressure_values;
+    std::vector<double>                      present_pressure_laplacians;
     std::vector<std::vector<Tensor<1, dim>>> previous_velocity_values;
 
     // Current values on faces (each face, each quad node)
@@ -1371,6 +1380,7 @@ namespace NavierStokesScratch
     std::vector<std::vector<Tensor<1, dim>>>          grad_div_phi_u;
     std::vector<std::vector<double>>                  phi_p;
     std::vector<std::vector<Tensor<1, dim>>>          grad_phi_p;
+    std::vector<std::vector<double>>                  laplacian_phi_p;
 
     // Shape functions on faces (each face, quad node and dof)
     std::vector<std::vector<std::vector<Tensor<1, dim>>>> phi_u_face;

@@ -150,15 +150,13 @@ namespace Assembly
                     "initialized with a pseudo-solid update flag.");
 
       // The energy-stable quasi-incompressible scheme replaces the whole
-      // volume assembly. Its solver checks the fixed mesh and the absence of
-      // stabilization, but keep the assembler self-consistent.
+      // volume assembly, including its optional SUPG/PSPG terms. Its solver
+      // checks the fixed mesh, but keep the assembler self-consistent.
       if (CahnHilliard::is_quasi_incompressible_model(param.cahn_hilliard))
       {
-        AssertThrow(!with_moving_mesh && !param.stabilization.enable_supg &&
-                      !param.stabilization.enable_tracer_supg,
+        AssertThrow(!with_moving_mesh,
                     ExcMessage("The energy-stable quasi-incompressible CHNS "
-                               "assembler requires a fixed mesh without "
-                               "stabilization."));
+                               "assembler requires a fixed mesh."));
         assemblers.emplace_back(
           std::make_unique<
             EnergyStable::VolumeAssembler<dim, ScratchData, CopyData>>(param));

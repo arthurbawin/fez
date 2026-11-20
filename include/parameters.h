@@ -821,6 +821,10 @@ namespace Parameters
     // Navier-Stokes systems
     bool enable_tracer_supg;
 
+    // Quasi-incompressible CHNS with enable_supg: add the fine-scale phase
+    // flux phi v' to the phase equation (mass consistency of PSPG)
+    bool enable_quasi_incompressible_mass_consistency;
+
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);
   };

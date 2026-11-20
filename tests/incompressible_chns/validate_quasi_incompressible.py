@@ -4,7 +4,8 @@ Does not launch rising-bubble or phase-separation simulations.
 Only Python's standard library is required. Logs and diagnostics are retained.
 Use --suite physics for pure hydrostatic states and interface relaxation,
 --suite core for BDF1 Jacobians/MMS and the original mass/energy cases,
---suite bdf2 for the extension, or --suite all for all three groups.
+--suite bdf2 for the extension, --suite stabilized for SUPG/PSPG, or
+--suite all for all four groups.
 --mpiexec retains the separate two-rank suite and covers both schemes.
 """
 
@@ -490,11 +491,135 @@ def bdf2_suite(solver, workdir, fixtures):
     bdf2_time_convergence(solver, workdir, fixtures)
 
 
+def set_degrees(text, velocity, pressure, tracer, potential):
+    for name, degree in (("Velocity", velocity), ("Pressure", pressure),
+                         ("Tracer", tracer), ("Potential", potential)):
+        text, count = re.subn(rf"(set {name} degree\s*=\s*)\d+",
+                              rf"\g<1>{degree}", text)
+        assert count == 1, f"Could not set the {name} degree"
+    return text
+
+
+def set_densities(text, rho0, rho1):
+    for fluid, rho in ((0, rho0), (1, rho1)):
+        text, count = re.subn(
+            rf"(subsection Fluid {fluid}\s+set density\s*=\s*)[^\n]+",
+            rf"\g<1>{rho}", text)
+        assert count == 1, f"Could not set the density of fluid {fluid}"
+    return text
+
+
+def with_stabilization(text, supg=True, tracer_supg=True, consistency=True):
+    flag = lambda value: "true" if value else "false"
+    return text + (
+        "\nsubsection Stabilization\n"
+        f"  set enable supg                       = {flag(supg)}\n"
+        f"  set enable tracer supg                = {flag(tracer_supg)}\n"
+        f"  set quasi incompressible mass consistency = {flag(consistency)}\n"
+        "end\n")
+
+
+def space_orders(log):
+    block = log.rsplit("\nL2_norm\n", 1)[1].split("\n\n", 1)[0]
+    rows = [line.split() for line in block.splitlines() if re.match(r"\s*\d", line)]
+    assert len(rows) == 3, "Expected three spatial refinement levels"
+    orders = {}
+    for name, column in (("velocity", 3), ("pressure", 5), ("phase", 7),
+                         ("potential", 9)):
+        errors = [float(row[column]) for row in rows]
+        orders[name] = [math.log2(errors[i] / errors[i + 1]) for i in range(2)]
+    return orders
+
+
+STABILIZED_SPACES = (("p2p1p1p1", (2, 1, 1, 1)), ("p2p1p2p2", (2, 1, 2, 2)),
+                     ("p2p2p2p2", (2, 2, 2, 2)))
+
+
+def stabilized_suite(solver, workdir, fixtures):
+    """SUPG/PSPG: assembled Jacobian, consistency and conservation."""
+    mms = set_densities(
+        (fixtures / "mms_quasi_incompressible_2d.prm").read_text(), 1000, 1)
+
+    # (a) Assembled Jacobian against finite differences, density ratio 1000,
+    # nonzero velocity and phase gradient. The tau are evaluated at t^n, so
+    # the analytical Jacobian must be exact, without freezing anything.
+    for name, degrees in STABILIZED_SPACES:
+        for scheme, text in (("bdf1", mms), ("bdf2", bdf2_fixture(mms))):
+            for consistency in (True, False):
+                case = with_stabilization(set_degrees(text, *degrees),
+                                          consistency=consistency)
+                tag = "mc" if consistency else "no_mc"
+                directory = workdir / f"jacobian_{name}_{scheme}_{tag}"
+                error = check_jacobian(run(solver, directory, case))
+                print(f"Stabilized {name} {scheme} {tag}: assembled Jacobian "
+                      f"maximum absolute error {error:.3e}")
+
+    # (c) Consistency: steady manufactured fields, so that a large time step
+    # gives large tau without time error. The stabilized orders must not be
+    # lower than the Galerkin ones (Taylor-Hood) or than the expected ones.
+    steady = mms.replace("set convergence steps      = 1",
+                         "set convergence steps      = 3")
+    steady = steady.replace("set dt               = 0.01", "set dt               = 0.5")
+    steady = steady.replace("set t_end            = 0.02", "set t_end            = 1")
+    steady = steady.replace("*(1+t)", "").replace("*cos(t)", "")
+    steady, count = re.subn(r"(set refinement level\s*=\s*)0", r"\g<1>1", steady)
+    assert count == 1, "Could not refine the convergence meshes"
+    steady = steady.replace(
+        "set compare jacobian matrix with finite differences = true",
+        "set compare jacobian matrix with finite differences = false")
+    for name, degrees in STABILIZED_SPACES[1:]:
+        text = set_degrees(steady, *degrees)
+        stabilized = space_orders(run(solver, workdir / f"space_{name}_supg",
+                                      with_stabilization(text)))
+        print(f"Stabilized {name} L2 orders: {stabilized}")
+        if degrees[0] == degrees[1] + 1:
+            galerkin = space_orders(run(solver, workdir / f"space_{name}_galerkin",
+                                        text))
+            print(f"Galerkin {name} L2 orders: {galerkin}")
+            for field, orders in stabilized.items():
+                assert orders[1] > galerkin[field][1] - 0.25, \
+                    f"{name}: stabilization degrades the {field} order: " \
+                    f"{orders} vs {galerkin[field]}"
+        else:
+            expected = {"velocity": 2.5, "pressure": 1.7, "phase": 2.5,
+                        "potential": 2.5}
+            for field, orders in stabilized.items():
+                assert orders[1] > expected[field], \
+                    f"{name}: {field} order {orders} below {expected[field]}"
+
+    # (d) Global conservation on a closed box with motion (vertical interface
+    # under gravity, ratio 1000). The added terms vanish for q = 1 and
+    # psi = 1; on a fixed mesh int(rho) = rho_bar |Omega| + beta int(phi).
+    interface = set_densities(
+        (fixtures / "interface_quasi_incompressible.prm").read_text(), 1000, 1)
+    interface = interface.replace("set body force = 0, 0", "set body force = 0, -1")
+    beta = 0.5 * (1000. - 1.)
+    for name, degrees in (STABILIZED_SPACES[0], STABILIZED_SPACES[2]):
+        for consistency in (True, False):
+            tag = "mc" if consistency else "no_mc"
+            directory = workdir / f"conservation_{name}_{tag}"
+            run(solver, directory,
+                with_stabilization(set_degrees(interface, *degrees),
+                                   consistency=consistency))
+            rows = diagnostics(directory)
+            initial = rows[0]
+            for row in rows:
+                assert abs(row["phase_integral"] - initial["phase_integral"]) < 2e-9
+                assert abs(row["mass_affine"] - initial["mass_affine"]) < 2e-9 * beta
+            assert max(row["velocity_l2"] for row in rows) > 1e-6, \
+                "The conservation case must move"
+            work = max(abs(row["energy_balance_residual"]) for row in rows[1:])
+            print(f"Stabilized conservation {name} {tag}: int(phi) and int(rho) "
+                  f"conserved; |energy balance residual| (stabilization work) "
+                  f"<= {work:.3e}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--solver", type=Path, required=True)
     parser.add_argument("--workdir", type=Path, required=True)
-    parser.add_argument("--suite", choices=("all", "core", "physics", "bdf2"), default="all",
+    parser.add_argument("--suite", choices=("all", "core", "physics", "bdf2", "stabilized"),
+                        default="all",
                         help="Serial verification group (default: all)")
     parser.add_argument("--mpiexec", type=Path,
                         help="Run only MPI partition/periodicity checks on two ranks")
@@ -547,6 +672,11 @@ def main():
         print(f"BDF2 serial/MPI periodic agreement and two-rank interface balance: {error:.3e}")
         return
 
+    if args.suite in ("all", "stabilized"):
+        stabilized_suite(solver, workdir / "stabilized" if args.suite == "all" else workdir,
+                         fixtures)
+    if args.suite == "stabilized":
+        return
     if args.suite in ("all", "physics"):
         physics_suite(solver, workdir, fixtures)
     if args.suite == "physics":

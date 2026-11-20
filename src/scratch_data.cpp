@@ -66,6 +66,9 @@ namespace NavierStokesScratch
     , enable_pressure_gradients(
         param.stabilization.enable_supg ||
         CahnHilliard::is_quasi_incompressible_model(param.cahn_hilliard))
+    , enable_pressure_laplacians(
+        param.stabilization.enable_tracer_supg &&
+        CahnHilliard::is_quasi_incompressible_model(param.cahn_hilliard))
     , fe_values(std::make_unique<FEValues<dim>>(
         moving_mapping,
         fe,
@@ -139,6 +142,9 @@ namespace NavierStokesScratch
     , enable_tracer_stabilization(param.stabilization.enable_tracer_supg)
     , enable_pressure_gradients(
         param.stabilization.enable_supg ||
+        CahnHilliard::is_quasi_incompressible_model(param.cahn_hilliard))
+    , enable_pressure_laplacians(
+        param.stabilization.enable_tracer_supg &&
         CahnHilliard::is_quasi_incompressible_model(param.cahn_hilliard))
     , hp_fe_values(std::make_unique<hp::FEValues<dim>>(
         moving_mapping_collection,
@@ -233,6 +239,7 @@ namespace NavierStokesScratch
     , enable_stabilization(other.enable_stabilization)
     , enable_tracer_stabilization(other.enable_tracer_stabilization)
     , enable_pressure_gradients(other.enable_pressure_gradients)
+    , enable_pressure_laplacians(other.enable_pressure_laplacians)
     , n_q_points(other.n_q_points)
     , n_faces(other.n_faces)
     , n_faces_q_points(other.n_faces_q_points)
@@ -465,6 +472,7 @@ namespace NavierStokesScratch
     present_velocity_hessians.resize(n_q_points);
     present_velocity_grad_div.resize(n_q_points);
     present_pressure_gradients.resize(n_q_points);
+    present_pressure_laplacians.resize(n_q_points);
 
     tau_supg_velocity.resize(n_q_points);
     grad_phi_u_first_component.resize(max_dofs_per_cell);
@@ -501,6 +509,8 @@ namespace NavierStokesScratch
     phi_p.resize(n_q_points, std::vector<double>(max_dofs_per_cell));
     grad_phi_p.resize(n_q_points,
                       std::vector<Tensor<1, dim>>(max_dofs_per_cell));
+    laplacian_phi_p.resize(n_q_points,
+                           std::vector<double>(max_dofs_per_cell));
 
     phi_u_face.resize(n_faces,
                       std::vector<std::vector<Tensor<1, dim>>>(

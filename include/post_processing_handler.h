@@ -1259,13 +1259,7 @@ template <class Archive>
 void PostProcessingHandler<dim>::serialize(Archive &ar,
                                            const unsigned int /*version*/)
 {
-  ar &forces_table;
-  ar &forces_table_per_slice;
-  ar &structure_mean_position_table;
-  ar &field_integral_tables;
-  ar &volume_of_phases;
-  ar &center_of_mass_phases;
-  ar &average_velocity_phases;
+  ar &tables;
   ar &visualization_times_and_names;
   ar &visualization_times_and_names_skin;
 }
@@ -1274,13 +1268,7 @@ template <int dim>
 void PostProcessingHandler<dim>::clear_serialized_data()
 {
   // The members serialized in serialize()
-  forces_table.clear();
-  forces_table_per_slice.clear();
-  structure_mean_position_table.clear();
-  field_integral_tables.clear();
-  volume_of_phases.clear();
-  center_of_mass_phases.clear();
-  average_velocity_phases.clear();
+  tables.clear();
   visualization_times_and_names.clear();
   visualization_times_and_names_skin.clear();
 }

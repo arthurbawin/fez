@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-01
+
+### Changed
+Faster evaluation of the source terms, with unchanged results [#134](https://github.com/arthurbawin/fez/pull/134):
+- With manufactured solutions, the source terms at the cell quadrature points are cached (new `SourceTermCache`, in `source_terms.h`), and evaluated once per time step on a fixed mesh instead of at each assembly.
+- Source terms given as constants in the parameter file (e.g., the default zero source terms) are replaced by a `Functions::ConstantFunction` in all solvers, instead of being evaluated by the parser at each quadrature point.
+- The manufactured source terms evaluate the derivatives of the exact solution only once: the gradient and Hessian of a `ParsedFunctionSD` are evaluated with a single parser call, the divergence is computed from the gradient, and the vector Laplacian and gradient of the divergence from the same Hessians. The constant components of a `ParsedFunctionSD` (e.g., constant Lamé coefficients) are no longer evaluated by the parser.
+
 ## [0.0.0] 2026-11-17
 
 ### Fixed

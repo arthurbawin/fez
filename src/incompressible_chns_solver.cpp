@@ -118,9 +118,12 @@ CHNSSolver<dim, with_moving_mesh>::CHNSSolver(const ParameterReader<dim> &param)
   }
   else
   {
-    this->source_terms =
+    const auto &st     = param.source_terms;
+    this->source_terms = as_constant_function_if(
+      st.fluid_source_is_constant && st.cahnhilliard_source_is_constant &&
+        (!with_moving_mesh || st.pseudosolid_source_is_constant),
       std::make_shared<CHNSSolver<dim, with_moving_mesh>::SourceTerm>(
-        this->time_handler.current_time, *this->ordering, param.source_terms);
+        this->time_handler.current_time, *this->ordering, param.source_terms));
   }
 }
 
@@ -159,9 +162,9 @@ void CHNSSolver<dim, with_moving_mesh>::MMSSourceTerm::vector_value(
   }
 
   // Use convention (grad_u)_ij := dvj/dxi
-  Tensor<2, dim> grad_u      = mms.exact_velocity->gradient_vj_xi(p);
-  Tensor<1, dim> lap_u       = mms.exact_velocity->vector_laplacian(p);
-  Tensor<1, dim> grad_div_u  = mms.exact_velocity->grad_div(p);
+  Tensor<2, dim> grad_u = mms.exact_velocity->gradient_vj_xi(p);
+  Tensor<1, dim> lap_u, grad_div_u;
+  mms.exact_velocity->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
   Tensor<1, dim> grad_p      = mms.exact_pressure->gradient(p);
   Tensor<1, dim> uDotGradu   = u * grad_u;
   Tensor<1, dim> grad_mu     = mms.exact_potential->gradient(p);
@@ -178,7 +181,7 @@ void CHNSSolver<dim, with_moving_mesh>::MMSSourceTerm::vector_value(
 
   // Mass conservation (pressure) source term,
   // for - div(u) + f = 0 -> f = div(u_mms).
-  values[p_lower] = mms.exact_velocity->divergence(p);
+  values[p_lower] = trace(grad_u);
 
   if constexpr (with_moving_mesh)
   {
@@ -207,6 +210,10 @@ template <int dim, bool with_moving_mesh>
 void CHNSSolver<dim, with_moving_mesh>::update_simulation_parameters(
   const unsigned int fixed_point_iteration)
 {
+  // The source terms depend on the physical parameters updated below, and are
+  // evaluated again at the same times during the next fixed-point iteration.
+  this->source_term_cache.clear();
+
   // Don't update anything at the first iteration.
   if (fixed_point_iteration == 0)
     return;
@@ -254,6 +261,8 @@ void CHNSSolver<dim, with_moving_mesh>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
+
+  this->setup_source_term_cache(*scratch_data);
 }
 
 template <int dim, bool with_moving_mesh>

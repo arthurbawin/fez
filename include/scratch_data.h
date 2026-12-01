@@ -15,6 +15,7 @@
 #include <deal.II/lac/generic_linear_algebra.h>
 #include <fsi_exact_solution.h>
 #include <parameter_reader.h>
+#include <source_terms.h>
 #include <stabilization_tools.h>
 #include <time_handler.h>
 #include <types.h>
@@ -207,6 +208,16 @@ namespace NavierStokesScratch
       keep_tau_constant = keep_constant;
     }
 
+    /**
+     * Set this object's SourceTermCache, used to speed up source term
+     * evaluations. The cache is not owned, and must be sized for the current
+     * mesh by its owner.
+     */
+    void set_source_term_cache(SourceTermCache<dim> *cache)
+    {
+      source_term_cache = cache;
+    }
+
   private:
     /**
      * Allocate the class vectors.
@@ -237,6 +248,29 @@ namespace NavierStokesScratch
      * Set up data related to the compressible Navier-Stokes system.
      */
     void initialize_compressible();
+
+    /**
+     * Fill @p values with the source terms at the quadrature @p points of the
+     * current cell in @p configuration. If source_term_cache is not null, use
+     * the cache's get_values() instead of simply evaluating @p source_terms.
+     */
+    void evaluate_source_terms(
+      const Function<dim>                               &source_terms,
+      const typename SourceTermCache<dim>::Configuration configuration,
+      const std::vector<Point<dim>>                     &points,
+      std::vector<Vector<double>>                       &values)
+    {
+      // A cache is attached if this is an MMS
+      Assert(source_term_cache || !param.mms_param.enable,
+             ExcMessage("No source term cache with a manufactured solution: "
+                        "the solver's create_scratch_data() must call "
+                        "setup_source_term_cache()."));
+      if (source_term_cache)
+        source_term_cache->get_values(
+          source_terms, active_cell_index, configuration, points, values);
+      else
+        source_terms.vector_value_list(points, values);
+    }
 
     /**
      * Reinit FEValues or FEFaceValues and return a reference to it.
@@ -296,8 +330,10 @@ namespace NavierStokesScratch
                                                 previous_velocity_values[i]);
 
       // Source terms with layout u-v-(w)-p
-      source_terms.vector_value_list(fe_values.get_quadrature_points(),
-                                     source_term_full_moving);
+      evaluate_source_terms(source_terms,
+                            SourceTermCache<dim>::moving_mesh,
+                            fe_values.get_quadrature_points(),
+                            source_term_full_moving);
 
       // Get jacobian, shape functions and set source terms
       for (unsigned int q = 0; q < n_q_points; ++q)
@@ -610,8 +646,10 @@ namespace NavierStokesScratch
         fe_values_fixed.get_quadrature_points();
 
       // Source terms on fixed mapping for x
-      source_terms.vector_value_list(fixed_quadrature_points,
-                                     source_term_full_fixed);
+      evaluate_source_terms(source_terms,
+                            SourceTermCache<dim>::fixed_mesh,
+                            fixed_quadrature_points,
+                            source_term_full_fixed);
 
 #if defined(WITH_GRADIENT_OF_SOURCE_TERMS)
       /**
@@ -1017,7 +1055,7 @@ namespace NavierStokesScratch
                               const FEValues<dim>           &fe_values_moving,
                               const VectorType              &current_solution,
                               const std::vector<VectorType> &previous_solutions,
-                              const Function<dim>           &source_terms,
+                              const Function<dim> & /*source_terms*/,
                               const Function<dim> & /*exact_solution*/)
     {
       fe_values_moving[tracer].get_function_values(current_solution,
@@ -1051,9 +1089,6 @@ namespace NavierStokesScratch
         fe_values_moving[tracer].get_function_values(previous_solutions[i],
                                                      previous_tracer_values[i]);
 
-      source_terms.vector_value_list(fe_values_moving.get_quadrature_points(),
-                                     source_term_full_moving);
-
       for (unsigned int q = 0; q < n_q_points; ++q)
       {
         // Time derivatives
@@ -1077,6 +1112,8 @@ namespace NavierStokesScratch
                                                  dynamic_viscosity0,
                                                  dynamic_viscosity1);
 
+        // The source terms on the moving mesh (source_term_full_moving) were
+        // evaluated at the same quadrature points by reinit_navier_stokes_cell.
         source_term_tracer[q]    = source_term_full_moving[q](phi_lower);
         source_term_potential[q] = source_term_full_moving[q](mu_lower);
 
@@ -1154,8 +1191,9 @@ namespace NavierStokesScratch
        * current cell, extracted from the hp::FEValues with
        * get_present_fe_values().
        */
-      active_fe_index  = cell->active_fe_index();
-      active_fe_values = this->reinit(cell, false);
+      active_cell_index = cell->active_cell_index();
+      active_fe_index   = cell->active_fe_index();
+      active_fe_values  = this->reinit(cell, false);
       if constexpr (enable_pseudo_solid)
         active_fe_values_fixed = this->reinit(cell, true);
 
@@ -1263,6 +1301,12 @@ namespace NavierStokesScratch
     const ComponentOrdering     ordering;
 
     bool keep_tau_constant = false;
+
+    // Non-owning cache for source terms evaluations
+    SourceTermCache<dim> *source_term_cache = nullptr;
+
+    // Index of the cell this scratch was last reinit'ed on
+    unsigned int active_cell_index;
 
     unsigned int n_components;
     unsigned int u_lower;

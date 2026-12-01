@@ -170,8 +170,10 @@ NSSolverLambda<dim>::NSSolverLambda(const ParameterReader<dim> &param)
   }
   else
   {
-    this->source_terms = std::make_shared<NSSolverLambda<dim>::SourceTerm>(
-      this->time_handler.current_time, *this->ordering, param.source_terms);
+    this->source_terms = as_constant_function_if(
+      param.source_terms.fluid_source_is_constant,
+      std::make_shared<NSSolverLambda<dim>::SourceTerm>(
+        this->time_handler.current_time, *this->ordering, param.source_terms));
     this->exact_solution = std::make_shared<Functions::ZeroFunction<dim>>(
       this->ordering->n_components);
   }
@@ -191,6 +193,7 @@ void NSSolverLambda<dim>::create_scratch_data()
                                                face_quadrature_collection,
                                                this->time_handler,
                                                this->param);
+  this->setup_source_term_cache(*scratch_data);
 }
 
 template <int dim>
@@ -223,11 +226,11 @@ void NSSolverLambda<dim>::MMSSourceTerm::vector_value(
   }
 
   // Use convention (grad_u)_ij := dvj/dxi
-  Tensor<2, dim> grad_u     = mms.exact_velocity->gradient_vj_xi(p);
-  Tensor<1, dim> lap_u      = mms.exact_velocity->vector_laplacian(p);
-  Tensor<1, dim> grad_div_u = mms.exact_velocity->grad_div(p);
-  Tensor<1, dim> grad_p     = mms.exact_pressure->gradient(p);
-  Tensor<1, dim> uDotGradu  = u * grad_u;
+  Tensor<2, dim> grad_u = mms.exact_velocity->gradient_vj_xi(p);
+  Tensor<1, dim> lap_u, grad_div_u;
+  mms.exact_velocity->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
+  Tensor<1, dim> grad_p    = mms.exact_pressure->gradient(p);
+  Tensor<1, dim> uDotGradu = u * grad_u;
 
   // Navier-Stokes momentum (velocity) source term
   Tensor<1, dim> f =
@@ -237,7 +240,7 @@ void NSSolverLambda<dim>::MMSSourceTerm::vector_value(
 
   // Mass conservation (pressure) source term,
   // for - div(u) + f = 0 -> f = div(u_mms).
-  values[ordering.p_lower] = mms.exact_velocity->divergence(p);
+  values[ordering.p_lower] = trace(grad_u);
 }
 
 template <int dim>

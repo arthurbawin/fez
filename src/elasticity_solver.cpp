@@ -72,7 +72,9 @@ ElasticitySolver<dim>::ElasticitySolver(const ParameterReader<dim> &param)
   }
   else
   {
-    source_terms   = param.source_terms.elasticity_source;
+    source_terms =
+      as_constant_function_if(param.source_terms.elasticity_source_is_constant,
+                              param.source_terms.elasticity_source);
     exact_solution = std::make_shared<Functions::ZeroFunction<dim>>(dim);
   }
 

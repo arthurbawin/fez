@@ -102,9 +102,11 @@ CompressibleNSSolver<dim>::CompressibleNSSolver(
   }
   else
   {
-    this->source_terms =
+    this->source_terms = as_constant_function_if(
+      param.source_terms.fluid_source_is_constant &&
+        param.source_terms.temperature_source_is_constant,
       std::make_shared<CompressibleNSSolver<dim>::SourceTerm>(
-        this->time_handler.current_time, *this->ordering, param.source_terms);
+        this->time_handler.current_time, *this->ordering, param.source_terms));
     this->exact_solution = std::make_shared<Functions::ZeroFunction<dim>>(
       this->ordering->n_components);
   }
@@ -137,16 +139,16 @@ void CompressibleNSSolver<dim>::MMSSourceTerm::vector_value(
   const double T_ex    = mms.exact_temperature->value(p);
   const double dTdt_ex = mms.exact_temperature->time_derivative(p);
 
-  Tensor<2, dim> grad_u       = mms.exact_velocity->gradient_vi_xj(p);
-  Tensor<1, dim> lap_u        = mms.exact_velocity->vector_laplacian(p);
-  double         div_u        = mms.exact_velocity->divergence(p);
+  Tensor<2, dim> grad_u = mms.exact_velocity->gradient_vi_xj(p);
+  Tensor<1, dim> lap_u, grad_div_u;
+  mms.exact_velocity->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
+  double         div_u        = trace(grad_u);
   Tensor<1, dim> grad_p       = mms.exact_pressure->gradient(p);
   Tensor<1, dim> grad_T       = mms.exact_temperature->gradient(p);
   double         lap_T        = mms.exact_temperature->laplacian(p);
   Tensor<1, dim> grad_u_dot_u = grad_u * u;
   double         u_dot_grad_p = u * grad_p;
   double         u_dot_grad_T = u * grad_T;
-  Tensor<1, dim> grad_div_u   = mms.exact_velocity->grad_div(p);
 
   double alpha_r = 1.0 / p_ref;
   double beta_r  = 1.0 / T_ref;
@@ -197,6 +199,7 @@ void CompressibleNSSolver<dim>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
+  this->setup_source_term_cache(*scratch_data);
 }
 
 template <int dim>

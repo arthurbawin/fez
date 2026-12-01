@@ -12,6 +12,13 @@ Faster evaluation of the source terms, with unchanged results [#134](https://git
 - Source terms given as constants in the parameter file (e.g., the default zero source terms) are replaced by a `Functions::ConstantFunction` in all solvers, instead of being evaluated by the parser at each quadrature point.
 - The manufactured source terms evaluate the derivatives of the exact solution only once: the gradient and Hessian of a `ParsedFunctionSD` are evaluated with a single parser call, the divergence is computed from the gradient, and the vector Laplacian and gradient of the divergence from the same Hessians. The constant components of a `ParsedFunctionSD` (e.g., constant Lamé coefficients) are no longer evaluated by the parser.
 
+Faster `ScratchData::reinit()` for the Navier-Stokes based solvers, with unchanged results up to round-off [#XXX](https://github.com/arthurbawin/fez/pull/XXX):
+- The fields of the current and previous solutions are evaluated from the local dof values of the cell (`get_*_from_local_dof_values`), gathered once per cell, instead of reading the global vectors for each field, on the cells and on their boundary faces (`get_function_values`, etc.).
+- The cell shape functions of each variable are only evaluated at the dofs of this variable (new lists `velocity_dofs`, `pressure_dofs`, etc.), directly through the `FEValues` instead of the `FEValuesViews`. The symmetric gradient and divergence of the velocity are computed from its gradient. This requires primitive finite elements (e.g., Lagrange elements).
+- Data on the boundary faces are only computed if at least one assembler of the solver reads them (with the exception of the compressible solver, which does not yet have assemblers).
+
+The solvers now call `NavierStokesSolver::setup_scratch_data()` with their assemblers in `create_scratch_data()`, which also attaches the source term cache with manufactured solutions. [#XXX](https://github.com/arthurbawin/fez/pull/XXX)
+
 ## [0.0.0] 2026-11-17
 
 ### Fixed

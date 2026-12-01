@@ -193,7 +193,7 @@ void NSSolverLambda<dim>::create_scratch_data()
                                                face_quadrature_collection,
                                                this->time_handler,
                                                this->param);
-  this->setup_source_term_cache(*scratch_data);
+  this->setup_scratch_data(*scratch_data, assemblers);
 }
 
 template <int dim>

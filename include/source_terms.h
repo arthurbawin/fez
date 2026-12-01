@@ -287,7 +287,8 @@ public:
                   const std::vector<Point<dim>> &points,
                   std::vector<Vector<double>>   &values)
   {
-    AssertIndexRange(configuration, n_configurations);
+    AssertIndexRange(static_cast<unsigned int>(configuration),
+                     static_cast<unsigned int>(n_configurations));
     const unsigned int index =
       active_cell_index * n_configurations + configuration;
 

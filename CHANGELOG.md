@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-02
+
+### Fixed
+The monolithic FSI solver prints the number of nonzeros of the matrix only in serial. In parallel, this number depends on the mesh partition, which may differ across platforms, and made the `monolithic_fsi/cylinder_3d.mpirun=6` tests fail. [#138](https://github.com/arthurbawin/fez/pull/138)
+
 ## [0.0.0] 2026-11-29
 
 ### Changed

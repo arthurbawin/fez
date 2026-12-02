@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-11-29
+
+### Changed
+The postprocessing tables of `PostProcessingHandler` are stored in a single map, keyed by the names in the new `PostProcessingTables` namespace. `write_forces()` and `write_structure_mean_position()` are replaced by `PostProcessingHandler::write_table(key, out)` and `NavierStokesSolver::write_postprocessing_table(key, out)`. [#133](https://github.com/arthurbawin/fez/pull/133)
+
+### Fixed
+The check that the forces on the slices add up to the force on the boundary uses a relative tolerance, instead of an absolute one that could fail for large forces. A table or .pvd file that cannot be opened now throws, instead of silently skipping the output. Requesting the integral of a variable the solver does not have now throws in release builds too. [#133](https://github.com/arthurbawin/fez/pull/133)
+
 ## [0.0.0] 2026-11-17
 
 ### Fixed

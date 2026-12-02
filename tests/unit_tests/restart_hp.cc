@@ -241,8 +241,10 @@ void test_restart()
     FSISolverLessLambda<dim> problem(param);
     problem.run();
     deallog << "Complete forces and positions tables:" << std::endl;
-    problem.write_forces(deallog.get_file_stream());
-    problem.write_structure_mean_position(deallog.get_file_stream());
+    problem.write_postprocessing_table(PostProcessingTables::forces,
+                                       deallog.get_file_stream());
+    problem.write_postprocessing_table(PostProcessingTables::structure_position,
+                                       deallog.get_file_stream());
   }
 
   // Update the restart parameters then restart
@@ -261,8 +263,10 @@ void test_restart()
     FSISolverLessLambda<dim> problem(param);
     problem.run();
     deallog << "Forces and positions tables after restart:" << std::endl;
-    problem.write_forces(deallog.get_file_stream());
-    problem.write_structure_mean_position(deallog.get_file_stream());
+    problem.write_postprocessing_table(PostProcessingTables::forces,
+                                       deallog.get_file_stream());
+    problem.write_postprocessing_table(PostProcessingTables::structure_position,
+                                       deallog.get_file_stream());
   }
   deallog << "OK" << std::endl;
 }

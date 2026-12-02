@@ -1218,6 +1218,11 @@ namespace Parameters
                         Patterns::Bool(),
                         "Write mesh elements for which the analytic jacobian "
                         "differs from its approximation to a Gmsh's .pos file");
+      prm.declare_entry(
+        "finite differences scheme",
+        "forward",
+        Patterns::Selection("forward|centered"),
+        "Scheme of the finite differences approximation of the jacobian.");
     }
     prm.leave_subsection();
   }
@@ -1251,6 +1256,10 @@ namespace Parameters
       analytical_jacobian_relative_tolerance =
         prm.get_double("analytical_jacobian_relative_tolerance");
       write_problematic_elements = prm.get_bool("write problematic elements");
+      finite_difference_scheme =
+        prm.get("finite differences scheme") == "centered" ?
+          FiniteDifferenceScheme::centered :
+          FiniteDifferenceScheme::forward;
     }
     prm.leave_subsection();
   }

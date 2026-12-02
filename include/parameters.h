@@ -662,6 +662,28 @@ namespace Parameters
     double analytical_jacobian_relative_tolerance;
     bool   write_problematic_elements;
 
+    /**
+     * Finite differences scheme used to approximate the Jacobian matrix.
+     */
+    enum class FiniteDifferenceScheme
+    {
+      /**
+       * First-order forward differences, with a step
+       * h = eps^(1/2) max(1, |u_j|) for dof j, balancing the truncation
+       * (O(h)) and round-off (about 2 eps |R| / h) errors, for an error of
+       * about eps^(1/2) |R|.
+       */
+      forward,
+
+      /**
+       * Second-order centered differences, with a step
+       * h = eps^(1/3) max(1, |u_j|) for dof j, balancing the truncation
+       * (O(h^2)) and round-off errors, for an error of about eps^(2/3) |R|.
+       * This needs twice as many residual evaluations.
+       */
+      centered
+    } finite_difference_scheme;
+
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);
   };

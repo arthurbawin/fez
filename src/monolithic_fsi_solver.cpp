@@ -2023,7 +2023,12 @@ void FSISolver<dim>::create_sparsity_pattern()
                              dsp,
                              this->mpi_communicator);
 
-  if (this->param.debug.verbosity == Parameters::Verbosity::verbose)
+  // In parallel, the number of nonzeros depends on the mesh partition, as each
+  // rank couples its relevant position dofs on the cylinder to its own local
+  // position master. Since the partition computed by METIS may differ across
+  // platforms, the number of nonzeros is only printed in serial.
+  if (this->param.debug.verbosity == Parameters::Verbosity::verbose &&
+      Utilities::MPI::n_mpi_processes(this->mpi_communicator) == 1)
     this->pcout << "Matrix has " << this->system_matrix.n_nonzero_elements()
                 << " nnz and size " << this->system_matrix.m() << " x "
                 << this->system_matrix.n() << std::endl;

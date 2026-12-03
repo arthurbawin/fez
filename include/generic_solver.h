@@ -454,7 +454,8 @@ void GenericSolver<VectorType>::do_matrix_assembly(
         solver.get_evaluation_point(),
         assemble_local_rhs,
         scratch_data,
-        copy_data);
+        copy_data,
+        solver.get_parameters().nonlinear_solver.finite_difference_scheme);
       copier(copy_data);
     }
   }

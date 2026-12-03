@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-03
+
+### Changed
+Go back to "flat" FESystems, instead of nested systems where the vector-valued fields are themselves FESystems (e.g., `FESystem(FE_Q(p) ^ dim, FE_Q(q))`, instead of a nested `FESystem(FESystem(FE_Q(p) ^ dim), FE_Q(q))`. This was done to avoid a throw in map_dofs_to_support_points, but this comes with a slight performance decrease: map_dofs_to_support_points_by_component bypasses the problem instead. This will also allow to use MatrixFree tools out of the box. [#140](https://github.com/arthurbawin/fez/pull/140)
+
 ## [0.0.0] 2026-12-02
 
 ### Fixed

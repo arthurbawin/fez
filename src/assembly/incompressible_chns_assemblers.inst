@@ -1,23 +1,31 @@
-
 namespace Assembly
 {
   namespace IncompressibleCHNS
   {
     /**
-     * Main volume assembler
+     * Main volume assembler. The ScratchData with pseudo-solid data
+     * (ScratchDataCHNS<dim, true>) is used if and only if the moving_mesh flag
+     * is set (see setup_assemblers()), and each combination of flags is
+     * instantiated with and without the lagrange flag.
      */
+
+    // Fixed mesh
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>,
+                                   chns>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchDataCHNS<3>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>,
+                                   chns>;
     template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2, true>,
-                                   CopyDataBase<>>;
+                                   NavierStokesScratch::ScratchDataCHNS<2>,
+                                   CopyDataBase<>,
+                                   lagrange>;
     template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3, true>,
-                                   CopyDataBase<>>;
+                                   NavierStokesScratch::ScratchDataCHNS<3>,
+                                   CopyDataBase<>,
+                                   lagrange>;
 
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2>,
@@ -28,13 +36,13 @@ namespace Assembly
                                    CopyDataBase<>,
                                    stabilization>;
     template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2, true>,
+                                   NavierStokesScratch::ScratchDataCHNS<2>,
                                    CopyDataBase<>,
-                                   stabilization>;
+                                   stabilization | lagrange>;
     template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3, true>,
+                                   NavierStokesScratch::ScratchDataCHNS<3>,
                                    CopyDataBase<>,
-                                   stabilization>;
+                                   stabilization | lagrange>;
 
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2>,
@@ -45,13 +53,13 @@ namespace Assembly
                                    CopyDataBase<>,
                                    tracer_stabilization>;
     template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2, true>,
+                                   NavierStokesScratch::ScratchDataCHNS<2>,
                                    CopyDataBase<>,
-                                   tracer_stabilization>;
+                                   tracer_stabilization | lagrange>;
     template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3, true>,
+                                   NavierStokesScratch::ScratchDataCHNS<3>,
                                    CopyDataBase<>,
-                                   tracer_stabilization>;
+                                   tracer_stabilization | lagrange>;
 
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2>,
@@ -61,37 +69,35 @@ namespace Assembly
                                    NavierStokesScratch::ScratchDataCHNS<3>,
                                    CopyDataBase<>,
                                    stabilization | tracer_stabilization>;
+    template class VolumeAssembler<
+      2,
+      NavierStokesScratch::ScratchDataCHNS<2>,
+      CopyDataBase<>,
+      stabilization | tracer_stabilization | lagrange>;
+    template class VolumeAssembler<
+      3,
+      NavierStokesScratch::ScratchDataCHNS<3>,
+      CopyDataBase<>,
+      stabilization | tracer_stabilization | lagrange>;
+
+    // Moving mesh
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2, true>,
                                    CopyDataBase<>,
-                                   stabilization | tracer_stabilization>;
+                                   moving_mesh>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchDataCHNS<3, true>,
                                    CopyDataBase<>,
-                                   stabilization | tracer_stabilization>;
-
-    // With moving mesh
-    template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2>,
-                                   CopyDataBase<>, moving_mesh>;
-    template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3>,
-                                   CopyDataBase<>, moving_mesh>;
+                                   moving_mesh>;
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2, true>,
-                                   CopyDataBase<>, moving_mesh>;
+                                   CopyDataBase<>,
+                                   moving_mesh | lagrange>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchDataCHNS<3, true>,
-                                   CopyDataBase<>, moving_mesh>;
+                                   CopyDataBase<>,
+                                   moving_mesh | lagrange>;
 
-    template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2>,
-                                   CopyDataBase<>,
-                                   stabilization | moving_mesh>;
-    template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3>,
-                                   CopyDataBase<>,
-                                   stabilization | moving_mesh>;
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2, true>,
                                    CopyDataBase<>,
@@ -100,15 +106,15 @@ namespace Assembly
                                    NavierStokesScratch::ScratchDataCHNS<3, true>,
                                    CopyDataBase<>,
                                    stabilization | moving_mesh>;
-
     template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2>,
+                                   NavierStokesScratch::ScratchDataCHNS<2, true>,
                                    CopyDataBase<>,
-                                   tracer_stabilization | moving_mesh>;
+                                   stabilization | moving_mesh | lagrange>;
     template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3>,
+                                   NavierStokesScratch::ScratchDataCHNS<3, true>,
                                    CopyDataBase<>,
-                                   tracer_stabilization | moving_mesh>;
+                                   stabilization | moving_mesh | lagrange>;
+
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2, true>,
                                    CopyDataBase<>,
@@ -117,22 +123,36 @@ namespace Assembly
                                    NavierStokesScratch::ScratchDataCHNS<3, true>,
                                    CopyDataBase<>,
                                    tracer_stabilization | moving_mesh>;
+    template class VolumeAssembler<
+      2,
+      NavierStokesScratch::ScratchDataCHNS<2, true>,
+      CopyDataBase<>,
+      tracer_stabilization | moving_mesh | lagrange>;
+    template class VolumeAssembler<
+      3,
+      NavierStokesScratch::ScratchDataCHNS<3, true>,
+      CopyDataBase<>,
+      tracer_stabilization | moving_mesh | lagrange>;
 
-    template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2>,
-                                   CopyDataBase<>,
-                                   stabilization | tracer_stabilization | moving_mesh>;
-    template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3>,
-                                   CopyDataBase<>,
-                                   stabilization | tracer_stabilization | moving_mesh>;
-    template class VolumeAssembler<2,
-                                   NavierStokesScratch::ScratchDataCHNS<2, true>,
-                                   CopyDataBase<>,
-                                   stabilization | tracer_stabilization | moving_mesh>;
-    template class VolumeAssembler<3,
-                                   NavierStokesScratch::ScratchDataCHNS<3, true>,
-                                   CopyDataBase<>,
-                                   stabilization | tracer_stabilization | moving_mesh>;
+    template class VolumeAssembler<
+      2,
+      NavierStokesScratch::ScratchDataCHNS<2, true>,
+      CopyDataBase<>,
+      stabilization | tracer_stabilization | moving_mesh>;
+    template class VolumeAssembler<
+      3,
+      NavierStokesScratch::ScratchDataCHNS<3, true>,
+      CopyDataBase<>,
+      stabilization | tracer_stabilization | moving_mesh>;
+    template class VolumeAssembler<
+      2,
+      NavierStokesScratch::ScratchDataCHNS<2, true>,
+      CopyDataBase<>,
+      stabilization | tracer_stabilization | moving_mesh | lagrange>;
+    template class VolumeAssembler<
+      3,
+      NavierStokesScratch::ScratchDataCHNS<3, true>,
+      CopyDataBase<>,
+      stabilization | tracer_stabilization | moving_mesh | lagrange>;
   } // namespace IncompressibleCHNS
 } // namespace Assembly

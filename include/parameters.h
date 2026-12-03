@@ -1049,6 +1049,14 @@ namespace Parameters
     bool         fsi_check_mms_on_boundary;
     unsigned int fsi_coupling_option;
 
+    /**
+     * If true, use the reference implementation of the volume assemblers which
+     * have one, written with the tensor forms of the equations, instead of
+     * their optimized implementation. Both give the same results up to
+     * round-off.
+     */
+    bool reference_assemblers;
+
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);
   };

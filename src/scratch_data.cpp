@@ -767,6 +767,25 @@ namespace NavierStokesScratch
     zero(laplacian_shape_mu);
   }
 
+  template <int dim, unsigned int update_flags>
+  bool ScratchData<dim, update_flags>::velocity_is_copies_of_scalar_element(
+    const FiniteElement<dim> &fe) const
+  {
+    // All velocity components must belong to the same base element
+    const unsigned int base = fe.component_to_base_index(u_lower).first;
+    for (unsigned int c = 1; c < dim; ++c)
+      if (fe.component_to_base_index(u_lower + c).first != base)
+        return false;
+
+    // Either a scalar base element of multiplicity dim, or a vector-valued
+    // base element FESystem(scalar ^ dim)
+    const FiniteElement<dim> &velocity_fe = fe.base_element(base);
+    return velocity_fe.n_components() == 1 ||
+           (velocity_fe.n_components() == dim &&
+            velocity_fe.n_base_elements() == 1 &&
+            velocity_fe.element_multiplicity(0) == dim);
+  }
+
   // Explicit instantiations for the used combinations only
   // Incompressible NS
   template class ScratchData<2, ns_only>;

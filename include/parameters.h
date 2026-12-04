@@ -653,7 +653,20 @@ namespace Parameters
       unsigned int memory;
     } line_search;
 
-    double reassembly_decrease_tol;
+    struct MatrixReassembly
+    {
+      // Reassemble the matrix if the residual norm decreased by less than this
+      // factor during the last Newton step, in [0, 1)
+      double decrease_tolerance;
+
+      // Reuse the matrix of the previous time step at the first Newton
+      // iteration of a time step (see heuristic in newton_solver.h)
+      bool reuse_across_time_steps;
+
+      // Maximum number of time steps solved with the same matrix when reusing
+      // it across time steps (0: no limit)
+      unsigned int max_time_steps;
+    } matrix_reassembly;
 
     // Options to compare the Jacobian matrix with its finite differences
     // approximation.

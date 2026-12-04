@@ -420,6 +420,7 @@ void CHNSSolver<dim, with_moving_mesh>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim, bool with_moving_mesh>

@@ -2020,6 +2020,7 @@ void FSISolver<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 
   // In parallel, the number of nonzeros depends on the mesh partition, as each
   // rank couples its relevant position dofs on the cylinder to its own local

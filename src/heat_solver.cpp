@@ -88,7 +88,9 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
   }
   else
   {
-    source_terms = param.source_terms.temperature_source;
+    source_terms =
+      as_constant_function_if(param.source_terms.temperature_source_is_constant,
+                              param.source_terms.temperature_source);
   }
 }
 

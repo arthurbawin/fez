@@ -20,6 +20,14 @@ Comparing an analytic Jacobian with its finite differences approximation now sim
 Added a centered scheme for Jacobian evaluation with finite differences.
 The steps are now scaled by the magnitude of each dof, h = sqrt(eps) max(1, |u_j|), instead of a fixed h = 1e-8, and the centered step is h = eps^(1/3) max(1, |u_j|). The `jacobian_*` tests now use centered differences, with stricter tolerances (1e-7/1e-8 instead of 1e-4/1e-5 previously). [#137](https://github.com/arthurbawin/fez/pull/137)
 
+## [0.0.0] 2026-12-01
+
+### Changed
+Faster evaluation of the source terms, with unchanged results [#134](https://github.com/arthurbawin/fez/pull/134):
+- With manufactured solutions, the source terms at the cell quadrature points are cached (new `SourceTermCache`, in `source_terms.h`), and evaluated once per time step on a fixed mesh instead of at each assembly.
+- Source terms given as constants in the parameter file (e.g., the default zero source terms) are replaced by a `Functions::ConstantFunction` in all solvers, instead of being evaluated by the parser at each quadrature point.
+- The manufactured source terms evaluate the derivatives of the exact solution only once: the gradient and Hessian of a `ParsedFunctionSD` are evaluated with a single parser call, the divergence is computed from the gradient, and the vector Laplacian and gradient of the divergence from the same Hessians. The constant components of a `ParsedFunctionSD` (e.g., constant Lamé coefficients) are no longer evaluated by the parser.
+
 ## [0.0.0] 2026-11-29
 
 ### Changed

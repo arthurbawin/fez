@@ -89,7 +89,9 @@ NSSolver<dim>::NSSolver(const ParameterReader<dim> &param)
   }
   else
   {
-    this->source_terms = param.source_terms.fluid_source;
+    this->source_terms =
+      as_constant_function_if(param.source_terms.fluid_source_is_constant,
+                              param.source_terms.fluid_source);
   }
 }
 
@@ -119,7 +121,7 @@ void NSSolver<dim>::MMSSourceTerm::vector_value(const Point<dim> &p,
 
   // Mass conservation (pressure) source term,
   // for - div(u) + f = 0 -> f = div(u_mms).
-  values[p_lower] = mms.exact_velocity->divergence(p);
+  values[p_lower] = trace(grad_u);
 }
 
 template <int dim>
@@ -133,6 +135,7 @@ void NSSolver<dim>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
+  this->setup_source_term_cache(*scratch_data);
 }
 
 template <int dim>

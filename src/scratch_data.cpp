@@ -223,6 +223,7 @@ namespace NavierStokesScratch
     , use_quads(other.use_quads)
     , ordering(other.ordering)
     , keep_tau_constant(other.keep_tau_constant)
+    , source_term_cache(other.source_term_cache)
     , n_components(other.n_components)
     , enable_stabilization(other.enable_stabilization)
     , enable_tracer_stabilization(other.enable_tracer_stabilization)

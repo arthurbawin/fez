@@ -6,6 +6,7 @@
 #include <deal.II/base/parameter_handler.h>
 #include <deal.II/base/parsed_function.h>
 #include <deal.II/differentiation/sd/symengine_number_types.h>
+#include <deal.II/lac/vector.h>
 #include <manufactured_solution.h>
 
 namespace ManufacturedSolutions
@@ -64,12 +65,14 @@ namespace ManufacturedSolutions
     }
 
     /**
-     * Identical to ParsedFunction's value.
-     * Simply calls value from the underlying FunctionParser.
+     * Identical to ParsedFunction's value, except for constant components,
+     * whose value is returned without evaluating the parsed expression.
      */
     virtual double value(const Point<dim>  &p,
                          const unsigned int component = 0) const override
     {
+      if (component_is_constant[component])
+        return constant_component_values[component];
       return function_object.value(p, component);
     }
 
@@ -124,9 +127,14 @@ namespace ManufacturedSolutions
     gradient(const Point<dim>  &p,
              const unsigned int component = 0) const override
     {
+      // Evaluate the full gradient in a single vector_value() call, and use
+      // a thread_local temporary vector to avoid an allocation per call
+      thread_local Vector<double> values(dim);
+      grad_function_object[component]->vector_value(p, values);
+
       Tensor<1, dim> grad;
       for (unsigned int d = 0; d < dim; ++d)
-        grad[d] = grad_function_object[component]->value(p, d);
+        grad[d] = values[d];
       return grad;
     }
 
@@ -134,11 +142,14 @@ namespace ManufacturedSolutions
     hessian(const Point<dim>  &p,
             const unsigned int component = 0) const override
     {
+      thread_local Vector<double> values(n_hessian_entries);
+      hess_function_object[component]->vector_value(p, values);
+
       SymmetricTensor<2, dim> hess;
+      unsigned int            k = 0;
       for (unsigned int di = 0; di < dim; ++di)
         for (unsigned int dj = di; dj < dim; ++dj)
-          hess[di][dj] =
-            hess_function_object[component]->value(p, di * dim + dj);
+          hess[di][dj] = values[k++];
       return hess;
     }
 
@@ -183,10 +194,23 @@ namespace ManufacturedSolutions
     FunctionParser<dim> dfdt;
     FunctionParser<dim> d2fdt2;
     FunctionParser<dim> d3fdt3;
+
+    // Number of hessian independent entries
+    static constexpr unsigned int n_hessian_entries = dim * (dim + 1) / 2;
+
     // FunctionParser<dim> are not copyable : using smart pointers instead
     std::vector<std::shared_ptr<FunctionParser<dim>>> grad_function_object;
     std::vector<std::shared_ptr<FunctionParser<dim>>> hess_function_object;
     std::vector<bool>                                 function_of_time_only;
+
+    /**
+     * Whether each component is constant in space and time (its symbolic
+     * gradient and time derivative are zero), e.g., a constant Lamé
+     * coefficient, and its value in that case. Constant components are not
+     * evaluated by the parser in value().
+     */
+    std::vector<bool>   component_is_constant;
+    std::vector<double> constant_component_values;
 
     /**
      * The expressions parsed from the parameter file for this function.

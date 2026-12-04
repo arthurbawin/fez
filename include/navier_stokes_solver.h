@@ -22,6 +22,7 @@
 #include <mumps_solver.h>
 #include <parameter_reader.h>
 #include <post_processing_handler.h>
+#include <source_terms.h>
 #include <time_handler.h>
 #include <types.h>
 
@@ -171,9 +172,20 @@ public:
   virtual void setup_mappings();
 
   /**
-   * Create the scratch data structure for this solver.
+   * Create the scratch data structure for this solver. Derived classes call
+   * setup_source_term_cache() below on the created scratch data.
    */
   virtual void create_scratch_data() = 0;
+
+  /**
+   * With manufactured solutions, whose source terms are expensive to
+   * evaluate, clear the source term cache, size it for the current mesh and
+   * attach it to @p scratch_data, so that the source terms are evaluated once
+   * per time step on a fixed mesh instead of at each assembly. Does nothing
+   * otherwise.
+   */
+  template <typename ScratchDataType>
+  void setup_source_term_cache(ScratchDataType &scratch_data);
 
   /**
    * Create the volume and boundary assemblers for this solver.
@@ -633,6 +645,12 @@ protected:
   std::shared_ptr<Function<dim>> source_terms;
   std::shared_ptr<Function<dim>> exact_solution;
 
+  /**
+   * Cache to speed up source terms evaluations at cell quadrature points,
+   * for runs with manufactured solutions.
+   */
+  SourceTermCache<dim> source_term_cache;
+
   SolverControl                                          solver_control;
   std::unique_ptr<PETScWrappers::SparseDirectMUMPSReuse> direct_solver_reuse;
   bool should_assemble_preconditioner;
@@ -764,6 +782,19 @@ NavierStokesSolver<dim, with_moving_mesh>::get_face_quadrature_collection()
 {
   AssertThrow(false, ExcPureFunctionCalled());
   return nullptr;
+}
+
+template <int dim, bool with_moving_mesh>
+template <typename ScratchDataType>
+void NavierStokesSolver<dim, with_moving_mesh>::setup_source_term_cache(
+  ScratchDataType &scratch_data)
+{
+  if (!param.mms_param.enable)
+    return;
+
+  source_term_cache.clear();
+  source_term_cache.reinit(triangulation->n_active_cells());
+  scratch_data.set_source_term_cache(&source_term_cache);
 }
 
 #endif

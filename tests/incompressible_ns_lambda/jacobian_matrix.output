@@ -9,7 +9,7 @@ ID 1 -> Domain
 ID 2 -> OuterBoundary
 ID 3 -> InnerBoundary
 Number of degrees of freedom: 516
-Max absolute error analytical vs fd matrix is 1.79428e-06
+Analytical and finite differences matrices match
 
 L2_norm
 n_elm n_dof      u            p            l         F_comp0      F_comp1    

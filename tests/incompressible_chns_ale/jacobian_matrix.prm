@@ -29,8 +29,9 @@ subsection Nonlinear solver
   set max_iterations                                  = 40
   set analytic_jacobian                               = true
   set compare jacobian matrix with finite differences = true
-  set analytical_jacobian_absolute_tolerance          = 1e-4
-  set analytical_jacobian_relative_tolerance          = 1e-4
+  set finite differences scheme                       = centered
+  set analytical_jacobian_absolute_tolerance          = 1e-7
+  set analytical_jacobian_relative_tolerance          = 1e-7
 end
 
 subsection Linear solver

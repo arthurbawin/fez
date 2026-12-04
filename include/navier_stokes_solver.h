@@ -426,11 +426,6 @@ public:
   void compute_forces();
 
   /**
-   * Write the forces table to stream.
-   */
-  void write_forces(std::ostream &out = std::cout) const;
-
-  /**
    * If solving a fluid-structure interaction problem, compute the position of
    * the geometric center of the structure described by the given boundary id.
    * This is done by evaluating the average of the position field on that
@@ -439,9 +434,11 @@ public:
   void compute_structure_mean_position();
 
   /**
-   * Write the structure mean position table to stream.
+   * Write the postprocessing table with the given @p key, one of those in the
+   * PostProcessingTables namespace, to stream.
    */
-  void write_structure_mean_position(std::ostream &out = std::cout) const;
+  void write_postprocessing_table(const std::string &key,
+                                  std::ostream      &out = std::cout) const;
 
   /**
    * Compute the solution or derivatives reconstructions of the required fields.
@@ -698,17 +695,11 @@ void NavierStokesSolver<dim, with_moving_mesh>::solve_linear_system_iterative()
 };
 
 template <int dim, bool with_moving_mesh>
-void NavierStokesSolver<dim, with_moving_mesh>::write_forces(
-  std::ostream &out) const
+void NavierStokesSolver<dim, with_moving_mesh>::write_postprocessing_table(
+  const std::string &key,
+  std::ostream      &out) const
 {
-  postproc_handler->write_forces(out);
-}
-
-template <int dim, bool with_moving_mesh>
-void NavierStokesSolver<dim, with_moving_mesh>::write_structure_mean_position(
-  std::ostream &out) const
-{
-  postproc_handler->write_structure_mean_position(out);
+  postproc_handler->write_table(key, out);
 }
 
 template <int dim, bool with_moving_mesh>

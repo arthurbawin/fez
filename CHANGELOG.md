@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-03
+
+### Changed
+Go back to "flat" FESystems, instead of nested systems where the vector-valued fields are themselves FESystems (e.g., `FESystem(FE_Q(p) ^ dim, FE_Q(q))`, instead of a nested `FESystem(FESystem(FE_Q(p) ^ dim), FE_Q(q))`. This was done to avoid a throw in map_dofs_to_support_points, but this comes with a slight performance decrease: map_dofs_to_support_points_by_component bypasses the problem instead. This will also allow to use MatrixFree tools out of the box. [#140](https://github.com/arthurbawin/fez/pull/140)
+
+## [0.0.0] 2026-12-02
+
+### Fixed
+The monolithic FSI solver prints the number of nonzeros of the matrix only in serial. In parallel, this number depends on the mesh partition, which may differ across platforms, and made the `monolithic_fsi/cylinder_3d.mpirun=6` tests fail. [#138](https://github.com/arthurbawin/fez/pull/138)
+
+Comparing an analytic Jacobian with its finite differences approximation now simply prints a match within the tolerances, instead of the maximum error, which is dominated by round-off and differs between platforms (compiler, FMA instructions, BLAS of the linear solver). The errors are printed if the matrices do not match. [#137](https://github.com/arthurbawin/fez/pull/137)
+
+### Added
+Added a centered scheme for Jacobian evaluation with finite differences.
+The steps are now scaled by the magnitude of each dof, h = sqrt(eps) max(1, |u_j|), instead of a fixed h = 1e-8, and the centered step is h = eps^(1/3) max(1, |u_j|). The `jacobian_*` tests now use centered differences, with stricter tolerances (1e-7/1e-8 instead of 1e-4/1e-5 previously). [#137](https://github.com/arthurbawin/fez/pull/137)
+
 ## [0.0.0] 2026-12-01
 
 ### Changed
@@ -11,6 +27,14 @@ Faster evaluation of the source terms, with unchanged results [#134](https://git
 - With manufactured solutions, the source terms at the cell quadrature points are cached (new `SourceTermCache`, in `source_terms.h`), and evaluated once per time step on a fixed mesh instead of at each assembly.
 - Source terms given as constants in the parameter file (e.g., the default zero source terms) are replaced by a `Functions::ConstantFunction` in all solvers, instead of being evaluated by the parser at each quadrature point.
 - The manufactured source terms evaluate the derivatives of the exact solution only once: the gradient and Hessian of a `ParsedFunctionSD` are evaluated with a single parser call, the divergence is computed from the gradient, and the vector Laplacian and gradient of the divergence from the same Hessians. The constant components of a `ParsedFunctionSD` (e.g., constant Lamé coefficients) are no longer evaluated by the parser.
+
+## [0.0.0] 2026-11-29
+
+### Changed
+The postprocessing tables of `PostProcessingHandler` are stored in a single map, keyed by the names in the new `PostProcessingTables` namespace. `write_forces()` and `write_structure_mean_position()` are replaced by `PostProcessingHandler::write_table(key, out)` and `NavierStokesSolver::write_postprocessing_table(key, out)`. [#133](https://github.com/arthurbawin/fez/pull/133)
+
+### Fixed
+The check that the forces on the slices add up to the force on the boundary uses a relative tolerance, instead of an absolute one that could fail for large forces. A table or .pvd file that cannot be opened now throws, instead of silently skipping the output. Requesting the integral of a variable the solver does not have now throws in release builds too. [#133](https://github.com/arthurbawin/fez/pull/133)
 
 ## [0.0.0] 2026-11-17
 

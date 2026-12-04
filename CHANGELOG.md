@@ -41,6 +41,13 @@ Faster evaluation of the source terms, with unchanged results [#134](https://git
 ### Changed
 The postprocessing tables of `PostProcessingHandler` are stored in a single map, keyed by the names in the new `PostProcessingTables` namespace. `write_forces()` and `write_structure_mean_position()` are replaced by `PostProcessingHandler::write_table(key, out)` and `NavierStokesSolver::write_postprocessing_table(key, out)`. [#133](https://github.com/arthurbawin/fez/pull/133)
 
+Faster `ScratchData::reinit()` for the Navier-Stokes based solvers, with unchanged results up to round-off [#135](https://github.com/arthurbawin/fez/pull/135):
+- The fields of the current and previous solutions are evaluated from the local dof values of the cell (`get_*_from_local_dof_values`), gathered once per cell, instead of reading the global vectors for each field, on the cells and on their boundary faces (`get_function_values`, etc.).
+- The cell shape functions of each variable are only evaluated at the dofs of this variable (new lists `velocity_dofs`, `pressure_dofs`, etc.), directly through the `FEValues` instead of the `FEValuesViews`. The symmetric gradient and divergence of the velocity are computed from its gradient. This requires primitive finite elements (e.g., Lagrange elements).
+- Data on the boundary faces are only computed if at least one assembler of the solver reads them (with the exception of the compressible solver, which does not yet have assemblers).
+
+The solvers now call `NavierStokesSolver::setup_scratch_data()` with their assemblers in `create_scratch_data()`, which also attaches the source term cache with manufactured solutions. [#135](https://github.com/arthurbawin/fez/pull/135)
+
 ### Fixed
 The check that the forces on the slices add up to the force on the boundary uses a relative tolerance, instead of an absolute one that could fail for large forces. A table or .pvd file that cannot be opened now throws, instead of silently skipping the output. Requesting the integral of a variable the solver does not have now throws in release builds too. [#133](https://github.com/arthurbawin/fez/pull/133)
 

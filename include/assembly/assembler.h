@@ -36,6 +36,13 @@ namespace Assembly
      */
     virtual void assemble_rhs(const ScratchData &scratch_data,
                               CopyData          &copy_data) const = 0;
+
+    /**
+     * Return true if this assembler reads the data computed on the boundary
+     * faces of the elements (e.g., to assemble boundary conditions in weak
+     * form).
+     */
+    virtual bool uses_face_data() const { return false; }
   };
 } // namespace Assembly
 

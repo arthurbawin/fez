@@ -197,7 +197,12 @@ void CompressibleNSSolver<dim>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
-  this->setup_source_term_cache(*scratch_data);
+  this->setup_scratch_data(*scratch_data, assemblers);
+  // FIXME: The boundary terms are assembled by this solver, outside of the
+  // assemblers, so the face data are always computed.
+  // When a dedicated assembler is implemented for this solver, the
+  // face data flag has to be set by setup_scratch_data() only.
+  scratch_data->set_enable_face_data(true);
 }
 
 template <int dim>

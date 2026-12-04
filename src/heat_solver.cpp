@@ -493,6 +493,7 @@ void HeatSolver<dim>::create_sparsity_pattern()
                        locally_owned_dofs,
                        dsp,
                        mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim>

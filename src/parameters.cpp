@@ -1193,9 +1193,27 @@ namespace Parameters
         prm.declare_entry(
           "decrease tolerance",
           "0.",
-          Patterns::Double(),
+          Patterns::Double(0.),
           "If the norm of the current residual is higher than this value times "
-          "the previous residual norm, reassemble the matrix.");
+          "the previous residual norm, reassemble the matrix. Must be in "
+          "[0, 1): 0 assembles the matrix at each Newton iteration. The matrix "
+          "is assembled at the first Newton iteration of each time step, "
+          "unless \"reuse across time steps\" is enabled.");
+        prm.declare_entry(
+          "reuse across time steps",
+          "false",
+          Patterns::Bool(),
+          "At the first Newton iteration of a time step, reuse the matrix of "
+          "the previous time step if the contraction (ratio of residual norms) "
+          "of the last Newton step solved with it, plus the relative change of "
+          "the leading BDF coefficient since its assembly (time step or BDF "
+          "order changes), is at most \"decrease tolerance\".");
+        prm.declare_entry(
+          "max time steps with same matrix",
+          "0",
+          Patterns::Integer(0),
+          "With \"reuse across time steps\", maximum number of time steps "
+          "solved with the same matrix (0: no limit).");
       }
       prm.leave_subsection();
       prm.declare_entry("compare jacobian matrix with finite differences",
@@ -1246,7 +1264,17 @@ namespace Parameters
       prm.leave_subsection();
       prm.enter_subsection("reassembly heuristic");
       {
-        reassembly_decrease_tol = prm.get_double("decrease tolerance");
+        matrix_reassembly.decrease_tolerance =
+          prm.get_double("decrease tolerance");
+        AssertThrow(matrix_reassembly.decrease_tolerance < 1.,
+                    ExcMessage(
+                      "The decrease tolerance of the reassembly heuristic must "
+                      "be in [0, 1). To reuse the matrix across time steps, "
+                      "enable \"reuse across time steps\" instead."));
+        matrix_reassembly.reuse_across_time_steps =
+          prm.get_bool("reuse across time steps");
+        matrix_reassembly.max_time_steps =
+          prm.get_integer("max time steps with same matrix");
       }
       prm.leave_subsection();
       compare_jacobian_with_finite_differences =

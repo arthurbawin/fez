@@ -1813,6 +1813,7 @@ void FSISolverLessLambda<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 
   if (this->param.debug.verbosity == Parameters::Verbosity::verbose)
     if (dim == 2)

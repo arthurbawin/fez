@@ -348,6 +348,15 @@ protected:
   bool preconditioner_rebuilt_at_last_solve;
 
   /**
+   * True if the system matrix holds an assembled Jacobian for the current
+   * mesh. Set by the nonlinear solver after assembling the matrix, and cleared
+   * by the solvers when the matrix is (re)created, e.g., after reading or
+   * adapting the mesh. When false, the nonlinear solver assembles the matrix
+   * regardless of its reassembly heuristic.
+   */
+  bool matrix_is_up_to_date;
+
+  /**
    * Data to perform a space and/or time convergence study
    * Some must be modified during the convergence loop, so store a copy
    */

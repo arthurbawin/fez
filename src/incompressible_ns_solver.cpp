@@ -210,6 +210,7 @@ void NSSolver<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 
 #if defined(DEAL_II_WITH_PETSC)
   // For P1-P1 or Q1-Q1 elements, all dofs are located at the vertices, and the

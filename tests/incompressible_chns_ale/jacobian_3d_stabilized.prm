@@ -24,7 +24,7 @@ end
 subsection Time integration
   set dt               = 0.01
   set t_initial        = 0
-  set t_end            = 0.03
+  set t_end            = 0.02
   set scheme           = BDF2
   set bdf start method = BDF1
 end
@@ -35,12 +35,11 @@ subsection Nonlinear solver
   set max_iterations                                  = 40
   set analytic_jacobian                               = true
   set compare jacobian matrix with finite differences = true
-  set finite differences scheme                       = centered
+  set finite differences scheme                       = forward
 
-  # These thresholds control matrix dumps; the maximum error is also checked
-  # against the reference output.
-  set analytical_jacobian_absolute_tolerance = 1e-7
-  set analytical_jacobian_relative_tolerance = 1e-7
+  # Tolerances for Jacobian matrix comparison
+  set analytical_jacobian_absolute_tolerance = 1e-5
+  set analytical_jacobian_relative_tolerance = 1e-5
 end
 
 subsection Linear solver

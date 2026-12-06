@@ -33,14 +33,12 @@ NSSolver<dim>::NSSolver(const ParameterReader<dim> &param)
 {
   if (param.finite_elements.use_quads)
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                                // Velocity
-      FE_Q<dim>(param.finite_elements.pressure_degree)); // Pressure
+      FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim, // Velocity
+      FE_Q<dim>(param.finite_elements.pressure_degree));      // Pressure
   else
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                                       // Velocity
-      FE_SimplexP<dim>(param.finite_elements.pressure_degree)); // Pressure
+      FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^ dim, // Velocity
+      FE_SimplexP<dim>(param.finite_elements.pressure_degree));      // Pressure
 
   this->ordering = std::make_unique<ComponentOrderingNS<dim>>();
 
@@ -212,6 +210,7 @@ void NSSolver<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 
 #if defined(DEAL_II_WITH_PETSC)
   // For P1-P1 or Q1-Q1 elements, all dofs are located at the vertices, and the

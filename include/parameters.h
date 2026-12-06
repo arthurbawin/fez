@@ -653,7 +653,20 @@ namespace Parameters
       unsigned int memory;
     } line_search;
 
-    double reassembly_decrease_tol;
+    struct MatrixReassembly
+    {
+      // Reassemble the matrix if the residual norm decreased by less than this
+      // factor during the last Newton step, in [0, 1)
+      double decrease_tolerance;
+
+      // Reuse the matrix of the previous time step at the first Newton
+      // iteration of a time step (see heuristic in newton_solver.h)
+      bool reuse_across_time_steps;
+
+      // Maximum number of time steps solved with the same matrix when reusing
+      // it across time steps (0: no limit)
+      unsigned int max_time_steps;
+    } matrix_reassembly;
 
     // Options to compare the Jacobian matrix with its finite differences
     // approximation.
@@ -661,6 +674,28 @@ namespace Parameters
     double analytical_jacobian_absolute_tolerance;
     double analytical_jacobian_relative_tolerance;
     bool   write_problematic_elements;
+
+    /**
+     * Finite differences scheme used to approximate the Jacobian matrix.
+     */
+    enum class FiniteDifferenceScheme
+    {
+      /**
+       * First-order forward differences, with a step
+       * h = eps^(1/2) max(1, |u_j|) for dof j, balancing the truncation
+       * (O(h)) and round-off (about 2 eps |R| / h) errors, for an error of
+       * about eps^(1/2) |R|.
+       */
+      forward,
+
+      /**
+       * Second-order centered differences, with a step
+       * h = eps^(1/3) max(1, |u_j|) for dof j, balancing the truncation
+       * (O(h^2)) and round-off errors, for an error of about eps^(2/3) |R|.
+       * This needs twice as many residual evaluations.
+       */
+      centered
+    } finite_difference_scheme;
 
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);

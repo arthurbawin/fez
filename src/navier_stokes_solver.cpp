@@ -13,6 +13,7 @@
 #include <errors.h>
 #include <linear_solver.h>
 #include <mesh.h>
+#include <mesh_and_dof_tools.h>
 #include <navier_stokes_solver.h>
 #include <post_processing_handler.h>
 #include <solver_info.h>
@@ -534,9 +535,9 @@ void NavierStokesSolver<dim, with_moving_mesh>::setup_mappings()
     }
 
     // Also store them in initial_positions, for postprocessing:
-    initial_positions = DoFTools::map_dofs_to_support_points(*fixed_mapping,
-                                                             *dof_handler,
-                                                             position_mask);
+    initial_positions = map_dofs_to_support_points_by_component(*fixed_mapping,
+                                                                *dof_handler,
+                                                                position_mask);
 
     // Create the solution-dependent mapping
     moving_mapping =

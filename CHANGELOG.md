@@ -9,6 +9,8 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ### Changed
 The `decrease tolerance` of `Nonlinear solver/reassembly heuristic` must now be in [0, 1), and the reassembly parameters have a dedicated struct. [#141](https://github.com/arthurbawin/fez/pull/141)
 
+Revert 3D jacobian matrix test to forward differences and shorten it, to avoid timeout. [#142](https://github.com/arthurbawin/fez/pull/142)
+
 ### Added
 Option `reuse across time steps` in `Nonlinear solver/reassembly heuristic` (limited by `max time steps with same matrix`): allows reusing the matrix across time steps, not only during a single Newton solve. See the heuristic in newton_solver.h for details. Without this option, the matrix is assembled at the first Newton iteration of each time step. Disabled by default. [#141](https://github.com/arthurbawin/fez/pull/141)
 

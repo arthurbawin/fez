@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-06
+
+### Changed
+Faster assembly of the CHNS matrix, with unchanged results up to round-off [#NNN](https://github.com/arthurbawin/fez/pull/NNN):
+- The local matrix is assembled one equation at a time: the rows of each equation loop over the columns of each variable separately, which skips the blocks of uncoupled variables. The quantities that only depend on the column are computed once per quadrature point, in a thread-local workspace.
+- For a velocity space made of `dim` copies of the same scalar element (e.g., Lagrange elements), the momentum equation is assembled with scalar forms instead of tensor forms, and its velocity-velocity block by pairs of scalar shape functions.
+
+### Added
+New parameter `reference assemblers` in the `Debug` subsection (false by default), to assemble the CHNS matrix with its reference implementation, written with the tensor forms, instead of the optimized one. Duplicated CHNS tests (`*_reference_assemblers`) check that both give the same results. [#NNN](https://github.com/arthurbawin/fez/pull/NNN)
+
 ## [0.0.0] 2026-12-04
 
 ### Changed

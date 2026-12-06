@@ -2168,6 +2168,12 @@ namespace Parameters
                         Patterns::Bool(),
                         "");
       prm.declare_entry("fsi_coupling_option", "1", Patterns::Integer(), "");
+      prm.declare_entry("reference assemblers",
+                        "false",
+                        Patterns::Bool(),
+                        "If true, use the reference (unoptimized) "
+                        "implementation of the volume assemblers "
+                        "which have one.");
     }
     prm.leave_subsection();
   }
@@ -2184,6 +2190,7 @@ namespace Parameters
         prm.get_bool("fsi_apply_erroneous_coupling");
       fsi_check_mms_on_boundary = prm.get_bool("fsi_check_mms_on_boundary");
       fsi_coupling_option       = prm.get_integer("fsi_coupling_option");
+      reference_assemblers      = prm.get_bool("reference assemblers");
     }
     prm.leave_subsection();
   }

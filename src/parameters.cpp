@@ -1918,10 +1918,13 @@ namespace Parameters
       prm.leave_subsection();
       prm.enter_subsection("Time convergence");
       {
-        prm.declare_entry("norm",
-                          "L1",
-                          Patterns::Selection("L1|L2|Linfty"),
-                          "Lp norm to use for the temporal error.");
+        prm.declare_entry(
+          "norm",
+          "L1",
+          Patterns::Selection("L1|L2|Linfty|final time"),
+          "Norm in time of the spatial errors e_n at the time steps t_n: L1 "
+          "(sum_n dt_n e_n), L2 (sqrt(sum_n dt_n e_n^2)), Linfty (max_n e_n), "
+          "or the error at the final time only (final time).");
         prm.declare_entry(
           "use spatial mesh",
           "false",
@@ -1999,6 +2002,11 @@ namespace Parameters
           time_norm = TimeLpNorm::L2;
         else if (parsed_norm == "Linfty")
           time_norm = TimeLpNorm::Linfty;
+        else if (parsed_norm == "final time")
+          time_norm = TimeLpNorm::final_time;
+        else
+          throw std::runtime_error("Unknown norm for the temporal error : " +
+                                   parsed_norm);
         use_space_convergence_mesh = prm.get_bool("use spatial mesh");
         spatial_mesh_index         = prm.get_integer("spatial mesh index");
         time_step_reduction_factor = prm.get_double("time step reduction");

@@ -9,6 +9,9 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ### Added
 Norms for time convergence studies: implement `L2`, and add `final time` (`Manufactured solution/Time convergence/norm`). [#143](https://github.com/arthurbawin/fez/pull/143)
 
+### Fixed
+Have `get_matrix_rows()` create the end iterator of the row only once instead of at each entry. PETSc copies the next nonempty row, so the cost was the product of the lengths of the row and of the next row. This only matters for long rows, such as rows into which many constrained dofs are condensed. [#144](https://github.com/arthurbawin/fez/pull/144)
+
 ## [0.0.0] 2026-12-04
 
 ### Changed

@@ -937,7 +937,8 @@ namespace Parameters
     {
       L1,
       L2,
-      Linfty
+      Linfty,
+      final_time
     } time_norm;
 
     // Subtract the mean value from the exact pressure solution.

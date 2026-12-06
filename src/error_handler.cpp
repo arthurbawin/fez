@@ -6,6 +6,7 @@
 #include <parameters.h>
 #include <time_handler.h>
 
+#include <cmath>
 #include <iomanip>
 #include <iostream>
 
@@ -265,8 +266,12 @@ void ErrorHandler::compute_temporal_error()
     switch (mms_param.time_norm)
     {
       case Parameters::MMS::TimeLpNorm::L1:
+      case Parameters::MMS::TimeLpNorm::L2:
       {
-        double t_prev = time_param.t_initial;
+        // Quadrature in time with the error at the end of each time step
+        // (right rectangle rule): sum_n dt_n e_n^p, with p = 1 or 2
+        const bool l2     = mms_param.time_norm == Parameters::MMS::TimeLpNorm::L2;
+        double     t_prev = time_param.t_initial;
         for (unsigned int i = 0; i < n_steps; ++i)
         {
           const double t   = error_vec[i].first;
@@ -278,21 +283,23 @@ void ErrorHandler::compute_temporal_error()
             ExcInternalError(
               "Computation of the Lp error norm in time must be adapted if "
               "errors are computed for the initial condition."));
-          error += dt * err;
+          error += dt * (l2 ? err * err : err);
           t_prev = t;
         }
-        // }
-        break;
-      }
-      case Parameters::MMS::TimeLpNorm::L2:
-      {
-        DEAL_II_NOT_IMPLEMENTED();
+        if (l2)
+          error = std::sqrt(error);
         break;
       }
       case Parameters::MMS::TimeLpNorm::Linfty:
       {
         for (const auto &[time, err] : error_vec)
           error = std::max(error, err);
+        break;
+      }
+      case Parameters::MMS::TimeLpNorm::final_time:
+      {
+        // Error at the last time step
+        error = error_vec.back().second;
         break;
       }
     }

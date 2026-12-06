@@ -270,7 +270,7 @@ void ErrorHandler::compute_temporal_error()
       {
         // Quadrature in time with the error at the end of each time step
         // (right rectangle rule): sum_n dt_n e_n^p, with p = 1 or 2
-        const bool l2     = mms_param.time_norm == Parameters::MMS::TimeLpNorm::L2;
+        const bool l2 = mms_param.time_norm == Parameters::MMS::TimeLpNorm::L2;
         double     t_prev = time_param.t_initial;
         for (unsigned int i = 0; i < n_steps; ++i)
         {

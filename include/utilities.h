@@ -475,14 +475,22 @@ void fill_dofs_to_component(const DoFHandler<dim>      &dof_handler,
                             std::vector<unsigned char> &dofs_to_component);
 
 /**
- *
+ * Return iterators to the entries of the locally owned row @p dof_index of
+ * @p matrix.
  */
 inline std::vector<LA::ConstMatrixIterator>
 get_matrix_rows(const LA::ParMatrixType      &matrix,
                 const types::global_dof_index dof_index)
 {
   std::vector<LA::ConstMatrixIterator> row_entries;
-  for (auto it = matrix.begin(dof_index); it != matrix.end(dof_index); ++it)
+
+  // Create the end iterator of the row once: with PETSc, end(row) queries the
+  // length of the following rows and copies the next nonempty one, so that
+  // creating it at each entry costs the length of the row times the length of
+  // the next one, which is large for long rows (e.g. rows into which many
+  // constrained dofs are condensed).
+  const auto end = matrix.end(dof_index);
+  for (auto it = matrix.begin(dof_index); it != end; ++it)
     // If row is empty, iterator is equal to end
     row_entries.push_back(it);
   return row_entries;

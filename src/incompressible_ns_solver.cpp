@@ -135,7 +135,7 @@ void NSSolver<dim>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
-  this->setup_source_term_cache(*scratch_data);
+  this->setup_scratch_data(*scratch_data, assemblers);
 }
 
 template <int dim>

@@ -26,6 +26,10 @@
 #include <time_handler.h>
 #include <types.h>
 
+#include <algorithm>
+#include <memory>
+#include <vector>
+
 using namespace dealii;
 
 /**
@@ -172,20 +176,25 @@ public:
   virtual void setup_mappings();
 
   /**
-   * Create the scratch data structure for this solver. Derived classes call
-   * setup_source_term_cache() below on the created scratch data.
+   * Create the scratch data structure for this solver, and call
+   * setup_scratch_data() on it.
    */
   virtual void create_scratch_data() = 0;
 
   /**
-   * With manufactured solutions, whose source terms are expensive to
-   * evaluate, clear the source term cache, size it for the current mesh and
-   * attach it to @p scratch_data, so that the source terms are evaluated once
-   * per time step on a fixed mesh instead of at each assembly. Does nothing
-   * otherwise.
+   * Set up the data of the solver used by the created @p scratch_data:
+   *
+   * - with manufactured solutions, whose source terms are expensive to
+   *   evaluate, attach a source term cache, so that the source terms are
+   * evaluated once per time step on a fixed mesh instead of at each assembly,
+   * - set a flag to compute the data on the boundary faces only if at least one
+   * of
+   *   @p assemblers reads them.
    */
-  template <typename ScratchDataType>
-  void setup_source_term_cache(ScratchDataType &scratch_data);
+  template <typename ScratchDataType, typename AssemblerType>
+  void setup_scratch_data(
+    ScratchDataType                                   &scratch_data,
+    const std::vector<std::unique_ptr<AssemblerType>> &assemblers);
 
   /**
    * Create the volume and boundary assemblers for this solver.
@@ -785,16 +794,24 @@ NavierStokesSolver<dim, with_moving_mesh>::get_face_quadrature_collection()
 }
 
 template <int dim, bool with_moving_mesh>
-template <typename ScratchDataType>
-void NavierStokesSolver<dim, with_moving_mesh>::setup_source_term_cache(
-  ScratchDataType &scratch_data)
+template <typename ScratchDataType, typename AssemblerType>
+void NavierStokesSolver<dim, with_moving_mesh>::setup_scratch_data(
+  ScratchDataType                                   &scratch_data,
+  const std::vector<std::unique_ptr<AssemblerType>> &assemblers)
 {
-  if (!param.mms_param.enable)
-    return;
+  // Setup the source term cache
+  if (param.mms_param.enable)
+  {
+    source_term_cache.clear();
+    source_term_cache.reinit(triangulation->n_active_cells());
+    scratch_data.set_source_term_cache(&source_term_cache);
+  }
 
-  source_term_cache.clear();
-  source_term_cache.reinit(triangulation->n_active_cells());
-  scratch_data.set_source_term_cache(&source_term_cache);
+  // Set face computations flag
+  scratch_data.set_enable_face_data(std::any_of(
+    assemblers.begin(), assemblers.end(), [](const auto &assembler) {
+      return assembler->uses_face_data();
+    }));
 }
 
 #endif

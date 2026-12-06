@@ -171,6 +171,8 @@ namespace Assembly
       virtual void assemble_rhs(const ScratchData &scratch_data,
                                 CopyData          &copy_data) const override;
 
+      virtual bool uses_face_data() const override { return true; }
+
     public:
       const ParameterReader<dim> &param;
     };

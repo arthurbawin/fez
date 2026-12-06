@@ -293,7 +293,7 @@ public:
       active_cell_index * n_configurations + configuration;
 
     // The cache is sized for the current mesh by the owner of the cache (see
-    // NavierStokesSolver::setup_source_term_cache()), after each change of the
+    // NavierStokesSolver::setup_scratch_data()), after each change of the
     // mesh. A cell outside of the cache causes a miss and an evaluation of the
     // source term: this is not a bug per se as it does not change the results,
     // but this indicates that the cache was not resized correctly somewhere, so

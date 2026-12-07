@@ -69,6 +69,20 @@ void ParameterReader<dim>::check_parameters() const
       "for the initial conditions.");
   }
 
+  // Extrapolated initial guess: the extrapolation of degree k uses the k + 1
+  // previous solutions of the BDF scheme
+  if (!time_integration.is_steady())
+    AssertThrow(time_integration.initial_guess_extrapolation_degree <
+                  time_integration.get_bdf_order(),
+                ExcMessage(
+                  "The initial guess extrapolation degree k uses the k + 1 "
+                  "previous solutions of the BDF scheme, so it can be at most "
+                  "the order of the scheme minus 1 (0 with BDF1, 1 with BDF2). "
+                  "Got \"initial guess extrapolation degree = " +
+                  std::to_string(
+                    time_integration.initial_guess_extrapolation_degree) +
+                  "\"."));
+
   // Postprocessing
   if (postprocessing.slices.enable)
   {

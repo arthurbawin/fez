@@ -287,6 +287,17 @@ public:
   void update_boundary_conditions();
 
   /**
+   * Set present_solution and evaluation_point as the extrapolated solution
+   * in time from previous solutions. If the nonlinear problem is regular
+   * enough, this typically yields a reduced first residual and reduces the
+   * number of nonlinear iterations per time step.
+   *
+   * The extrapolation weights sum to 1, so that the extrapolation satisfies
+   * the time-independent affine constraints of the previous solutions.
+   */
+  void set_extrapolated_initial_guess();
+
+  /**
    * Create the matrix sparsity pattern, given the finite element spaces and
    * constraints.
    */

@@ -52,6 +52,12 @@ NavierStokesSolver<dim, with_moving_mesh>::NavierStokesSolver(
         "transformations, available in deal.II v9.9 onward."));
 #endif
 
+  if constexpr (with_moving_mesh)
+    AssertThrow(param.time_integration.initial_guess_extrapolation_degree == 0,
+                ExcMessage("The extrapolated initial guess is not implemented "
+                           "for moving-mesh solvers. Set \"initial guess "
+                           "extrapolation degree = 0\"."));
+
   create_quadrature_rules(param.finite_elements,
                           quadrature,
                           face_quadrature,
@@ -389,6 +395,8 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
       }
       else
       {
+        set_extrapolated_initial_guess();
+
         // Entering the Newton solver with a solution satisfying the nonzero
         // constraints, which were applied in update_boundary_condition().
         if (param.nonlinear_solver.compare_jacobian_with_finite_differences)
@@ -895,6 +903,20 @@ void NavierStokesSolver<dim, with_moving_mesh>::update_boundary_conditions()
   // Create and apply inhomogeneous BC for non-position fields.
   // The position BC are re-applied, but did not change.
   create_nonzero_constraints();
+  nonzero_constraints.distribute(local_evaluation_point);
+  evaluation_point  = local_evaluation_point;
+  *present_solution = local_evaluation_point;
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::set_extrapolated_initial_guess()
+{
+  // Nothing to do if the extrapolation is the previous solution (degree 0, or
+  // lowered to 0 during the first steps): it already is the initial guess
+  if (!time_handler.extrapolate_previous_solutions(*previous_solutions,
+                                                   local_evaluation_point))
+    return;
+
   nonzero_constraints.distribute(local_evaluation_point);
   evaluation_point  = local_evaluation_point;
   *present_solution = local_evaluation_point;

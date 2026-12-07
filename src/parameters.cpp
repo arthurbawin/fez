@@ -1418,6 +1418,17 @@ namespace Parameters
         Patterns::Double(0.),
         "If using BDF1 as starting method for the BDF2, the first step is set "
         "to this vlue times the initial time step");
+      prm.declare_entry(
+        "initial guess extrapolation degree",
+        "0",
+        Patterns::Integer(0),
+        "Degree of the polynomial extrapolation in time of the previous "
+        "solutions used as initial guess for the nonlinear solver: 0 starts "
+        "from the previous solution, k > 0 uses the k + 1 previous solutions "
+        "of the BDF scheme, so that k is at most the order of the scheme "
+        "minus 1 (1, linear extrapolation, with BDF2). The degree is lowered "
+        "during the first steps of the simulation, until enough previous "
+        "solutions are available");
       DECLARE_VERBOSITY_PARAM(prm, "verbose")
 
       // Time adaptation parameters
@@ -1452,6 +1463,25 @@ namespace Parameters
           "1e-1",
           Patterns::Double(),
           "Minimum ratio allowed between decreasing time steps");
+        prm.declare_entry(
+          "safety factor",
+          "1.",
+          Patterns::Double(0., 1.),
+          "Factor multiplying the time step ratio proposed by the adaptation "
+          "strategy, so that the next step aims below the target error or CFL");
+        prm.declare_entry(
+          "min timestep increase",
+          "1.",
+          Patterns::Double(1.),
+          "The time step is increased only if the proposed ratio between the "
+          "next and current time steps is at least this value, and kept "
+          "otherwise. Decreases are always applied.");
+        prm.declare_entry(
+          "min steps between increases",
+          "0",
+          Patterns::Integer(0),
+          "The time step is increased only if at least this number of steps "
+          "were done since the last change of time step");
         prm.declare_entry("required times",
                           "",
                           Patterns::List(Patterns::Double()),
@@ -1466,6 +1496,33 @@ namespace Parameters
                             "Target temporal error for variable " +
                               std::string(SolverInfo::variable_names[i]));
         }
+        prm.declare_entry(
+          "error norm",
+          "max",
+          Patterns::Selection("max|weighted rms"),
+          "Norm of the BDF truncation error estimate. max: the error of each "
+          "variable is the maximum over its dofs, compared with its target "
+          "error. weighted rms: root mean square over the dofs of the error "
+          "variables of e_i / (absolute tolerance + relative tolerance |u_i|), "
+          "compared with 1");
+        prm.declare_entry("relative tolerance",
+                          "1e-3",
+                          Patterns::Double(0.),
+                          "Relative tolerance of the weighted rms error norm");
+        prm.declare_entry("absolute tolerance",
+                          "1e-3",
+                          Patterns::Double(0.),
+                          "Absolute tolerance of the weighted rms error norm "
+                          "(> 0)");
+        prm.declare_entry(
+          "error variables",
+          "",
+          Patterns::List(Patterns::Selection(
+            std::string(SolverInfo::variable_names_for_param))),
+          "Comma-separated list of the variables in the weighted rms error "
+          "norm (empty: all variables of the solver). For incompressible "
+          "flows, the pressure is an algebraic variable and is usually left "
+          "out");
         prm.declare_entry("reject timestep with large error",
                           "false",
                           Patterns::Bool(),
@@ -1535,6 +1592,8 @@ namespace Parameters
         throw std::runtime_error("Unknown BDF starting method : " +
                                  parsed_startup);
       bdf_starting_step_ratio = prm.get_double("bdf start step ratio");
+      initial_guess_extrapolation_degree =
+        prm.get_integer("initial guess extrapolation degree");
       READ_VERBOSITY_PARAM(prm, verbosity)
 
       prm.enter_subsection("Adaptation");
@@ -1556,6 +1615,13 @@ namespace Parameters
           prm.get_double("max timestep increase");
         adaptation.max_timestep_reduction =
           prm.get_double("max timestep reduction");
+        adaptation.safety_factor = prm.get_double("safety factor");
+        AssertThrow(adaptation.safety_factor > 0.,
+                    ExcMessage("The safety factor must be positive."));
+        adaptation.min_timestep_increase =
+          prm.get_double("min timestep increase");
+        adaptation.min_steps_between_increases =
+          prm.get_integer("min steps between increases");
         adaptation.required_times = Utilities::string_to_double(
           Utilities::split_string_list(prm.get("required times"), ","));
 
@@ -1573,20 +1639,53 @@ namespace Parameters
         std::sort(adaptation.required_times.begin(),
                   adaptation.required_times.end());
 
+        // BDF truncation error
+        auto &bdf_error = adaptation.bdf_error;
+        using ErrorNorm = Adaptation::BDFTruncationError::ErrorNorm;
         for (unsigned int i = 0; i < SolverInfo::n_variables; ++i)
-          adaptation.target_error[SolverInfo::variable_types[i]] =
+          bdf_error.target_error[SolverInfo::variable_types[i]] =
             prm.get_double("target error on " +
                            std::string(SolverInfo::variable_names[i]));
-        adaptation.reject_timestep_with_large_error =
+        const std::string parsed_norm = prm.get("error norm");
+        if (parsed_norm == "max")
+          bdf_error.error_norm = ErrorNorm::max;
+        else if (parsed_norm == "weighted rms")
+          bdf_error.error_norm = ErrorNorm::weighted_rms;
+        else
+          throw std::runtime_error("Unknown error norm : " + parsed_norm);
+        bdf_error.relative_tolerance = prm.get_double("relative tolerance");
+        bdf_error.absolute_tolerance = prm.get_double("absolute tolerance");
+        // A zero absolute tolerance would divide by zero at dofs where the
+        // solution vanishes at both times
+        AssertThrow(bdf_error.error_norm != ErrorNorm::weighted_rms ||
+                      bdf_error.absolute_tolerance > 0.,
+                    ExcMessage("The absolute tolerance of the weighted rms "
+                               "error norm must be positive."));
+        bdf_error.error_variables.clear();
+        for (const auto &var :
+             Utilities::split_string_list(prm.get("error variables"), ","))
+        {
+          AssertThrow(var != "none",
+                      ExcMessage(
+                        "An error variable for time step adaptation is "
+                        "\"none\". Please set valid variable names from "
+                        "among: " +
+                        std::string(SolverInfo::variable_names_for_param)));
+          bdf_error.error_variables.push_back(
+            SolverInfo::to_variable_type(var));
+        }
+        bdf_error.reject_timestep_with_large_error =
           prm.get_bool("reject timestep with large error");
-        adaptation.reject_error_factor =
-          prm.get_double("error ratio to reject");
-        adaptation.compute_error_on_estimator =
+        bdf_error.reject_error_factor = prm.get_double("error ratio to reject");
+        bdf_error.compute_error_on_estimator =
           prm.get_bool("compute error on estimator");
-        adaptation.target_cfl = prm.get_double("target cfl number");
-        adaptation.reject_timestep_with_large_cfl =
+
+        // CFL
+        adaptation.cfl.target_cfl = prm.get_double("target cfl number");
+        adaptation.cfl.reject_timestep_with_large_cfl =
           prm.get_bool("reject timestep with large cfl");
-        adaptation.reject_cfl_factor = prm.get_double("cfl ratio to reject");
+        adaptation.cfl.reject_cfl_factor =
+          prm.get_double("cfl ratio to reject");
       }
       prm.leave_subsection();
     }

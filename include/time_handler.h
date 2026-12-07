@@ -118,6 +118,25 @@ public:
   const std::vector<double> &get_bdf_coefficients() const;
 
   /**
+   * Set the fully distributed vector @p extrapolated_solution to the
+   * polynomial extrapolation of degree k to the current time t_{n+1} of the
+   * previous solutions u^{n-i}, i = 0, ..., k:
+   *
+   *   u(t_{n+1}) ~ sum_{i=0}^{k} w_i u^{n-i},
+   *
+   * with the Lagrange weights w_i on the times t_n, ..., t_{n-k} (see
+   * compute_extrapolation_weights()). k is reduced during the first steps until
+   * enough solutions are available.
+   *
+   * If k > 0, then extrapolated_solution is modified and this returns true. If
+   * not, extrapolated_solution is not modified (it is expected to be the
+   * previous solution), and this returns false.
+   */
+  bool extrapolate_previous_solutions(
+    const std::vector<LA::ParVectorType> &previous_solutions,
+    LA::ParVectorType                    &extrapolated_solution) const;
+
+  /**
    * Reinitialize the error estimator with the solver's dof data.
    * If the time step is adapted based on the BDF truncation error, this
    * function must be called before the first call to is_timestep_accepted(),
@@ -263,6 +282,17 @@ private:
   void set_next_timestep(const bool step_was_accepted);
 
   /**
+   * Return the ratio effectively used between the next and current time steps
+   * after an accepted step, from the ratio @p target_ratio of the time step
+   * reaching the target (error or CFL) to the current one, scaled by the safety
+   * factor. Decreases are always applied. Increases are applied only if at
+   * greater than "min timestep increase", and only after "min steps between
+   * increases" accepted steps since the last change, since each change usually
+   * costs a new matrix assembly and factorization.
+   */
+  double filter_timestep_ratio(const double target_ratio) const;
+
+  /**
    * Increment the integral of dt(t)^-1 over the current time subinterval.
    * This is actually done by simply incrementing the time steps count for that
    * interval, which is equivalent.
@@ -364,6 +394,9 @@ public:
   // Total number of time steps that were rejected during the simulation.
   unsigned int n_rejected_steps;
 
+  // Number of accepted time steps since the last change of time step
+  unsigned int n_steps_since_timestep_change;
+
   // This value is true if the last nonlinear solve found a solution for this
   // time step, and is false otherwise (i.e., if the solver either diverged or
   // ran out of iterations without converging).
@@ -376,6 +409,18 @@ public:
   // provide the next time step based on the error on all fields.
   std::shared_ptr<BDFErrorEstimator> error_estimator;
 };
+
+/**
+ * Return the weights w_i of the Lagrange extrapolation (or interpolation) to
+ * the time @p t of values given at the distinct times @p nodes:
+ *
+ *   u(t) ~ sum_i w_i u(nodes[i]),
+ *   w_i = prod_{j != i} (t - t_j) / (t_i - t_j).
+ *
+ * The weights sum to 1.
+ */
+std::vector<double>
+compute_extrapolation_weights(const double t, const std::vector<double> &nodes);
 
 /* ---------------- Template functions ----------------- */
 

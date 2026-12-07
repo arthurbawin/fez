@@ -1409,9 +1409,9 @@ namespace Parameters
                         Patterns::Selection("stationary|BDF1|BDF2|BDF3"),
                         "Time stepping scheme (default is stationary)");
       prm.declare_entry("bdf start method",
-                        "initial condition",
+                        "BDF1",
                         Patterns::Selection(
-                          "initial condition|BDF1|BDF1 extrapolated"),
+                          "BDF1|BDF1 extrapolated|exact solution"),
                         "Starting method for BDF schemes of order k > 1. See "
                         "info in parameters.h.");
       prm.declare_entry(
@@ -1594,12 +1594,12 @@ namespace Parameters
         throw std::runtime_error("Unknown time intergation scheme : " +
                                  parsed_scheme);
       const std::string parsed_startup = prm.get("bdf start method");
-      if (parsed_startup == "initial condition")
-        bdfstart = BDFStart::initial_condition;
-      else if (parsed_startup == "BDF1")
+      if (parsed_startup == "BDF1")
         bdfstart = BDFStart::BDF1;
       else if (parsed_startup == "BDF1 extrapolated")
         bdfstart = BDFStart::BDF1_extrapolated;
+      else if (parsed_startup == "exact solution")
+        bdfstart = BDFStart::exact_solution;
       else
         throw std::runtime_error("Unknown BDF starting method : " +
                                  parsed_startup);

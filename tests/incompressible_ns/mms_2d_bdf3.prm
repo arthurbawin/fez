@@ -24,7 +24,7 @@ subsection Time integration
   set scheme    = BDF3
 
   # Exact solution at the 2 starting steps
-  set bdf start method = initial condition
+  set bdf start method = exact solution
 end
 
 subsection Nonlinear solver

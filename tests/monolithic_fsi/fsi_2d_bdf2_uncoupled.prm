@@ -43,6 +43,7 @@ subsection Time integration
   set t_initial = 0
   set t_end     = 0.2
   set scheme    = BDF2
+  set bdf start method = exact solution
 end
 
 subsection Nonlinear solver

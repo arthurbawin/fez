@@ -84,6 +84,16 @@ void ParameterReader<dim>::check_parameters() const
                     time_integration.initial_guess_extrapolation_degree) +
                   "\"."));
 
+  // The exact solution is only known for manufactured solutions
+  if (time_integration.get_bdf_order() > 1 &&
+      time_integration.bdfstart ==
+        Parameters::TimeIntegration::BDFStart::exact_solution)
+    AssertThrow(mms_param.enable || debug.apply_exact_solution,
+                ExcMessage(
+                  "The \"exact solution\" BDF starting method requires a "
+                  "manufactured solution (or \"apply exact solution\"). Use "
+                  "\"bdf start method = BDF1\" or \"BDF1 extrapolated\"."));
+
   // Postprocessing
   if (postprocessing.slices.enable)
   {

@@ -22,6 +22,7 @@ subsection Time integration
   set t_initial = 0
   set t_end     = 0.5
   set scheme    = BDF2
+  set bdf start method = exact solution
 
   # Linear extrapolation of the previous solutions as Newton initial guess
   set initial guess extrapolation degree = 1

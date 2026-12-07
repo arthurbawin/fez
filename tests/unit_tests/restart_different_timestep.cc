@@ -63,6 +63,7 @@ void test_restart()
   prm.set("t_initial", "0");
   prm.set("t_end", "0.5");
   prm.set("scheme", "BDF2");
+  prm.set("bdf start method", "exact solution");
   prm.leave_subsection();
 
   // Nonlinear solver
@@ -201,6 +202,7 @@ void test_restart()
     prm.set("t_initial", "0");
     prm.set("t_end", "1"); // <======================
     prm.set("scheme", "BDF2");
+    prm.set("bdf start method", "exact solution");
     prm.leave_subsection();
 
     prm.enter_subsection("Checkpoint Restart");

@@ -14,6 +14,8 @@ Starting method `bdf start method = BDF1 extrapolated` for the NS solvers on fix
 ### Changed
 The step ratio of the variable-step BDF2 and BDF3 schemes is bounded 1% below their zero-stability limits (99% of 1 + sqrt(2) (BDF2) or 1.476 (BDF3, from Calvo, Grande and Grigorieff, 1990)). [#146](https://github.com/arthurbawin/fez/pull/146)
 
+The BDF starting method `initial condition` is replaced by `exact solution`, only allowed with a manufactured solution or `apply exact solution`, and the default `bdf start method` is now `BDF1`. [#147](https://github.com/arthurbawin/fez/pull/147)
+
 ### Fixed
 When restarting an unsteady simulation from a stationary checkpoint, the BDF coefficients are resized like the times and time steps: the checkpoint restored a vector of a single coefficient, which the coefficients of the BDF scheme overflowed. [#146](https://github.com/arthurbawin/fez/pull/146)
 

@@ -839,15 +839,11 @@ namespace Parameters
       BDF1_extrapolated,
 
       /**
-       * The first k - 1 steps repeat the initial condition, or set the exact
-       * solution for manufactured solutions (misnomer in that case). Repeating
-       * the initial condition gives starting values with errors O(dt), which
-       * limits the scheme to first order unless the solution is initially at
-       * rest. The exact solution keeps the order of the scheme.
-       *
-       * FIXME: this is a bad name and option, will be removed soon.
+       * The first k - 1 steps are set to the exact solution, which keeps the
+       * order of the scheme. Only for manufactured solutions, or with "apply
+       * exact solution" (Debug option).
        */
-      initial_condition
+      exact_solution
     } bdfstart;
 
     // With the BDF1 starting method, the first (BDF1) step is done with this

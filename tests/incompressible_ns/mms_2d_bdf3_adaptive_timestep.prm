@@ -20,21 +20,21 @@ subsection Time integration
   set t_initial = 0
   set t_end     = 2.
   set scheme    = BDF3
+
   # BDF1 step of 0.1 dt, then BDF2 step of 0.9 dt, not adapted
   set bdf start method = BDF1
 
   subsection Adaptation
-    set verbosity                        = verbose
-    set enable                           = true
-    set adaptation strategy              = bdf truncation error
-    set error norm                       = weighted rms
+    set verbosity           = verbose
+    set enable              = true
+    set adaptation strategy = bdf truncation error
+    set error norm          = weighted rms
+    set max timestep        = 100.
+    set min timestep        = 1e-8
 
-    set max timestep                     = 100.
-    set min timestep                     = 1e-8
     # The ratio is also bounded by 1.476 for BDF3
     set max timestep increase            = 100.
     set max timestep reduction           = 1e-6
-
     set error variables                  = velocity
     set relative tolerance               = 1e-3
     set absolute tolerance               = 1e-3

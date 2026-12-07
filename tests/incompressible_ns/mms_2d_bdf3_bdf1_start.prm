@@ -22,6 +22,7 @@ subsection Time integration
   set t_initial = 0
   set t_end     = 0.5
   set scheme    = BDF3
+
   # BDF1 step of 0.1 dt, then BDF2 step of 0.9 dt
   set bdf start method = BDF1
 end

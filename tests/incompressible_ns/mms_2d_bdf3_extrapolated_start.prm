@@ -22,6 +22,7 @@ subsection Time integration
   set t_initial = 0
   set t_end     = 0.5
   set scheme    = BDF3
+
   # Richardson extrapolation of 1, 2 and 4 BDF1 sub-steps at the 2 starting
   # steps (default number of levels for BDF3: 2)
   set bdf start method = BDF1 extrapolated
@@ -51,7 +52,8 @@ subsection Physical properties
   set number of fluids = 1
 
   subsection Fluid 0
-    set density             = 1.2345
+    set density = 1.2345
+
     # Non-stiff viscous modes, for which the extrapolation is in the
     # asymptotic regime at these time steps
     set kinematic viscosity = 0.01

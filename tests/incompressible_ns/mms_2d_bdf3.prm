@@ -22,6 +22,7 @@ subsection Time integration
   set t_initial = 0
   set t_end     = 0.5
   set scheme    = BDF3
+
   # Exact solution at the 2 starting steps
   set bdf start method = initial condition
 end

@@ -46,6 +46,11 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
                                previous_solutions,
                                metric_for_adaptation)
 {
+  AssertThrow(param.time_integration.initial_guess_extrapolation_degree == 0,
+              ExcMessage("The extrapolated initial guess is not implemented "
+                         "for the heat solver. Set \"initial guess "
+                         "extrapolation degree = 0\"."));
+
   create_quadrature_rules(param.finite_elements,
                           quadrature,
                           face_quadrature,

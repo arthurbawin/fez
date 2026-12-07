@@ -9,8 +9,17 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ### Added
 Norms for time convergence studies: implement `L2`, and add `final time` (`Manufactured solution/Time convergence/norm`). [#143](https://github.com/arthurbawin/fez/pull/143)
 
+Option `initial guess extrapolation degree` (`Time integration`, default 0) for the Navier-Stokes solvers on fixed meshes: the Newton initial guess of each time step is the polynomial extrapolation of the last k + 1 solutions instead of the previous solution, which typically reduces the number of Newton iterations. Only the previous solutions of the BDF scheme are used, so k is at most the order of the scheme minus 1 (linear extrapolation with BDF2). [#145](https://github.com/arthurbawin/fez/pull/145)
+
+Time step adaptation options (`Time integration/Adaptation`): `safety factor`, and a threshold on increases (`min timestep increase`, `min steps between increases`), since each change of time step usually costs a new matrix assembly and factorization; `error norm = max|weighted rms` for the BDF truncation error, the weighted rms norm being the root mean square of e_i / (`absolute tolerance` + `relative tolerance` |u_i|) over the dofs of the `error variables`, compared with 1 (the absolute tolerance must be positive; both tolerances are halved at each step of a time convergence study, like the target errors). The defaults keep the previous behaviour. [#145](https://github.com/arthurbawin/fez/pull/145)
+
+### Changed
+Time step adaptation parameters are grouped in `Parameters::TimeIntegration::Adaptation::bdf_error` (BDF truncation error: error norm, target errors, tolerances, error variables, rejection) and `cfl` (target CFL, rejection). A time step rejected for a large error now prints the error ratio of the chosen norm, without the variable name. [#145](https://github.com/arthurbawin/fez/pull/145)
+
 ### Fixed
 Have `get_matrix_rows()` create the end iterator of the row only once instead of at each entry. PETSc copies the next nonempty row, so the cost was the product of the lengths of the row and of the next row. This only matters for long rows, such as rows into which many constrained dofs are condensed. [#144](https://github.com/arthurbawin/fez/pull/144)
+
+The BDF error estimator is reinitialized when ghost dofs are added to the locally relevant dofs (`reinit_ghosted_vectors()`, e.g. by the zero-mean pressure constraint), keeping its values: it read its additional solution out of bounds otherwise. [#145](https://github.com/arthurbawin/fez/pull/145)
 
 ## [0.0.0] 2026-12-04
 

@@ -298,6 +298,22 @@ public:
   void set_extrapolated_initial_guess();
 
   /**
+   * Compute a starting step by Richardson extrapolation of BDF1 sub-steps.
+   *
+   * A BDF scheme of order k needs starting values accurate to O(dt^k) to keep
+   * its order, which a BDF1 step of size dt (local error O(dt^2)) does not
+   * provide if k > 2. This function evaluates u^{n+1} as the combination
+   *
+   *   u^{n+1} = sum_{j=0}^{L} w_j u_{dt/2^j},
+   *
+   * where u_{dt/m} is the approximation of u(t_{n+1}) obtained with m sub-steps
+   * of size dt/m. The extrapolation weights w_j are chosen to yield a local
+   * error on the velocity O(dt^{L+2}), for instance, u^{n+1} = 2 u_{dt/2} -
+   * u_dt for L = 1, and (8 u_{dt/4} - 6 u_{dt/2} + u_dt) / 3 for L = 2.
+   */
+  void solve_extrapolated_starting_step();
+
+  /**
    * Create the matrix sparsity pattern, given the finite element spaces and
    * constraints.
    */

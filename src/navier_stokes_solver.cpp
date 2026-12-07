@@ -53,10 +53,16 @@ NavierStokesSolver<dim, with_moving_mesh>::NavierStokesSolver(
 #endif
 
   if constexpr (with_moving_mesh)
+  {
     AssertThrow(param.time_integration.initial_guess_extrapolation_degree == 0,
                 ExcMessage("The extrapolated initial guess is not implemented "
                            "for moving-mesh solvers. Set \"initial guess "
                            "extrapolation degree = 0\"."));
+    AssertThrow(param.time_integration.bdfstart !=
+                  Parameters::TimeIntegration::BDFStart::BDF1_extrapolated,
+                ExcMessage("The \"BDF1 extrapolated\" starting method is not "
+                           "implemented for moving-mesh solvers."));
+  }
 
   create_quadrature_rules(param.finite_elements,
                           quadrature,
@@ -393,12 +399,15 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
           // Repeat initial condition
           set_initial_conditions();
       }
+      else if (time_handler.is_starting_step() &&
+               param.time_integration.bdfstart ==
+                 Parameters::TimeIntegration::BDFStart::BDF1_extrapolated &&
+               !param.debug.apply_exact_solution)
+        solve_extrapolated_starting_step();
       else
       {
         set_extrapolated_initial_guess();
 
-        // Entering the Newton solver with a solution satisfying the nonzero
-        // constraints, which were applied in update_boundary_condition().
         if (param.nonlinear_solver.compare_jacobian_with_finite_differences)
           compare_analytical_matrix_with_fd();
 
@@ -920,6 +929,48 @@ void NavierStokesSolver<dim, with_moving_mesh>::set_extrapolated_initial_guess()
   nonzero_constraints.distribute(local_evaluation_point);
   evaluation_point  = local_evaluation_point;
   *present_solution = local_evaluation_point;
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim,
+                        with_moving_mesh>::solve_extrapolated_starting_step()
+{
+  const std::vector<double> weights =
+    time_handler.get_starting_extrapolation_weights();
+
+  // Solution at t_n: previous solution of the first sub-step of each sequence
+  const LA::ParVectorType solution_at_t_n((*previous_solutions)[0]);
+
+  // Fully distributed vectors, as adding a ghosted vector to a fully
+  // distributed one is not supported by all backends
+  LA::ParVectorType distributed_solution(locally_owned_dofs, mpi_communicator);
+  LA::ParVectorType extrapolation(locally_owned_dofs, mpi_communicator);
+  extrapolation = 0.;
+
+  for (unsigned int j = 0; j < weights.size(); ++j)
+  {
+    // Each sequence starts from u^n, and each sub-step from the result of the
+    // previous one
+    *present_solution = solution_at_t_n;
+    for (unsigned int i = 0; i < (1u << j); ++i)
+    {
+      (*previous_solutions)[0] = *present_solution;
+      time_handler.begin_starting_substep(j, i, pcout);
+      set_time();
+      update_boundary_conditions();
+      solve_nonlinear_problem(time_handler);
+    }
+
+    distributed_solution = *present_solution;
+    extrapolation.add(weights[j], distributed_solution);
+  }
+
+  // Back to the step from t_n to t_{n+1}, with the extrapolation as solution
+  (*previous_solutions)[0] = solution_at_t_n;
+  time_handler.end_starting_substeps();
+  set_time();
+  *present_solution = extrapolation;
+  update_boundary_conditions();
 }
 
 template <int dim, bool with_moving_mesh>

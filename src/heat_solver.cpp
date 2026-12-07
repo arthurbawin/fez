@@ -50,6 +50,10 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
               ExcMessage("The extrapolated initial guess is not implemented "
                          "for the heat solver. Set \"initial guess "
                          "extrapolation degree = 0\"."));
+  AssertThrow(param.time_integration.bdfstart !=
+                Parameters::TimeIntegration::BDFStart::BDF1_extrapolated,
+              ExcMessage("The \"BDF1 extrapolated\" starting method is not "
+                         "implemented for the heat solver."));
 
   create_quadrature_rules(param.finite_elements,
                           quadrature,

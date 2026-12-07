@@ -155,11 +155,20 @@ void BDFErrorEstimator::compute_error_estimator(
 
     // Compute the divided difference of order p + 1
     double dd = 0.;
-    if (time_parameters.scheme == Parameters::TimeIntegration::Scheme::BDF1)
-      dd = divided_difference<2>(times, values);
-    else if (time_parameters.scheme ==
-             Parameters::TimeIntegration::Scheme::BDF2)
-      dd = divided_difference<3>(times, values);
+    switch (bdf_order)
+    {
+      case 1:
+        dd = divided_difference<2>(times, values);
+        break;
+      case 2:
+        dd = divided_difference<3>(times, values);
+        break;
+      case 3:
+        dd = divided_difference<4>(times, values);
+        break;
+      default:
+        DEAL_II_ASSERT_UNREACHABLE();
+    }
 
     const double error = std::abs(h * coeff * dd);
 

@@ -66,7 +66,7 @@ public:
 
   /**
    * For BDF methods, return true if the current time step is a
-   * "starting step" (none for BDF1, first for BDF2).
+   * "starting step" (the first k - 1 steps for BDF of order k).
    */
   bool is_starting_step() const;
 
@@ -104,6 +104,39 @@ public:
    * Rotate the computed time step i+1 to position i.
    */
   void advance(const ConditionalOStream &pcout);
+
+  /**
+   * Return the weights w_j, j = 0, ..., L, of the Richardson extrapolation of
+   * the starting BDF steps. These weights are used to extrapolate to 0 substep
+   * the results of the sequences of 2^j BDF1 sub-steps, at the sub-step
+   * fractions 1, 1/2, ..., 1/2^L. The number of levels L is the parameter "bdf
+   * start extrapolation levels", or the BDF order minus 1 if L = 0.
+   */
+  std::vector<double> get_starting_extrapolation_weights() const;
+
+  /**
+   * Set the time, time step and BDF1 coefficients of the sub-step @p substep of
+   * the sequence @p sequence, within the current starting step, for the
+   * extrapolated start: sequence j splits the step from t_n to t_{n+1} into 2^j
+   * sub-steps of size dt / 2^j, and sub-step i goes from t_n + i dt / 2^j to
+   * t_n + (i + 1) dt / 2^j. Sub-steps are not counted or postprocessed as time
+   * steps.
+   *
+   * The state of the step is saved during the first call, and restored by
+   * end_starting_substeps().
+   *
+   * @note This is called once for each sub-step, whereas end_starting_substeps
+   * is called only once.
+   */
+  void begin_starting_substep(const unsigned int        sequence,
+                              const unsigned int        substep,
+                              const ConditionalOStream &pcout);
+
+  /**
+   * Restore the time, time step and coefficients of the current step after its
+   * sub-steps.
+   */
+  void end_starting_substeps();
 
   /**
    * Shift the BDF solutions by one (u^{n-1} becomes u^n, etc.)
@@ -268,13 +301,17 @@ public:
 
 private:
   /**
-   * Update the BDF coefficients given the current and previous
-   * time steps.
+   * Return the order of the BDF scheme effectively used for the current time
+   * step. This is the order of the scheme, except during the starting steps
+   * with simple or extrapolated BDF1.
    */
-  void
-  set_bdf_coefficients(const bool force_scheme = false,
-                       const Parameters::TimeIntegration::Scheme forced_scheme =
-                         Parameters::TimeIntegration::Scheme::BDF1);
+  unsigned int get_order_of_current_step() const;
+
+  /**
+   * Update the BDF coefficients of the current step, based on the order given
+   * by get_order_of_current_step().
+   */
+  void set_bdf_coefficients();
 
   /**
    * Determine and apply the next time step.
@@ -405,6 +442,13 @@ public:
   // The maximum CFL number computed for the current mesh and solution
   double max_cfl_number;
 
+  // True between begin_starting_substep() and end_starting_substeps(), and the
+  // state of the current step saved during its sub-steps
+  bool                in_starting_substeps;
+  double              step_time;
+  double              step_time_step;
+  std::vector<double> step_bdf_coefficients;
+
   // A pointer to the error estimator, used to compute BDF truncation error and
   // provide the next time step based on the error on all fields.
   std::shared_ptr<BDFErrorEstimator> error_estimator;
@@ -422,6 +466,16 @@ public:
 std::vector<double>
 compute_extrapolation_weights(const double t, const std::vector<double> &nodes);
 
+/**
+ * Return the largest ratio r = h_{n+1} / h_n between consecutive time steps
+ * for which the variable-step BDF scheme @p scheme is zero-stable (no bound if
+ * stationary or BDF1):
+ * - BDF2: r < 1 + sqrt(2);
+ * - BDF3: r < 1.476, combined with BDF2 steps of ratio r < 2.391 (Calvo,
+ *   Grande and Grigorieff, Numer. Math. 57, 1990).
+ */
+double get_max_timestep_ratio(const Parameters::TimeIntegration::Scheme scheme);
+
 /* ---------------- Template functions ----------------- */
 
 template <typename VectorType>
@@ -433,7 +487,8 @@ double TimeHandler::compute_time_derivative(
   if (scheme == Parameters::TimeIntegration::Scheme::stationary)
     return 0.;
   if (scheme == Parameters::TimeIntegration::Scheme::BDF1 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF2)
+      scheme == Parameters::TimeIntegration::Scheme::BDF2 ||
+      scheme == Parameters::TimeIntegration::Scheme::BDF3)
   {
     double value_dot = bdf_coefficients[0] * present_solution[index];
     for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
@@ -452,7 +507,8 @@ Tensor<1, dim> TimeHandler::compute_time_derivative_at_quadrature_node(
   if (scheme == Parameters::TimeIntegration::Scheme::stationary)
     return Tensor<1, dim>();
   if (scheme == Parameters::TimeIntegration::Scheme::BDF1 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF2)
+      scheme == Parameters::TimeIntegration::Scheme::BDF2 ||
+      scheme == Parameters::TimeIntegration::Scheme::BDF3)
   {
     Tensor<1, dim> value_dot = bdf_coefficients[0] * present_solution;
     for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)

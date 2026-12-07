@@ -605,6 +605,31 @@ inline double divided_difference<3>(const std::vector<double> &times,
 }
 
 /**
+ * Compute the divided difference of order 4 associated with the vectors
+ * @p times and @p values.
+ */
+template <>
+inline double divided_difference<4>(const std::vector<double> &times,
+                                    const std::vector<double> &values)
+{
+  AssertDimension(times.size(), 5);
+  AssertDimension(values.size(), 5);
+  const double d01 = (values[1] - values[0]) / (times[1] - times[0]);
+  const double d12 = (values[2] - values[1]) / (times[2] - times[1]);
+  const double d23 = (values[3] - values[2]) / (times[3] - times[2]);
+  const double d34 = (values[4] - values[3]) / (times[4] - times[3]);
+
+  const double d012 = (d12 - d01) / (times[2] - times[0]);
+  const double d123 = (d23 - d12) / (times[3] - times[1]);
+  const double d234 = (d34 - d23) / (times[4] - times[2]);
+
+  const double d0123 = (d123 - d012) / (times[3] - times[0]);
+  const double d1234 = (d234 - d123) / (times[4] - times[1]);
+
+  return (d1234 - d0123) / (times[4] - times[0]);
+}
+
+/**
  * Compute the Q-criterion from the given @p velocity_gradient.
  * The Q-criterion is defined as the second invariant of grad(u),
  * which also writes

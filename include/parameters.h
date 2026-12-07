@@ -770,22 +770,99 @@ namespace Parameters
     {
       stationary,
       BDF1,
-      BDF2
+      BDF2,
+      BDF3
     } scheme;
 
+    // Starting method of the BDF schemes of order k > 1
     enum class BDFStart
     {
+      /**
+       * Order ramps up over the first k - 1 steps (BDF1, then BDF2 for BDF3),
+       * and the first step is computed at t = t0 + rho * dt, with
+       * rho = bdf_starting_step_ratio. For BDF3, for instance:
+       *
+       *   t0       t0 + rho dt          t0 + dt                       t0 + 2 dt
+       *   |--------|--------------------|-----------------------------|
+       *   u^0      u^1                  u^2                           u^3
+       *     BDF1            BDF2                     BDF3
+       *   (rho dt)     ((1 - rho) dt)                (dt)
+       *
+       * The second step completes the time step dt, and the next steps use dt.
+       * BDF2 has the same time steps, with BDF2 from the second step on.
+       *
+       * Cost: 1 additional nonlinear solve at t0 + rho dt, compared with a
+       * uniform grid of step dt.
+       *
+       * Accuracy: with delta = rho * dt, the BDF1 step has a local error
+       * O(delta^2) on the velocity, and the BDF2 step O(dt^3). This keeps
+       * second order for BDF2, but limits BDF3 to second order (with a small
+       * constant for a small ratio).
+       *
+       * The pressure error is linked to the velocity truncation error, so it is
+       * O(delta) at the first step. This affects the interpretation of
+       * convergence results, as an L^p-in-time norm converges at order min(1 +
+       * 1/p, q) for an error confined to the first step, where q is the order
+       * of the remaining steps. This yields e.g. convergence at order 1 in
+       * Linfty norm, 1.5 in L2 and 2 in L1. The Linfty norm penalizes the first
+       * step, and thus assesses the accuracy of the startup mechanism.
+       *
+       * @note With BDF2, the pressure recovers second-order accuracy after the
+       * first step, so using this starting method is generally sufficient. To
+       * have O(delta^2) accuracy or more at the first step, use
+       * BDF1_extrapolated below.
+       */
       BDF1,
+
+      /**
+       * The first k - 1 steps have the full time step, and are computed by
+       * Richardson extrapolation of sequences of BDF1 sub-steps. Each starting
+       * step t_n -> t_{n+1} = t_n + dt (t0 -> t1, then t1 -> t2 for BDF3)
+       * solves L + 1 sequences of 1, 2, ..., 2^L BDF1 sub-steps, each sequence
+       * starting from u^n. For L = 2, the first step:
+       *
+       *   t0                           t1 = t0 + dt
+       *   |---------------------------------------|   1 sub-step:  u_dt
+       *   |-------------------|-------------------|   2 sub-steps: u_{dt/2}
+       *   |---------|---------|---------|---------|   4 sub-steps: u_{dt/4}
+       *
+       *   u^1 = (8 u_{dt/4} - 6 u_{dt/2} + u_dt) / 3
+       *
+       * Cost: 2^(L+1) - 1 nonlinear solves per starting step instead of 1, so
+       * (k-1)(2^(L+1) - 1) for the k - 1 starting steps (e.g., 3 for L = 1 and
+       * BDF2, 14 for L = 2 and BDF3).
+       *
+       * Accuracy: With L levels, the starting steps have local errors
+       * O(dt^{L+2}) on the velocity and O(dt^{L+1}) on the pressure: the
+       * default L = k - 1 keeps the order of the scheme for both.
+       */
+      BDF1_extrapolated,
+
+      /**
+       * The first k - 1 steps repeat the initial condition, or set the exact
+       * solution for manufactured solutions (misnomer in that case). Repeating
+       * the initial condition gives starting values with errors O(dt), which
+       * limits the scheme to first order unless the solution is initially at
+       * rest. The exact solution keeps the order of the scheme.
+       *
+       * FIXME: this is a bad name and option, will be removed soon.
+       */
       initial_condition
     } bdfstart;
 
-    // For BDF2 scheme using BDF1 a starting scheme, the BDF1 step is
-    // done with this value times the initial time step.
+    // With the BDF1 starting method, the first (BDF1) step is done with this
+    // value times the initial time step.
     double bdf_starting_step_ratio;
+
+    // With the BDF1_extrapolated starting method, number of levels L of the
+    // Richardson extrapolation (sequences of 1, 2, ..., 2^L sub-steps). 0
+    // selects the order of the BDF scheme minus 1.
+    unsigned int bdf_start_extrapolation_levels;
 
     // Degree of the polynomial extrapolation of the previous solutions used
     // as initial guess for the nonlinear solver (0: previous solution), at
-    // most the order of the BDF scheme minus 1.
+    // most the order of the BDF scheme minus 1 (linear with BDF2, quadratic
+    // with BDF3).
     unsigned int initial_guess_extrapolation_degree;
 
     struct Adaptation
@@ -806,9 +883,9 @@ namespace Parameters
 
       // Bounds on the time step, applied in this order (see clamp_timestep()):
       // the ratio between the next and current time steps is bounded to
-      // [max_timestep_reduction, max_timestep_increase] (and by 1 + sqrt(2) for
-      // BDF2, the zero-stability limit of the variable-step method), then the
-      // time step itself to [min_timestep, max_timestep].
+      // [max_timestep_reduction, max_timestep_increase] (and by the stability
+      // limit of the variable-step BDF scheme), then the time step itself to
+      // [min_timestep, max_timestep].
       double max_timestep;
       double min_timestep;
       double max_timestep_increase;
@@ -909,6 +986,8 @@ namespace Parameters
           return 1;
         case Scheme::BDF2:
           return 2;
+        case Scheme::BDF3:
+          return 3;
       }
       DEAL_II_ASSERT_UNREACHABLE();
     }

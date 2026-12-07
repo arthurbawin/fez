@@ -41,24 +41,10 @@ void BDFErrorEstimator::reinit(
   this->locally_relevant_dofs = &locally_relevant_dofs;
   this->dofs_to_component     = &dofs_to_component;
 
-  // Keep the values of the additional solution if the locally owned dofs did
-  // not change, i.e., if only ghost dofs were added
-  const bool keep_values =
-    additional_solution.size() > 0 &&
-    additional_solution.locally_owned_elements() == locally_owned_dofs;
-  LA::ParVectorType tmp_solution;
-  if (keep_values)
-  {
-    tmp_solution.reinit(locally_owned_dofs, comm);
-    tmp_solution = additional_solution;
-  }
-  additional_solution.reinit(locally_owned_dofs, locally_relevant_dofs, comm);
-  if (keep_values)
-    additional_solution = tmp_solution;
+  additional_solution.reinit(locally_owned_dofs, comm);
 
   if (save_full_error_estimator)
   {
-    locally_owned_elements = locally_owned_dofs;
     error_estimator.reinit(locally_owned_dofs, locally_relevant_dofs, comm);
     fully_distributed_error_estimator.reinit(locally_owned_dofs, comm);
   }
@@ -154,12 +140,12 @@ void BDFErrorEstimator::compute_error_estimator(
   const double atol = bdf_error.absolute_tolerance;
 
   // Sum of the squared weighted errors and number of dofs in this sum, over
-  // the locally owned dofs of the error variables
+  // the owned dofs of the error variables
   double                  local_sum_squares = 0.;
   types::global_dof_index local_n_dofs      = 0;
 
-  // Compute trunaction error for each relevant dof
-  for (const auto &dof : *locally_relevant_dofs)
+  // Compute truncation error for each locally owned dof
+  for (const auto &dof : *locally_owned_dofs)
   {
     // Solution at times t_{n+1} through t_{n+1-(p+1)}.
     values[0] = present_solution[dof];
@@ -178,8 +164,7 @@ void BDFErrorEstimator::compute_error_estimator(
     const double error = std::abs(h * coeff * dd);
 
     if (save_full_error_estimator)
-      if (locally_owned_elements.is_element(dof))
-        fully_distributed_error_estimator[dof] = error;
+      fully_distributed_error_estimator[dof] = error;
 
     // Get dof component, then variable associated with this component
     const auto comp =
@@ -187,7 +172,7 @@ void BDFErrorEstimator::compute_error_estimator(
     const auto var    = ordering->component_to_variable_type(comp);
     max_error.at(var) = std::max(max_error.at(var), error);
 
-    if (with_weighted_rms && locally_owned_dofs->is_element(dof) &&
+    if (with_weighted_rms &&
         std::find(error_variables.begin(), error_variables.end(), var) !=
           error_variables.end())
     {

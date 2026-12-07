@@ -55,11 +55,9 @@ public:
    * This function is called by reinit_error_estimator in the TimeHandler, which
    * must be called before computing the first error estimates, and again each
    * time the dofs are redistributed (e.g., after mesh adaptation), as the
-   * parallel layout may change even if the number of dofs does not. It must
-   * also be called when ghost dofs are added to @p locally_relevant_dofs, since
-   * the estimate reads the additional solution at all locally relevant dofs.
-   * The values of the additional solution are kept if the locally owned dofs
-   * did not change.
+   * parallel layout may change even if the number of dofs does not. The
+   * estimate only reads the locally owned dofs, so adding ghost dofs to
+   * @p locally_relevant_dofs does not require calling it again.
    */
   void reinit(const ComponentOrdering          &ordering,
               const IndexSet                   &locally_owned_dofs,
@@ -145,6 +143,7 @@ private:
   // Alternatively, we could increment n_previous_solutions by 1 in the time
   // handler, but that would mean that we can no longer use
   // previous_solutions.size() whenever time adaptation is enabled...
+  // Fully distributed, as only the locally owned dofs are read.
   LA::ParVectorType additional_solution;
 
   const unsigned int n_previous_solutions;
@@ -166,9 +165,6 @@ private:
 
   // Tracks whether a full vector of estimator should be stored
   bool save_full_error_estimator;
-
-  // The IndexSet of locally owned dofs, needed to initialize the vectors below
-  IndexSet locally_owned_elements;
 
   // The ghosted and fully distributed vectors of error estimator at each dof
   LA::ParVectorType error_estimator;

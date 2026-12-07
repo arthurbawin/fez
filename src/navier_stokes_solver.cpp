@@ -597,14 +597,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::reinit_ghosted_vectors()
                         mpi_communicator);
     previous_sol = tmp_prev_sol;
   }
-
-  // The error estimator reads its additional solution at all locally relevant
-  // dofs, so it also needs the added ghost dofs
-  time_handler.reinit_error_estimator(*ordering,
-                                      locally_owned_dofs,
-                                      locally_relevant_dofs,
-                                      dofs_to_component,
-                                      mpi_communicator);
 }
 
 template <int dim, bool with_moving_mesh>

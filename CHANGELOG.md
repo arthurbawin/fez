@@ -19,7 +19,7 @@ Time step adaptation parameters are grouped in `Parameters::TimeIntegration::Ada
 ### Fixed
 Have `get_matrix_rows()` create the end iterator of the row only once instead of at each entry. PETSc copies the next nonempty row, so the cost was the product of the lengths of the row and of the next row. This only matters for long rows, such as rows into which many constrained dofs are condensed. [#144](https://github.com/arthurbawin/fez/pull/144)
 
-The BDF error estimator is reinitialized when ghost dofs are added to the locally relevant dofs (`reinit_ghosted_vectors()`, e.g. by the zero-mean pressure constraint), keeping its values: it read its additional solution out of bounds otherwise. [#145](https://github.com/arthurbawin/fez/pull/145)
+The BDF error estimator used to read ghosted dofs (without consequence), now it only reads the locally owned dofs. [#145](https://github.com/arthurbawin/fez/pull/145)
 
 ## [0.0.0] 2026-12-04
 

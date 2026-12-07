@@ -17,11 +17,11 @@ subsection Mesh
 end
 
 subsection Time integration
-  set verbosity = quiet
-  set dt        = 0.1
-  set t_initial = 0
-  set t_end     = 0.4
-  set scheme    = BDF2
+  set verbosity        = quiet
+  set dt               = 0.1
+  set t_initial        = 0
+  set t_end            = 0.4
+  set scheme           = BDF2
   set bdf start method = exact solution
 end
 

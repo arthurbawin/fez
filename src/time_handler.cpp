@@ -416,8 +416,8 @@ bool TimeHandler::is_timestep_accepted(
       if (error_ratio > bdf_error.reject_error_factor)
       {
         if (mpi_rank == 0)
-          std::cout << "Rejecting step because error ratio is = "
-                    << error_ratio << std::endl;
+          std::cout << "Rejecting step because error ratio is = " << error_ratio
+                    << std::endl;
         goto reject_step;
       }
     }

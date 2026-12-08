@@ -1,6 +1,10 @@
 #ifndef POST_PROCESSING_HANDLER_H
 #define POST_PROCESSING_HANDLER_H
 
+#include <boost/serialization/map.hpp>
+#include <boost/serialization/string.hpp>
+#include <boost/serialization/utility.hpp>
+#include <boost/serialization/vector.hpp>
 #include <components_ordering.h>
 #include <deal.II/base/table_handler.h>
 #include <deal.II/base/timer.h>
@@ -18,6 +22,29 @@
 #include <time_handler.h>
 
 using namespace dealii;
+
+/**
+ * Keys of the postprocessing tables stored in a PostProcessingHandler, to
+ * write a table with PostProcessingHandler::write_table().
+ */
+namespace PostProcessingTables
+{
+  inline const std::string forces                = "forces";
+  inline const std::string forces_per_slice      = "forces_per_slice";
+  inline const std::string structure_position    = "structure_position";
+  inline const std::string phase_volumes         = "phase_volumes";
+  inline const std::string phase_centers_of_mass = "phase_centers_of_mass";
+  inline const std::string phase_average_velocities =
+    "phase_average_velocities";
+
+  /**
+   * Key of the table of the volume integrals of @p variable.
+   */
+  inline std::string field_integral(const SolverInfo::VariableType variable)
+  {
+    return "field_integral_" + SolverInfo::to_string(variable);
+  }
+} // namespace PostProcessingTables
 
 /**
  * This class handles post-processing operations, such as exporting the
@@ -194,6 +221,26 @@ public:
   void write_pvd(const PrefixData &prefix_data = PrefixData()) const;
 
   /**
+   * Save or load this object for checkpoint/restart. The following data are
+   * serialized:
+   *
+   *  - postprocessing tables
+   *  - records of the .pvd files
+   *
+   * The other class members (DataOut objects, postprocessors, slice indices,
+   * etc.) are not serialized, and are recreated on restart.
+   */
+  template <class Archive>
+  void serialize(Archive &ar, const unsigned int version);
+
+  /**
+   * Clear the data serialized by serialize(). This is used when a simulation
+   * restarted from a checkpoint is a new simulation, whose postprocessing
+   * starts from scratch, see TimeHandler::continues_checkpointed_simulation().
+   */
+  void clear_serialized_data();
+
+  /**
    * Calls the postprocess() function for each of the dof-based postprocessor
    * stored in field_postprocessors, and adds the computed data to the
    * underlying DataOut.
@@ -336,10 +383,7 @@ public:
   bool should_output_volume_fields(const TimeHandler &time_handler) const
   {
     return output_param.write_results &&
-           (time_handler.current_time_iteration %
-                output_param.vtu_output_frequency ==
-              0 ||
-            time_handler.is_finished());
+           matches_frequency(time_handler, output_param.vtu_output_frequency);
   }
 
   /**
@@ -348,28 +392,7 @@ public:
   bool should_output_skin_fields(const TimeHandler &time_handler) const
   {
     return output_param.skin.write_results &&
-           (time_handler.current_time_iteration %
-                output_param.skin.output_frequency ==
-              0 ||
-            time_handler.is_finished());
-  }
-
-  /**
-   * Return true if the forces should be output at this time step.
-   */
-  bool should_output_forces(const TimeHandler &time_handler) const
-  {
-    return should_output_postprocessing(time_handler, post_proc_param.forces);
-  }
-
-  /**
-   * Return true if the structure's mean position should be output at this time
-   * step.
-   */
-  bool should_output_mean_position(const TimeHandler &time_handler) const
-  {
-    return should_output_postprocessing(time_handler,
-                                        post_proc_param.structure_position);
+           matches_frequency(time_handler, output_param.skin.output_frequency);
   }
 
   /**
@@ -391,14 +414,11 @@ public:
   }
 
   /**
-   * Write the forces table to stream.
+   * Write the postprocessing table with the given @p key, one of those in the
+   * PostProcessingTables namespace, to the out stream, on rank 0 only. Nothing
+   * is written if this table has no rows yet.
    */
-  void write_forces(std::ostream &out = std::cout) const;
-
-  /**
-   * Write the structure mean position table to stream.
-   */
-  void write_structure_mean_position(std::ostream &out = std::cout) const;
+  void write_table(const std::string &key, std::ostream &out = std::cout) const;
 
 private:
   /**
@@ -416,6 +436,17 @@ private:
     const bool                                         with_moving_mesh);
 
   /**
+   * Return true if the current time step is a multiple of @p frequency, or if
+   * it is the last time step.
+   */
+  static bool matches_frequency(const TimeHandler &time_handler,
+                                const unsigned int frequency)
+  {
+    return time_handler.current_time_iteration % frequency == 0 ||
+           time_handler.is_finished();
+  }
+
+  /**
    * Return true if the passed postprocessing should be output at this time
    * step.
    */
@@ -424,10 +455,7 @@ private:
     const Parameters::PostProcessing::PostProcessingFile &postproc_file) const
   {
     return postproc_file.enable && postproc_file.write_results &&
-           (time_handler.current_time_iteration %
-                postproc_file.output_frequency ==
-              0 ||
-            time_handler.is_finished());
+           matches_frequency(time_handler, postproc_file.output_frequency);
   }
 
   /**
@@ -438,10 +466,8 @@ private:
     const TimeHandler                                    &time_handler,
     const Parameters::PostProcessing::PostProcessingBase &postprocessing) const
   {
-    return postprocessing.enable and (time_handler.current_time_iteration %
-                                          postprocessing.output_frequency ==
-                                        0 ||
-                                      time_handler.is_finished());
+    return postprocessing.enable &&
+           matches_frequency(time_handler, postprocessing.output_frequency);
   }
 
   /**
@@ -468,57 +494,61 @@ private:
                           const PrefixData   &prefix_data);
 
   /**
-   * Add the computed forces to the passed table with required formatting.
+   * Add the .pvtu file @p pvtu_file written at this time step to the records
+   * of a .pvd file, with its (pseudo-)time: @p prerefinement_records with the
+   * prerefinement step as pseudo-time during a prerefinement step, and
+   * @p records otherwise.
    */
-  void add_force_to_table(
-    const Tensor<1, dim>    &forces,
-    const TimeHandler       &time_handler,
-    TableHandler            &force_table,
-    const types::boundary_id boundary_id,
-    const unsigned int       i_slice = numbers::invalid_unsigned_int);
+  void add_pvd_record(
+    const std::string                           &pvtu_file,
+    const TimeHandler                           &time_handler,
+    const PrefixData                            &prefix_data,
+    std::vector<std::pair<double, std::string>> &records,
+    std::vector<std::pair<double, std::string>> &prerefinement_records) const;
 
   /**
-   * Add the computed position of the structure's geometric center to the passed
-   * table with required formatting.
+   * Add @p value to the current row of @p table, in scientific notation with
+   * @p precision digits. A double is added to the column @p name, and the
+   * components of a Tensor<1, dim> to the columns @p name + @p separator +
+   * "x", "y" (and "z").
    */
-  void add_position_to_table(const Tensor<1, dim>    &center_position,
-                             const TimeHandler       &time_handler,
-                             TableHandler            &position_table,
-                             const types::boundary_id boundary_id);
+  template <typename ValueType>
+  void add_columns(TableHandler      &table,
+                   const std::string &name,
+                   const ValueType   &value,
+                   const unsigned int precision,
+                   const std::string &separator = "_");
 
   /**
-   * Add data available for each fluid phase to @p table, according to the
-   * options stored in @p pp_param.
-   *
-   * Only handles two phases.
+   * Return the path of the postprocessing table file with the given @p prefix:
+   * output directory + @p prefix + ".txt".
    */
-  template <typename DataType>
-  void add_multiphase_data_to_table(
-    const std::array<DataType, 2>                        &data_for_phases,
-    const TimeHandler                                    &time_handler,
-    TableHandler                                         &table,
-    const Parameters::PostProcessing::PostProcessingFile &pp_param);
+  std::string table_file_name(const std::string &prefix) const
+  {
+    return output_param.output_dir + prefix + ".txt";
+  }
 
   /**
-   * Write the given table to the out stream.
+   * Write the table with the given @p key to the file with the given
+   * @p file_prefix, if the time step matches the output frequency of
+   * @p postproc_param.
    */
-  void write_table(
-    std::ostream                                         &out,
-    const TableHandler                                   &table,
-    const Parameters::PostProcessing::PostProcessingFile &postproc_file) const;
+  void write_table_if_needed(
+    const std::string                                    &key,
+    const std::string                                    &file_prefix,
+    const Parameters::PostProcessing::PostProcessingFile &postproc_param,
+    const TimeHandler                                    &time_handler) const;
 
   /**
    * Assign a slice index to the faces on the sliced boundary.
    */
   void create_slices();
 
-private:
   const ComponentOrdering &ordering;
 
   const Parameters::PostProcessing          &post_proc_param;
   const Parameters::Output                  &output_param;
   const Parameters::PhysicalProperties<dim> &physical_properties;
-  const Parameters::MMS                     &mms_param;
   const Parameters::FiniteElements<dim>     &fe_param;
 
   ObserverPointer<const Triangulation<dim>, PostProcessingHandler<dim>>
@@ -561,26 +591,16 @@ private:
            std::unique_ptr<PostProcessingTools::PostprocessorAtDofBase<dim>>>
     field_postprocessors;
 
-  // Forces on the prescribed boundary, and on each slice if enabled
-  TableHandler  forces_table;
+  // Slice index of the cells touching the sliced boundaries
   Vector<float> slice_indices;
-  TableHandler  forces_table_per_slice;
 
-  // The position of the geometric center (average) of the structure,
-  // if solving a fluid-structure interaction problem
-  TableHandler structure_mean_position_table;
-
-  // Volume integrals of the selected finite element variables
-  std::map<SolverInfo::VariableType, TableHandler> field_integral_tables;
-
-  // For multiphase flows: volume occupied by each phase
-  TableHandler volume_of_phases;
-
-  // For multiphase flows: center of mass of each phase
-  TableHandler center_of_mass_phases;
-
-  // For multiphase flows: average velocity in each phase
-  TableHandler average_velocity_phases;
+  /**
+   * Postprocessing tables (e.g., forces, forces per slice, structure position,
+   * field integrals, multiphase indicators, etc.), keyed by the names in the
+   * PostProcessingTables namespace. A table is created when its first row is
+   * added.
+   */
+  std::map<std::string, TableHandler> tables;
 
   // Quasi-incompressible CHNS tables and the reference (first monitored)
   // state for the changes in mass, phase integral and energy.
@@ -621,6 +641,34 @@ void PostProcessingHandler<dim>::PrefixData::append_to_prefix_or_suffix(
     prefix_or_suffix +=
       is_for_pvd ? "_prerefinement_steps" :
                    "_prerefinement_step_" + std::to_string(prerefinement_step);
+}
+
+template <int dim>
+template <typename ValueType>
+void PostProcessingHandler<dim>::add_columns(TableHandler      &table,
+                                             const std::string &name,
+                                             const ValueType   &value,
+                                             const unsigned int precision,
+                                             const std::string &separator)
+{
+  const auto add_column = [&](const std::string &key, const double v) {
+    table.add_value(key, v);
+    table.set_precision(key, precision);
+    table.set_scientific(key, true);
+  };
+
+  if constexpr (std::is_same_v<ValueType, Tensor<1, dim>>)
+  {
+    const std::array<std::string, 3> axes = {{"x", "y", "z"}};
+    for (unsigned int d = 0; d < dim; ++d)
+      add_column(name + separator + axes[d], value[d]);
+  }
+  else
+  {
+    static_assert(std::is_same_v<ValueType, double>,
+                  "The value must be a double or a Tensor<1, dim>");
+    add_column(name, value);
+  }
 }
 
 template <int dim>
@@ -671,24 +719,25 @@ void PostProcessingHandler<dim>::output_fields(const Mapping<dim> &mapping,
       ExcMessage(
         "Cannot create subdomains vector because triangulation is empty."));
     subdomains.reinit(triangulation->n_active_cells());
-    for (unsigned int i = 0; i < subdomains.size(); ++i)
-      subdomains(i) = triangulation->locally_owned_subdomain();
+    subdomains = triangulation->locally_owned_subdomain();
   }
 
   // Compute slices indices once
   if (post_proc_param.slices.enable && slice_indices.size() == 0)
     create_slices();
 
+  const bool output_volume = should_output_volume_fields(time_handler);
+  const bool output_skin   = should_output_skin_fields(time_handler);
+
   // Export fields in volume
-  if (should_output_volume_fields(time_handler))
+  if (output_volume)
     output_volume_fields(mapping, solution, time_handler, prefix_data);
 
   // Export fields on prescribed boundary (skin)
-  if (should_output_skin_fields(time_handler))
+  if (output_skin)
     output_skin_fields(mapping, solution, time_handler, prefix_data);
 
-  if (mpi_rank == 0 && (should_output_volume_fields(time_handler) ||
-                        should_output_skin_fields(time_handler)))
+  if (output_volume || output_skin)
     write_pvd(prefix_data);
 }
 
@@ -725,43 +774,11 @@ void PostProcessingHandler<dim>::output_volume_fields(
                                          2,
                                          output_param.n_vtu_groups);
 
-  if (prefix_data.is_prerefinement_step)
-    prerefinements_pseudotimes_and_names.emplace_back(
-      static_cast<double>(prefix_data.prerefinement_step), pvtu_file);
-  else
-  {
-    /**
-     * When using more than one time subinterval, we currently output at the end
-     * of an interval the solution on both the previous and current interval, to
-     * assess the quality of the solution transfer between meshes. These
-     * solutions are associated with the same time, and ParaView does not seem
-     * to show both solutions if the "timestep" in the same in the .pvd file.
-     * The "part" keyword does not seem to help either.
-     *
-     * Instead, the timestep at the beginning of an interval is set to t +
-     * epsilon.
-     */
-    double current_time = time_handler.current_time;
-    if (output_param.fixed_point.show_solution_transfer)
-      if (prefix_data.is_time_subinterval && prefix_data.interval_index > 0 &&
-          time_handler.current_time_iteration_in_interval == 0)
-      {
-        const double eps = 1e-12;
-        // Make sure the time step is greater than this epsilon, just in case
-        Assert(time_handler.get_current_timestep() > eps, ExcInternalError());
-        current_time += eps;
-      }
-
-    /**
-     * If steady, use time step counter as pseudo-time,
-     * otherwise use current time.
-     */
-    visualization_times_and_names.emplace_back(
-      time_handler.is_steady() ?
-        static_cast<double>(time_handler.current_time_iteration) :
-        current_time,
-      pvtu_file);
-  }
+  add_pvd_record(pvtu_file,
+                 time_handler,
+                 prefix_data,
+                 visualization_times_and_names,
+                 prerefinements_pseudotimes_and_names);
 
   data_out->clear_data_vectors();
 }
@@ -810,43 +827,11 @@ void PostProcessingHandler<dim>::output_skin_fields(
     2,
     output_param.n_vtu_groups);
 
-  if (prefix_data.is_prerefinement_step)
-    prerefinements_pseudotimes_and_names_skin.emplace_back(
-      static_cast<double>(prefix_data.prerefinement_step), pvtu_file);
-  else
-  {
-    /**
-     * When using more than one time subinterval, we currently output at the end
-     * of an interval the solution on both the previous and current interval, to
-     * assess the quality of the solution transfer between meshes. These
-     * solutions are associated with the same time, and ParaView does not seem
-     * to show both solutions if the "timestep" in the same in the .pvd file.
-     * The "part" keyword does not seem to help either.
-     *
-     * Instead, the timestep at the beginning of an interval is set to t +
-     * epsilon.
-     */
-    double current_time = time_handler.current_time;
-    if (output_param.fixed_point.show_solution_transfer)
-      if (prefix_data.is_time_subinterval && prefix_data.interval_index > 0 &&
-          time_handler.current_time_iteration_in_interval == 0)
-      {
-        const double eps = 1e-12;
-        // Make sure the time step is greater than this epsilon, just in case
-        Assert(time_handler.get_current_timestep() > eps, ExcInternalError());
-        current_time += eps;
-      }
-
-    /**
-     * If steady, use time step counter as pseudo-time,
-     * otherwise use current time.
-     */
-    visualization_times_and_names_skin.emplace_back(
-      time_handler.is_steady() ?
-        static_cast<double>(time_handler.current_time_iteration) :
-        current_time,
-      pvtu_file);
-  }
+  add_pvd_record(pvtu_file,
+                 time_handler,
+                 prefix_data,
+                 visualization_times_and_names_skin,
+                 prerefinements_pseudotimes_and_names_skin);
 
   data_out_skin->clear_data_vectors();
 }
@@ -866,93 +851,91 @@ void PostProcessingHandler<dim>::compute_forces(
   const auto &forces_param = post_proc_param.forces;
   using Forces             = Parameters::PostProcessing::Forces;
 
-  std::string method = "";
+  const std::string method =
+    forces_param.method == Forces::ComputationMethod::stress_vector ?
+      "stress_vector" :
+      "lagrange_multiplier";
 
   // Local face forces, retained for each boundary to compute its slices.
   std::vector<Tensor<1, dim>> force_per_face(
     dof_handler.get_triangulation().n_faces());
 
-  const auto compute_on_boundary =
-    [&](const types::boundary_id     boundary_id,
-        std::vector<Tensor<1, dim>> &force_per_face) {
-      Tensor<1, dim> forces;
-      switch (forces_param.method)
+  const auto compute_on_boundary = [&](const types::boundary_id boundary_id) {
+    Tensor<1, dim> forces;
+    switch (forces_param.method)
+    {
+      case Forces::ComputationMethod::stress_vector:
       {
-        case Forces::ComputationMethod::stress_vector:
-        {
-          method = "stress_vector";
-          const FEValuesExtractors::Vector velocity_extractor(ordering.u_lower);
-          const FEValuesExtractors::Scalar pressure_extractor(ordering.p_lower);
+        const FEValuesExtractors::Vector velocity_extractor(ordering.u_lower);
+        const FEValuesExtractors::Scalar pressure_extractor(ordering.p_lower);
 
-          /**
-           * Depending on the model solved in each solver, the pressure is
-           * scaled by either the fluid density, or is modified (in the
-           * Cahn-Hilliard solver), and must be postprocessed to recover the
-           * true pressure for force evaluation.
-           *
-           * FIXME1: the pressure scale below currently handles only the NS
-           * solvers. Each solver should provide a routine to recover the true
-           * pressure
-           *
-           * FIXME2: we must take the density and viscosity of the mixture for
-           * CHNS solvers
-           */
+        /**
+         * Depending on the model solved in each solver, the pressure is
+         * scaled by either the fluid density, or is modified (in the
+         * Cahn-Hilliard solver), and must be postprocessed to recover the
+         * true pressure for force evaluation.
+         *
+         * FIXME1: the pressure scale below currently handles only the NS
+         * solvers. Each solver should provide a routine to recover the true
+         * pressure
+         *
+         * FIXME2: we must take the density and viscosity of the mixture for
+         * CHNS solvers
+         */
 
-          AssertThrow(
-            !ordering.has_variable(SolverInfo::VariableType::phase_tracer),
-            ExcMessage(
-              "Force computation must be modified for the Cahn-Hilliard "
-              "solver. It must recover the true pressure from the computed "
-              "one, and use the density and viscosity of the mixture."));
+        AssertThrow(
+          !ordering.has_variable(SolverInfo::VariableType::phase_tracer),
+          ExcMessage(
+            "Force computation must be modified for the Cahn-Hilliard "
+            "solver. It must recover the true pressure from the computed "
+            "one, and use the density and viscosity of the mixture."));
 
-          const double pressure_scale = physical_properties.fluids[0].density;
-          const double mu = physical_properties.fluids[0].dynamic_viscosity;
+        const double pressure_scale = physical_properties.fluids[0].density;
+        const double mu = physical_properties.fluids[0].dynamic_viscosity;
 
-          forces =
-            PostProcessingTools::compute_forces_on_boundary(dof_handler,
-                                                            mapping,
-                                                            face_quadrature,
-                                                            solution,
-                                                            boundary_id,
-                                                            velocity_extractor,
-                                                            pressure_extractor,
-                                                            pressure_scale,
-                                                            mu,
-                                                            force_per_face);
-          break;
-        }
-        case Forces::ComputationMethod::lagrange_multiplier:
-        {
-          method = "lagrange_multiplier";
-          AssertThrow(ordering.l_lower != numbers::invalid_unsigned_int,
-                      ExcMessage(
-                        "Cannot compute forces with a Lagrange multiplier "
-                        "because the chosen solver does not have a Lagrange "
-                        "multiplier variable."));
-
-          const FEValuesExtractors::Vector lambda_extractor(ordering.l_lower);
-          const double rho = physical_properties.fluids[0].density;
-          forces           = PostProcessingTools::
-            compute_forces_on_boundary_with_lagrange_multiplier(
-              dof_handler,
-              mapping,
-              face_quadrature,
-              solution,
-              boundary_id,
-              lambda_extractor,
-              rho,
-              force_per_face);
-          break;
-        }
-        default:
-          DEAL_II_NOT_IMPLEMENTED();
+        forces =
+          PostProcessingTools::compute_forces_on_boundary(dof_handler,
+                                                          mapping,
+                                                          face_quadrature,
+                                                          solution,
+                                                          boundary_id,
+                                                          velocity_extractor,
+                                                          pressure_extractor,
+                                                          pressure_scale,
+                                                          mu,
+                                                          force_per_face);
+        break;
       }
-      return forces;
-    };
+      case Forces::ComputationMethod::lagrange_multiplier:
+      {
+        AssertThrow(ordering.l_lower != numbers::invalid_unsigned_int,
+                    ExcMessage(
+                      "Cannot compute forces with a Lagrange multiplier "
+                      "because the chosen solver does not have a Lagrange "
+                      "multiplier variable."));
+
+        const FEValuesExtractors::Vector lambda_extractor(ordering.l_lower);
+        const double rho = physical_properties.fluids[0].density;
+        forces           = PostProcessingTools::
+          compute_forces_on_boundary_with_lagrange_multiplier(dof_handler,
+                                                              mapping,
+                                                              face_quadrature,
+                                                              solution,
+                                                              boundary_id,
+                                                              lambda_extractor,
+                                                              rho,
+                                                              force_per_face);
+        break;
+      }
+      default:
+        DEAL_II_NOT_IMPLEMENTED();
+    }
+    return forces;
+  };
 
   std::map<types::boundary_id, Tensor<1, dim>> forces_per_boundary;
   for (const auto id : forces_param.boundary_ids)
-    forces_per_boundary.emplace(id, compute_on_boundary(id, force_per_face));
+    forces_per_boundary.emplace(id, compute_on_boundary(id));
 
   if (forces_param.verbosity == Parameters::Verbosity::verbose && mpi_rank == 0)
   {
@@ -975,16 +958,19 @@ void PostProcessingHandler<dim>::compute_forces(
   }
 
   // Add forces to forces table and write if time step matches frequency
+  if (mpi_rank == 0)
   {
+    auto &table = tables[PostProcessingTables::forces];
     for (const auto &[id, force] : forces_per_boundary)
-      add_force_to_table(force, time_handler, forces_table, id);
-
-    if (mpi_rank == 0 && should_output_forces(time_handler))
     {
-      std::ofstream outfile(output_param.output_dir +
-                            post_proc_param.forces.output_prefix + ".txt");
-      write_table(outfile, forces_table, post_proc_param.forces);
+      table.add_value("time", time_handler.current_time);
+      table.add_value("boundary", id);
+      add_columns(table, "F", force, forces_param.precision, "");
     }
+    write_table_if_needed(PostProcessingTables::forces,
+                          forces_param.output_prefix,
+                          forces_param,
+                          time_handler);
   }
 
   // Compute forces on each slice of given boundary
@@ -993,26 +979,41 @@ void PostProcessingHandler<dim>::compute_forces(
   {
     for (const auto id : slices_param.boundary_ids)
     {
-      std::vector<Tensor<1, dim>> forces_per_slice_local(slices_param.n_slices);
-      std::vector<Tensor<1, dim>> forces_per_slice(slices_param.n_slices);
-
+      // Local force on each slice, stored as n_slices x dim components to sum
+      // them over the ranks in a single reduction
+      std::vector<double> local_components(slices_param.n_slices * dim, 0.);
       for (const auto &cell : dof_handler.active_cell_iterators())
         if (cell->is_locally_owned())
           for (const auto &face : cell->face_iterators())
             if (face->at_boundary() && face->boundary_id() == id)
             {
               AssertIndexRange(face->user_index(), slices_param.n_slices);
-              forces_per_slice_local[face->user_index()] +=
-                force_per_face[face->index()];
+              for (unsigned int d = 0; d < dim; ++d)
+                local_components[face->user_index() * dim + d] +=
+                  force_per_face[face->index()][d];
             }
 
+      std::vector<double> components(local_components.size());
+      Utilities::MPI::sum(local_components,
+                          dof_handler.get_mpi_communicator(),
+                          components);
+
+      std::vector<Tensor<1, dim>> forces_per_slice(slices_param.n_slices);
       for (unsigned int i = 0; i < slices_param.n_slices; ++i)
+        for (unsigned int d = 0; d < dim; ++d)
+          forces_per_slice[i][d] = components[i * dim + d];
+
+      if (mpi_rank == 0)
       {
-        forces_per_slice[i] =
-          Utilities::MPI::sum(forces_per_slice_local[i],
-                              dof_handler.get_mpi_communicator());
-        add_force_to_table(
-          forces_per_slice[i], time_handler, forces_table_per_slice, id, i);
+        auto &table = tables[PostProcessingTables::forces_per_slice];
+        for (unsigned int i = 0; i < slices_param.n_slices; ++i)
+        {
+          table.add_value("time", time_handler.current_time);
+          table.add_value("boundary", id);
+          table.add_value("slice", i);
+          add_columns(
+            table, "F", forces_per_slice[i], forces_param.precision, "");
+        }
       }
 
       if (forces_param.verbosity == Parameters::Verbosity::verbose &&
@@ -1040,31 +1041,27 @@ void PostProcessingHandler<dim>::compute_forces(
         std::cout.flags(old_flags);
       }
 
-      // Check that sum of forces on slices is the force on boundary
+      // Check that sum of forces on slices is the force on boundary, up to
+      // round-off relative to the magnitude of that force
       {
         Tensor<1, dim> sum_slices;
         for (const auto &f : forces_per_slice)
           sum_slices += f;
 
-        AssertThrow((forces_per_boundary.at(id) - sum_slices).norm_square() <
-                      1e-14,
+        const Tensor<1, dim> &force_on_boundary = forces_per_boundary.at(id);
+        AssertThrow((force_on_boundary - sum_slices).norm() <=
+                      1e-10 * std::max(1., force_on_boundary.norm()),
                     ExcMessage(
                       "Sum of forces on slices does not match the total "
                       "forces on this boundary"));
       }
     }
 
-    // Write to file
-    if (mpi_rank == 0 &&
-        should_output_postprocessing(time_handler, slices_param))
-    {
-      std::ofstream slices_outfile(output_param.output_dir +
-                                   post_proc_param.forces.output_prefix + "_" +
-                                   slices_param.output_prefix + ".txt");
-      write_table(slices_outfile,
-                  forces_table_per_slice,
-                  post_proc_param.forces);
-    }
+    write_table_if_needed(PostProcessingTables::forces_per_slice,
+                          forces_param.output_prefix + "_" +
+                            slices_param.output_prefix,
+                          slices_param,
+                          time_handler);
   }
 }
 
@@ -1152,20 +1149,18 @@ void PostProcessingHandler<dim>::compute_structure_mean_position(
     }
 
     // Add the boundary mean position to the output table.
-    add_position_to_table(mean_position,
-                          time_handler,
-                          structure_mean_position_table,
-                          id);
+    if (mpi_rank == 0)
+    {
+      auto &table = tables[PostProcessingTables::structure_position];
+      table.add_value("time", time_handler.current_time);
+      table.add_value("boundary", id);
+      add_columns(table, "", mean_position, position_param.precision, "");
+    }
   }
-  if (mpi_rank == 0 && should_output_mean_position(time_handler))
-  {
-    std::ofstream outfile(output_param.output_dir +
-                          post_proc_param.structure_position.output_prefix +
-                          ".txt");
-    write_table(outfile,
-                structure_mean_position_table,
-                post_proc_param.structure_position);
-  }
+  write_table_if_needed(PostProcessingTables::structure_position,
+                        position_param.output_prefix,
+                        position_param,
+                        time_handler);
 }
 
 template <int dim>
@@ -1180,9 +1175,9 @@ void PostProcessingHandler<dim>::compute_field_integrals(
   for (const auto variable : integral_param.variables)
   {
     const auto variable_name = SolverInfo::to_string(variable);
-    Assert(ordering.has_variable(variable),
-           ExcMessage("Cannot compute the integral of " + variable_name +
-                      " because this solver does not have that variable"));
+    AssertThrow(ordering.has_variable(variable),
+                ExcMessage("Cannot compute the integral of " + variable_name +
+                           " because this solver does not have that variable"));
 
     const auto compute_and_store = [&](const auto &extractor) {
       const auto integral = PostProcessingTools::compute_field_integral(
@@ -1202,31 +1197,14 @@ void PostProcessingHandler<dim>::compute_field_integrals(
         std::cout.flags(old_flags);
       }
 
-      auto &table = field_integral_tables[variable];
+      const std::string key   = PostProcessingTables::field_integral(variable);
+      auto             &table = tables[key];
       table.add_value("time", time_handler.current_time);
-      const auto add_component = [&](const std::string &name,
-                                     const double       value) {
-        table.add_value(name, value);
-        table.set_precision(name, integral_param.precision);
-        table.set_scientific(name, true);
-      };
-      if constexpr (std::is_same_v<std::decay_t<decltype(integral)>, double>)
-        add_component(variable_name, integral);
-      else
-      {
-        const std::array<std::string, 3> axes = {{"x", "y", "z"}};
-        for (unsigned int d = 0; d < dim; ++d)
-          add_component(variable_name + "_" + axes[d], integral[d]);
-      }
-
-      // Accumulate every time step; the frequency only controls file output.
-      if (should_output_postprocessing(time_handler, integral_param))
-      {
-        std::ofstream outfile(output_param.output_dir +
-                              integral_param.output_prefix + "_" +
-                              variable_name + ".txt");
-        write_table(outfile, table, integral_param);
-      }
+      add_columns(table, variable_name, integral, integral_param.precision);
+      write_table_if_needed(key,
+                            integral_param.output_prefix + "_" + variable_name,
+                            integral_param,
+                            time_handler);
     };
 
     if (ordering.is_scalar(variable))
@@ -1273,27 +1251,27 @@ void PostProcessingHandler<dim>::compute_multiphase_indicators(
 
   // Lambda function to announce the computed quantities, add them to table and
   // write the table to file
-  auto do_postprocessing =
-    [&](const auto &data, const auto &msg, auto &table, const auto &param) {
-      if (!param.enable)
-        return;
+  auto do_postprocessing = [&](const auto        &data,
+                               const auto        &msg,
+                               const std::string &key,
+                               const auto        &param) {
+    if (!param.enable)
+      return;
 
-      if (param.verbosity == Parameters::Verbosity::verbose)
-      {
-        std::cout << std::setprecision(param.precision);
-        std::cout << msg << " 0:" << data[0] << std::endl;
-        std::cout << msg << " 1:" << data[1] << std::endl;
-      }
+    if (param.verbosity == Parameters::Verbosity::verbose)
+    {
+      std::cout << std::setprecision(param.precision);
+      for (unsigned int i = 0; i < n_phases; ++i)
+        std::cout << msg << " " << i << ":" << data[i] << std::endl;
+    }
 
-      add_multiphase_data_to_table(data, time_handler, table, param);
+    auto &table = tables[key];
+    table.add_value("time", time_handler.current_time);
+    for (unsigned int i = 0; i < n_phases; ++i)
+      add_columns(table, "phase" + std::to_string(i), data[i], param.precision);
 
-      if (should_output_postprocessing(time_handler, param))
-      {
-        std::ofstream outfile(output_param.output_dir + param.output_prefix +
-                              ".txt");
-        write_table(outfile, table, param);
-      }
-    };
+    write_table_if_needed(key, param.output_prefix, param, time_handler);
+  };
 
   // Add to tables and write
   if (mpi_rank == 0)
@@ -1305,23 +1283,42 @@ void PostProcessingHandler<dim>::compute_multiphase_indicators(
 
     do_postprocessing(phase_volumes,
                       "Volume of phase ",
-                      volume_of_phases,
+                      PostProcessingTables::phase_volumes,
                       vol_param);
 
     do_postprocessing(phase_center_of_mass,
                       "Center of mass of phase ",
-                      center_of_mass_phases,
+                      PostProcessingTables::phase_centers_of_mass,
                       cm_param);
 
     do_postprocessing(phase_average_velocity,
                       "Average velocity in phase ",
-                      average_velocity_phases,
+                      PostProcessingTables::phase_average_velocities,
                       vel_param);
 
     // Restore flags
     std::cout.precision(old_precision);
     std::cout.flags(old_flags);
   }
+}
+
+template <int dim>
+template <class Archive>
+void PostProcessingHandler<dim>::serialize(Archive &ar,
+                                           const unsigned int /*version*/)
+{
+  ar &tables;
+  ar &visualization_times_and_names;
+  ar &visualization_times_and_names_skin;
+}
+
+template <int dim>
+void PostProcessingHandler<dim>::clear_serialized_data()
+{
+  // The members serialized in serialize()
+  tables.clear();
+  visualization_times_and_names.clear();
+  visualization_times_and_names_skin.clear();
 }
 
 #endif

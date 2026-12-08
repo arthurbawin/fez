@@ -15,6 +15,7 @@
 #include <deal.II/lac/generic_linear_algebra.h>
 #include <fsi_exact_solution.h>
 #include <parameter_reader.h>
+#include <source_terms.h>
 #include <stabilization_tools.h>
 #include <time_handler.h>
 #include <types.h>
@@ -163,6 +164,17 @@ namespace NavierStokesScratch
    * the moving mesh. Of course, when the passed mapping representing the moving
    * mesh is also the fixed mapping, then everything is evaluated on a unique
    * fixed mesh.
+   *
+   * This implementation assumes primitive finite element spaces, i.e., whose
+   * shape functions are each nonzero in only one vector component. This is
+   * currently assumed for:
+   *  - determining the vector component of each dof (see components and the
+   *    lists of the dofs of each variable, e.g., velocity_dofs),
+   *  - evaluating the shape functions of the vector-valued variables from the
+   * scalar shape functions, which is cheaper than through the FEValuesViews,
+   *  - computing the cell length in the SUPG stabilization parameters, from
+   *    the gradients of the scalar shape functions of the first velocity
+   *    component.
    */
   template <int dim, unsigned int update_flags>
   class ScratchData
@@ -207,6 +219,23 @@ namespace NavierStokesScratch
       keep_tau_constant = keep_constant;
     }
 
+    /**
+     * Set this object's SourceTermCache, used to speed up source term
+     * evaluations. The cache is not owned, and must be sized for the current
+     * mesh by its owner.
+     */
+    void set_source_term_cache(SourceTermCache<dim> *cache)
+    {
+      source_term_cache = cache;
+    }
+
+    /**
+     * Set whether data on cell faces should be reinit'ed. If none of the
+     * solver's assemblers require data on faces, this can be set to false to
+     * speed up the reinits.
+     */
+    void set_enable_face_data(const bool enable) { enable_face_data = enable; }
+
   private:
     /**
      * Allocate the class vectors.
@@ -239,6 +268,42 @@ namespace NavierStokesScratch
     void initialize_compressible();
 
     /**
+     * Zero out the cell shape functions at all dofs. Since reinit() only
+     * evaluates the shape functions of each variable at its own dofs (e.g.,
+     * phi_u at velocity_dofs), these vectors (phi_u, phi_p, etc.) need to be
+     * set to zero for every dof that is not explicitly set, as they are read by
+     * the assemblers looping over all the dofs of the cell.
+     *
+     * In the hp setting, a local dof can belong to another variable for another
+     * active FE index, so this is called when the active FE index changes (and
+     * at the first reinit).
+     */
+    void zero_shape_function_data();
+
+    /**
+     * Fill @p values with the source terms at the quadrature @p points of the
+     * current cell in @p configuration. If source_term_cache is not null, use
+     * the cache's get_values() instead of simply evaluating @p source_terms.
+     */
+    void evaluate_source_terms(
+      const Function<dim>                               &source_terms,
+      const typename SourceTermCache<dim>::Configuration configuration,
+      const std::vector<Point<dim>>                     &points,
+      std::vector<Vector<double>>                       &values)
+    {
+      // A cache is attached if this is an MMS
+      Assert(source_term_cache || !param.mms_param.enable,
+             ExcMessage("No source term cache with a manufactured solution: "
+                        "the solver's create_scratch_data() must call "
+                        "setup_scratch_data()."));
+      if (source_term_cache)
+        source_term_cache->get_values(
+          source_terms, active_cell_index, configuration, points, values);
+      else
+        source_terms.vector_value_list(points, values);
+    }
+
+    /**
      * Reinit FEValues or FEFaceValues and return a reference to it.
      * Adapted from the reinit routines in deal.II's meshworker/scratch_data.cc,
      * for the hp case and with spacedim = dim.
@@ -252,36 +317,37 @@ namespace NavierStokesScratch
            const unsigned int                                    face_no,
            const bool                                            fixed_mapping);
 
-    template <typename VectorType>
-    void
-    reinit_navier_stokes_cell(const FEValues<dim>           &fe_values,
-                              const VectorType              &current_solution,
-                              const std::vector<VectorType> &previous_solutions,
-                              const Function<dim>           &source_terms,
-                              const Function<dim> & /*exact_solution*/)
+    void reinit_navier_stokes_cell(const FEValues<dim> &fe_values,
+                                   const Function<dim> &source_terms,
+                                   const Function<dim> & /*exact_solution*/)
     {
-      fe_values[velocity].get_function_values(current_solution,
-                                              present_velocity_values);
-      fe_values[velocity].get_function_gradients(current_solution,
-                                                 present_velocity_gradients);
-      fe_values[velocity].get_function_symmetric_gradients(
-        current_solution, present_velocity_sym_gradients);
-      fe_values[velocity].get_function_divergences(current_solution,
-                                                   present_velocity_divergence);
-      fe_values[pressure].get_function_values(current_solution,
-                                              present_pressure_values);
+      const auto &dof_values = current_local_dof_values;
+
+      fe_values[velocity].get_function_values_from_local_dof_values(
+        dof_values, present_velocity_values);
+      fe_values[velocity].get_function_gradients_from_local_dof_values(
+        dof_values, present_velocity_gradients);
+      for (unsigned int q = 0; q < n_q_points; ++q)
+      {
+        present_velocity_sym_gradients[q] =
+          symmetrize(present_velocity_gradients[q]);
+        present_velocity_divergence[q] = trace(present_velocity_gradients[q]);
+      }
+      fe_values[pressure].get_function_values_from_local_dof_values(
+        dof_values, present_pressure_values);
       if (enable_pressure_gradients)
-        fe_values[pressure].get_function_gradients(current_solution,
-                                                   present_pressure_gradients);
+        fe_values[pressure].get_function_gradients_from_local_dof_values(
+          dof_values, present_pressure_gradients);
       if (enable_pressure_laplacians)
-        fe_values[pressure].get_function_laplacians(
-          current_solution, present_pressure_laplacians);
+        fe_values[pressure].get_function_laplacians_from_local_dof_values(
+          dof_values, present_pressure_laplacians);
       if (enable_stabilization)
       {
-        fe_values[velocity].get_function_laplacians(
-          current_solution, present_velocity_laplacians);
-        fe_values[velocity].get_function_hessians(current_solution,
-                                                  present_velocity_hessians);
+        fe_values[velocity].get_function_laplacians_from_local_dof_values(
+          dof_values, present_velocity_laplacians);
+        fe_values[velocity].get_function_hessians_from_local_dof_values(
+          dof_values, present_velocity_hessians);
+
 
         // Compute grad(div) from the hessians
         for (unsigned int q = 0; q < n_q_points; ++q)
@@ -295,13 +361,15 @@ namespace NavierStokesScratch
       }
 
       // Previous solutions
-      for (unsigned int i = 0; i < previous_solutions.size(); ++i)
-        fe_values[velocity].get_function_values(previous_solutions[i],
-                                                previous_velocity_values[i]);
+      for (unsigned int i = 0; i < previous_local_dof_values.size(); ++i)
+        fe_values[velocity].get_function_values_from_local_dof_values(
+          previous_local_dof_values[i], previous_velocity_values[i]);
 
       // Source terms with layout u-v-(w)-p
-      source_terms.vector_value_list(fe_values.get_quadrature_points(),
-                                     source_term_full_moving);
+      evaluate_source_terms(source_terms,
+                            SourceTermCache<dim>::moving_mesh,
+                            fe_values.get_quadrature_points(),
+                            source_term_full_moving);
 
       // Get jacobian, shape functions and set source terms
       for (unsigned int q = 0; q < n_q_points; ++q)
@@ -317,40 +385,46 @@ namespace NavierStokesScratch
           source_term_velocity[q][d] = source_term_full_moving[q](u_lower + d);
         source_term_pressure[q] = source_term_full_moving[q](p_lower);
 
-        for (unsigned int k = 0; k < dofs_per_cell; ++k)
+        /**
+         * For primitive elements (e.g., Lagrange elements), shape function k is
+         * the scalar shape function shape_k in its component components[k], and
+         * zero in the others. The vector-valued velocity data are thus built
+         * from shape_k and its derivatives, read directly from the FEValues,
+         * which is cheaper than through the FEValuesViews. Only the entries of
+         * the velocity and pressure dofs are written.
+         */
+        for (const unsigned int k : velocity_dofs)
         {
-          phi_u[q][k]          = fe_values[velocity].value(k, q);
-          grad_phi_u[q][k]     = fe_values[velocity].gradient(k, q);
+          const unsigned int    c          = components[k] - u_lower;
+          const Tensor<1, dim> &grad_shape = fe_values.shape_grad(k, q);
+
+          phi_u[q][k]          = 0;
+          phi_u[q][k][c]       = fe_values.shape_value(k, q);
+          grad_phi_u[q][k]     = 0;
+          grad_phi_u[q][k][c]  = grad_shape;
           sym_grad_phi_u[q][k] = symmetrize(grad_phi_u[q][k]);
-          div_phi_u[q][k]      = fe_values[velocity].divergence(k, q);
-          phi_p[q][k]          = fe_values[pressure].value(k, q);
-          if (enable_pressure_gradients)
-            grad_phi_p[q][k] = fe_values[pressure].gradient(k, q);
-          if (enable_pressure_laplacians)
-            laplacian_phi_p[q][k] = trace(fe_values[pressure].hessian(k, q));
+          div_phi_u[q][k]      = grad_shape[c];
 
           if (enable_stabilization)
           {
-            auto &lap      = laplacian_phi_u[q][k];
-            auto &grad_div = grad_div_phi_u[q][k];
-
-            // (Δφ_u)_c     = Σ_d Hk[c][d][d]   (trace on last two indices)
-            // (∇div φ_u)_d = Σ_c Hk[c][c][d]   (trace on first two indices)
-            const Tensor<3, dim> hessian_phi_u =
-              fe_values[velocity].hessian(k, q);
-            lap      = 0;
-            grad_div = 0;
-            for (unsigned int c = 0; c < dim; ++c)
-              for (unsigned int d = 0; d < dim; ++d)
-              {
-                lap[c] += hessian_phi_u[c][d][d];
-                grad_div[d] += hessian_phi_u[c][c][d];
-              }
+            // If H denotes the hessian of shape_k, the hessian of the
+            // vector-valued shape function phi = shape_k e_c is the third-order
+            // tensor e_c \otimes H, i.e., (hess phi)_ijl = delta_ic H_jl, with
+            // the component first, as in deal.II. Thus:
+            //  - its laplacian is (lap phi)_i = sum_j delta_ic H_jj, i.e.,
+            //    e_c trace(H),
+            //  - its divergence is div phi = d shape_k / dx_c, whose gradient
+            //    is (grad div phi)_l = H_cl, i.e., the c-th row of H (H is
+            //    symmetric).
+            const Tensor<2, dim> &H  = fe_values.shape_hessian(k, q);
+            laplacian_phi_u[q][k]    = 0;
+            laplacian_phi_u[q][k][c] = trace(H);
+            grad_div_phi_u[q][k]     = H[c];
 
             // Get the gradient of the shape functions for the x-component of
             // the velocity to compute the cell length for stabilization. If
-            // using Lagrange shape functions, we can take any component since
-            // the space is juste d copies of the scalar shape functions.
+            // the velocity space is d copies of the same scalar space (e.g.,
+            // FESystem(FE_Q(p), dim)), we can take any component.
             if constexpr (running_in_debug_mode())
             {
               // FIXME: this assumes velocity is always the first base element!
@@ -368,13 +442,22 @@ namespace NavierStokesScratch
                   "components (i.e., that it is \"primitive\" in deal.II "
                   "terms. Actually, by choosing an *arbitrary* velocity "
                   "component (here, the first one), we even assume that the FE "
-                  "space is Lagrange and consists of identical copies of the "
-                  "scalar Lagrange space for each velocity component). "
+                  "space consists of identical copies of the same scalar space "
+                  "for each velocity component). "
                   "However, the velocity space used is *not* primitive, and "
                   "thus this operation does not make sense."));
             }
             grad_phi_u_first_component[k] = grad_phi_u[q][k][0];
           }
+        }
+
+        for (const unsigned int k : pressure_dofs)
+        {
+          phi_p[q][k] = fe_values.shape_value(k, q);
+          if (enable_pressure_gradients)
+            grad_phi_p[q][k] = fe_values.shape_grad(k, q);
+          if (enable_pressure_laplacians)
+            laplacian_phi_p[q][k] = trace(fe_values.shape_hessian(k, q));
         }
 
         // When the Cahn-Hilliard part is enabled, u_conv and tau are instead
@@ -402,20 +485,18 @@ namespace NavierStokesScratch
       }
     }
 
-    template <typename VectorType>
-    void reinit_navier_stokes_face(
-      const unsigned int       i_face,
-      const FEFaceValues<dim> &fe_face_values,
-      const VectorType        &current_solution,
-      const std::vector<VectorType> & /*previous_solutions*/,
-      const Function<dim> & /*source_terms*/,
-      const Function<dim> &exact_solution)
+    void reinit_navier_stokes_face(const unsigned int       i_face,
+                                   const FEFaceValues<dim> &fe_face_values,
+                                   const Function<dim> & /*source_terms*/,
+                                   const Function<dim> &exact_solution)
     {
-      fe_face_values[velocity].get_function_values(
-        current_solution, present_face_velocity_values[i_face]);
+      // The face shape functions are indexed by the dofs of the cell, so we
+      // can use current_local_dof_values as for reinit_*_cell.
+      fe_face_values[velocity].get_function_values_from_local_dof_values(
+        current_local_dof_values, present_face_velocity_values[i_face]);
 
-      fe_face_values[velocity].get_function_gradients(
-        current_solution, present_face_velocity_gradients[i_face]);
+      fe_face_values[velocity].get_function_gradients_from_local_dof_values(
+        current_local_dof_values, present_face_velocity_gradients[i_face]);
 
       // Exact solution with layout u-v-(w-)p and its gradient
       exact_solution.vector_value_list(fe_face_values.get_quadrature_points(),
@@ -453,29 +534,27 @@ namespace NavierStokesScratch
       }
     }
 
-    template <typename VectorType>
-    void
-    reinit_compressible_cell(const FEValues<dim>           &fe_values,
-                             const VectorType              &current_solution,
-                             const std::vector<VectorType> &previous_solutions,
-                             const Function<dim> & /*source_terms*/,
-                             const Function<dim> &exact_solution)
+    void reinit_compressible_cell(const FEValues<dim> &fe_values,
+                                  const Function<dim> & /*source_terms*/,
+                                  const Function<dim> &exact_solution)
     {
-      fe_values[temperature].get_function_values(current_solution,
-                                                 present_temperature_values);
-      fe_values[temperature].get_function_gradients(
-        current_solution, present_temperature_gradients);
-      fe_values[pressure].get_function_values(current_solution,
-                                              present_pressure_values);
-      fe_values[pressure].get_function_gradients(current_solution,
-                                                 present_pressure_gradients);
+      const auto &dof_values = current_local_dof_values;
 
-      for (unsigned int i = 0; i < previous_solutions.size(); ++i)
+      fe_values[temperature].get_function_values_from_local_dof_values(
+        dof_values, present_temperature_values);
+      fe_values[temperature].get_function_gradients_from_local_dof_values(
+        dof_values, present_temperature_gradients);
+      fe_values[pressure].get_function_values_from_local_dof_values(
+        dof_values, present_pressure_values);
+      fe_values[pressure].get_function_gradients_from_local_dof_values(
+        dof_values, present_pressure_gradients);
+
+      for (unsigned int i = 0; i < previous_local_dof_values.size(); ++i)
       {
-        fe_values[pressure].get_function_values(previous_solutions[i],
-                                                previous_pressure_values[i]);
-        fe_values[temperature].get_function_values(
-          previous_solutions[i], previous_temperature_values[i]);
+        fe_values[pressure].get_function_values_from_local_dof_values(
+          previous_local_dof_values[i], previous_pressure_values[i]);
+        fe_values[temperature].get_function_values_from_local_dof_values(
+          previous_local_dof_values[i], previous_temperature_values[i]);
       }
 
       // Exact solution at cell quadrature points (layout u-v-(w-)p-T)
@@ -518,23 +597,19 @@ namespace NavierStokesScratch
       }
     }
 
-    template <typename VectorType>
-    void reinit_compressible_face(
-      const unsigned int       i_face,
-      const FEFaceValues<dim> &fe_face_values,
-      const VectorType        &current_solution,
-      const std::vector<VectorType> & /*previous_solutions*/,
-      const Function<dim> & /*source_terms*/,
-      const Function<dim> &exact_solution)
+    void reinit_compressible_face(const unsigned int       i_face,
+                                  const FEFaceValues<dim> &fe_face_values,
+                                  const Function<dim> & /*source_terms*/,
+                                  const Function<dim> &exact_solution)
     {
-      fe_face_values[pressure].get_function_values(
-        current_solution, present_face_pressure_values[i_face]);
+      fe_face_values[pressure].get_function_values_from_local_dof_values(
+        current_local_dof_values, present_face_pressure_values[i_face]);
 
-      fe_face_values[temperature].get_function_values(
-        current_solution, present_face_temperature_values[i_face]);
+      fe_face_values[temperature].get_function_values_from_local_dof_values(
+        current_local_dof_values, present_face_temperature_values[i_face]);
 
-      fe_face_values[temperature].get_function_gradients(
-        current_solution, present_face_temperature_gradients[i_face]);
+      fe_face_values[temperature].get_function_gradients_from_local_dof_values(
+        current_local_dof_values, present_face_temperature_gradients[i_face]);
 
       exact_solution.vector_gradient_list(
         fe_face_values.get_quadrature_points(), grad_exact_solution_full);
@@ -583,25 +658,21 @@ namespace NavierStokesScratch
       }
     }
 
-    template <typename VectorType>
-    void
-    reinit_pseudo_solid_cell(const FEValues<dim>           &fe_values_fixed,
-                             const FEValues<dim>           &fe_values_moving,
-                             const VectorType              &current_solution,
-                             const std::vector<VectorType> &previous_solutions,
-                             const Function<dim>           &source_terms,
-                             const Function<dim> & /*exact_solution*/)
+    void reinit_pseudo_solid_cell(const FEValues<dim> &fe_values_fixed,
+                                  const FEValues<dim> &fe_values_moving,
+                                  const Function<dim> &source_terms,
+                                  const Function<dim> & /*exact_solution*/)
     {
-      fe_values_fixed[position].get_function_values(current_solution,
-                                                    present_position_values);
-      fe_values_fixed[position].get_function_gradients(
-        current_solution, present_position_gradients);
+      fe_values_fixed[position].get_function_values_from_local_dof_values(
+        current_local_dof_values, present_position_values);
+      fe_values_fixed[position].get_function_gradients_from_local_dof_values(
+        current_local_dof_values, present_position_gradients);
 
       // Previous solutions
-      for (unsigned int i = 0; i < previous_solutions.size(); ++i)
+      for (unsigned int i = 0; i < previous_local_dof_values.size(); ++i)
       {
-        fe_values_fixed[position].get_function_values(
-          previous_solutions[i], previous_position_values[i]);
+        fe_values_fixed[position].get_function_values_from_local_dof_values(
+          previous_local_dof_values[i], previous_position_values[i]);
       }
 
       for (unsigned int q = 0; q < n_q_points; ++q)
@@ -616,8 +687,10 @@ namespace NavierStokesScratch
         fe_values_fixed.get_quadrature_points();
 
       // Source terms on fixed mapping for x
-      source_terms.vector_value_list(fixed_quadrature_points,
-                                     source_term_full_fixed);
+      evaluate_source_terms(source_terms,
+                            SourceTermCache<dim>::fixed_mesh,
+                            fixed_quadrature_points,
+                            source_term_full_fixed);
 
 #if defined(WITH_GRADIENT_OF_SOURCE_TERMS)
       /**
@@ -683,40 +756,50 @@ namespace NavierStokesScratch
         }
 #endif
 
-        for (unsigned int k = 0; k < dofs_per_cell; ++k)
+        // Read the primitive shape functions directly from the FEValues, for
+        // the position dofs only.
+        for (const unsigned int k : position_dofs)
         {
-          phi_x[q][k]             = fe_values_fixed[position].value(k, q);
-          grad_phi_x[q][k]        = fe_values_fixed[position].gradient(k, q);
-          sym_grad_phi_x[q][k]    = symmetrize(grad_phi_x[q][k]);
-          trace_grad_phi_x[q][k]  = trace(grad_phi_x[q][k]);
-          div_phi_x[q][k]         = fe_values_fixed[position].divergence(k, q);
-          grad_phi_x_moving[q][k] = fe_values_moving[position].gradient(k, q);
+          const unsigned int    c          = components[k] - x_lower;
+          const Tensor<1, dim> &grad_shape = fe_values_fixed.shape_grad(k, q);
+
+          phi_x[q][k]                = 0;
+          phi_x[q][k][c]             = fe_values_fixed.shape_value(k, q);
+          grad_phi_x[q][k]           = 0;
+          grad_phi_x[q][k][c]        = grad_shape;
+          sym_grad_phi_x[q][k]       = symmetrize(grad_phi_x[q][k]);
+          trace_grad_phi_x[q][k]     = grad_shape[c];
+          div_phi_x[q][k]            = grad_shape[c];
+          grad_phi_x_moving[q][k]    = 0;
+          grad_phi_x_moving[q][k][c] = fe_values_moving.shape_grad(k, q);
           if (enable_stabilization || enable_tracer_stabilization)
-            hessian_phi_x_moving[q][k] =
-              fe_values_moving[position].hessian(k, q);
+          {
+            hessian_phi_x_moving[q][k] = 0;
+            hessian_phi_x_moving[q][k][c] =
+              fe_values_moving.shape_hessian(k, q);
+          }
         }
       }
     }
 
-    template <typename VectorType>
-    void
-    reinit_pseudo_solid_face(const unsigned int       i_face,
-                             const FEFaceValues<dim> &fe_face_values_fixed,
-                             const FEFaceValues<dim> &fe_face_values,
-                             const VectorType        &current_solution,
-                             const std::vector<VectorType> &previous_solutions,
-                             const Function<dim> & /*source_terms*/,
-                             const Function<dim> & /*exact_solution*/)
+    void reinit_pseudo_solid_face(const unsigned int       i_face,
+                                  const FEFaceValues<dim> &fe_face_values_fixed,
+                                  const FEFaceValues<dim> &fe_face_values,
+                                  const Function<dim> & /*source_terms*/,
+                                  const Function<dim> & /*exact_solution*/)
     {
-      fe_face_values_fixed[position].get_function_values(
-        current_solution, present_face_position_values[i_face]);
-      fe_face_values_fixed[position].get_function_gradients(
-        current_solution, present_face_position_gradient[i_face]);
+      fe_face_values_fixed[position].get_function_values_from_local_dof_values(
+        current_local_dof_values, present_face_position_values[i_face]);
+      fe_face_values_fixed[position]
+        .get_function_gradients_from_local_dof_values(
+          current_local_dof_values, present_face_position_gradient[i_face]);
 
-      for (unsigned int i = 0; i < previous_solutions.size(); ++i)
+      for (unsigned int i = 0; i < previous_local_dof_values.size(); ++i)
       {
-        fe_face_values_fixed[position].get_function_values(
-          previous_solutions[i], previous_face_position_values[i_face][i]);
+        fe_face_values_fixed[position]
+          .get_function_values_from_local_dof_values(
+            previous_local_dof_values[i],
+            previous_face_position_values[i_face][i]);
       }
 
       const auto &bdf_coefficients = time_handler.get_bdf_coefficients();
@@ -882,18 +965,15 @@ namespace NavierStokesScratch
       }
     }
 
-    template <typename VectorType>
     void reinit_lagrange_multiplier_face(
       const unsigned int       i_face,
       const FEFaceValues<dim> &fe_face_values_fixed,
       const FEFaceValues<dim> &fe_face_values,
-      const VectorType        &current_solution,
-      const std::vector<VectorType> & /*previous_solutions*/,
       const Function<dim> & /*source_terms*/,
       const Function<dim> &exact_solution)
     {
-      fe_face_values[lambda].get_function_values(
-        current_solution, present_face_lambda_values[i_face]);
+      fe_face_values[lambda].get_function_values_from_local_dof_values(
+        current_local_dof_values, present_face_lambda_values[i_face]);
 
 #if defined(LAGRANGE_MULTIPLIER_WITH_SOURCE_TERM)
       /**
@@ -1017,48 +1097,45 @@ namespace NavierStokesScratch
       }
     }
 
-    template <typename VectorType>
-    void
-    reinit_cahn_hilliard_cell(const FEValues<dim>           &fe_values_fixed,
-                              const FEValues<dim>           &fe_values_moving,
-                              const VectorType              &current_solution,
-                              const std::vector<VectorType> &previous_solutions,
-                              const Function<dim>           &source_terms,
-                              const Function<dim> & /*exact_solution*/)
+    void reinit_cahn_hilliard_cell(const FEValues<dim> &fe_values_fixed,
+                                   const FEValues<dim> &fe_values_moving,
+                                   const Function<dim> & /*source_terms*/,
+                                   const Function<dim> & /*exact_solution*/)
     {
-      fe_values_moving[tracer].get_function_values(current_solution,
-                                                   tracer_values);
-      fe_values_moving[tracer].get_function_gradients(current_solution,
-                                                      tracer_gradients);
+      const auto &dof_values = current_local_dof_values;
+
+      fe_values_moving[tracer].get_function_values_from_local_dof_values(
+        dof_values, tracer_values);
+      fe_values_moving[tracer].get_function_gradients_from_local_dof_values(
+        dof_values, tracer_gradients);
 
       if constexpr (enable_pseudo_solid)
       {
-        fe_values_fixed[tracer].get_function_values(current_solution,
-                                                    tracer_values_fixed);
-        fe_values_fixed[tracer].get_function_gradients(current_solution,
-                                                       tracer_gradients_fixed);
+        fe_values_fixed[tracer].get_function_values_from_local_dof_values(
+          dof_values, tracer_values_fixed);
+        fe_values_fixed[tracer].get_function_gradients_from_local_dof_values(
+          dof_values, tracer_gradients_fixed);
       }
 
-      fe_values_moving[potential].get_function_values(current_solution,
-                                                      potential_values);
-      fe_values_moving[potential].get_function_gradients(current_solution,
-                                                         potential_gradients);
+      fe_values_moving[potential].get_function_values_from_local_dof_values(
+        dof_values, potential_values);
+      fe_values_moving[potential].get_function_gradients_from_local_dof_values(
+        dof_values, potential_gradients);
       if (enable_tracer_stabilization)
       {
-        fe_values_moving[potential].get_function_laplacians(
-          current_solution, potential_laplacians);
+        fe_values_moving[potential]
+          .get_function_laplacians_from_local_dof_values(dof_values,
+                                                         potential_laplacians);
         if constexpr (enable_pseudo_solid)
           // Mesh-position variations of the Laplacian need the full Hessian.
-          fe_values_moving[potential].get_function_hessians(current_solution,
-                                                            potential_hessians);
+          fe_values_moving[potential]
+            .get_function_hessians_from_local_dof_values(dof_values,
+                                                         potential_hessians);
       }
       // Previous solutions
-      for (unsigned int i = 0; i < previous_solutions.size(); ++i)
-        fe_values_moving[tracer].get_function_values(previous_solutions[i],
-                                                     previous_tracer_values[i]);
-
-      source_terms.vector_value_list(fe_values_moving.get_quadrature_points(),
-                                     source_term_full_moving);
+      for (unsigned int i = 0; i < previous_local_dof_values.size(); ++i)
+        fe_values_moving[tracer].get_function_values_from_local_dof_values(
+          previous_local_dof_values[i], previous_tracer_values[i]);
 
       for (unsigned int q = 0; q < n_q_points; ++q)
       {
@@ -1083,6 +1160,8 @@ namespace NavierStokesScratch
                                                  dynamic_viscosity0,
                                                  dynamic_viscosity1);
 
+        // The source terms on the moving mesh (source_term_full_moving) were
+        // evaluated at the same quadrature points by reinit_navier_stokes_cell.
         source_term_tracer[q]    = source_term_full_moving[q](phi_lower);
         source_term_potential[q] = source_term_full_moving[q](mu_lower);
 
@@ -1109,23 +1188,29 @@ namespace NavierStokesScratch
             grad_phi_u_first_component);
         }
 
-        for (unsigned int k = 0; k < dofs_per_cell; ++k)
+        // Read the primitive shape functions directly from the FEValues, for
+        // the tracer and potential dofs only.
+        for (const unsigned int k : tracer_dofs)
         {
           // Shape functions on moving mesh
-          shape_phi[q][k]      = fe_values_moving[tracer].value(k, q);
-          grad_shape_phi[q][k] = fe_values_moving[tracer].gradient(k, q);
-          shape_mu[q][k]       = fe_values_moving[potential].value(k, q);
-          grad_shape_mu[q][k]  = fe_values_moving[potential].gradient(k, q);
-          if (enable_tracer_stabilization)
-            laplacian_shape_mu[q][k] =
-              trace(fe_values_moving[potential].hessian(k, q));
+          shape_phi[q][k]      = fe_values_moving.shape_value(k, q);
+          grad_shape_phi[q][k] = fe_values_moving.shape_grad(k, q);
 
           // Shape functions on fixed mesh
           if constexpr (enable_pseudo_solid)
           {
-            shape_phi_fixed[q][k]      = fe_values_fixed[tracer].value(k, q);
-            grad_shape_phi_fixed[q][k] = fe_values_fixed[tracer].gradient(k, q);
+            shape_phi_fixed[q][k]      = fe_values_fixed.shape_value(k, q);
+            grad_shape_phi_fixed[q][k] = fe_values_fixed.shape_grad(k, q);
           }
+        }
+
+        for (const unsigned int k : potential_dofs)
+        {
+          shape_mu[q][k]      = fe_values_moving.shape_value(k, q);
+          grad_shape_mu[q][k] = fe_values_moving.shape_grad(k, q);
+          if (enable_tracer_stabilization)
+            laplacian_shape_mu[q][k] =
+              trace(fe_values_moving.shape_hessian(k, q));
         }
 
         if (enable_tracer_stabilization && !keep_tau_constant)
@@ -1160,20 +1245,69 @@ namespace NavierStokesScratch
        * current cell, extracted from the hp::FEValues with
        * get_present_fe_values().
        */
-      active_fe_index  = cell->active_fe_index();
-      active_fe_values = this->reinit(cell, false);
+      active_cell_index = cell->active_cell_index();
+      active_fe_index   = cell->active_fe_index();
+      active_fe_values  = this->reinit(cell, false);
       if constexpr (enable_pseudo_solid)
         active_fe_values_fixed = this->reinit(cell, true);
 
+      Assert(active_fe_values->get_fe().is_primitive(),
+             ExcMessage("The ScratchData requires primitive finite elements "
+                        "(e.g., Lagrange elements), whose shape functions "
+                        "are nonzero in a single vector component."));
+
       dofs_per_cell = active_fe_values->dofs_per_cell;
+      velocity_dofs.clear();
+      pressure_dofs.clear();
+      position_dofs.clear();
+      tracer_dofs.clear();
+      potential_dofs.clear();
+
       for (const unsigned int i : active_fe_values->dof_indices())
-        components[i] =
+      {
+        const unsigned int comp =
           active_fe_values->get_fe().system_to_component_index(i).first;
+        components[i] = comp;
+
+        if (ordering.is_velocity(comp))
+          velocity_dofs.push_back(i);
+        else if (ordering.is_pressure(comp))
+          pressure_dofs.push_back(i);
+        else if (ordering.is_position(comp))
+          position_dofs.push_back(i);
+        else if (ordering.is_tracer(comp))
+          tracer_dofs.push_back(i);
+        else if (ordering.is_potential(comp))
+          potential_dofs.push_back(i);
+      }
+
+      if (active_fe_index != shape_function_data_fe_index)
+      {
+        zero_shape_function_data();
+        shape_function_data_fe_index = active_fe_index;
+      }
 
       bdf_c0 = time_handler.bdf_coefficients[0];
 
       if (enable_stabilization || enable_tracer_stabilization)
         cell_diameter = cell->diameter();
+
+      // Get the local dof values of the current and previous solutions, once.
+      // This allows using e.g. get_function_values_from_local_dof_values()
+      // instead of get_function_values, since each of get_* needs to gather the
+      // local dof values anyway.
+      current_local_dof_values.resize(dofs_per_cell);
+      cell->get_dof_values(current_solution,
+                           current_local_dof_values.begin(),
+                           current_local_dof_values.end());
+      previous_local_dof_values.resize(previous_solutions.size());
+      for (unsigned int i = 0; i < previous_solutions.size(); ++i)
+      {
+        previous_local_dof_values[i].resize(dofs_per_cell);
+        cell->get_dof_values(previous_solutions[i],
+                             previous_local_dof_values[i].begin(),
+                             previous_local_dof_values[i].end());
+      }
 
       /**
        * Volume contributions.
@@ -1185,34 +1319,26 @@ namespace NavierStokesScratch
       if constexpr (enable_pseudo_solid)
         reinit_pseudo_solid_cell(*active_fe_values_fixed,
                                  *active_fe_values,
-                                 current_solution,
-                                 previous_solutions,
                                  source_terms,
                                  exact_solution);
 
       reinit_navier_stokes_cell(*active_fe_values,
-                                current_solution,
-                                previous_solutions,
                                 source_terms,
                                 exact_solution);
 
       if constexpr (enable_compressible)
         reinit_compressible_cell(*active_fe_values,
-                                 current_solution,
-                                 previous_solutions,
                                  source_terms,
                                  exact_solution);
       if constexpr (enable_cahn_hilliard)
         reinit_cahn_hilliard_cell(*active_fe_values_fixed,
                                   *active_fe_values,
-                                  current_solution,
-                                  previous_solutions,
                                   source_terms,
                                   exact_solution);
       /**
        * Face contributions
        */
-      if (cell->at_boundary())
+      if (enable_face_data && cell->at_boundary())
         for (const auto i_face : cell->face_indices())
         {
           const auto &face         = cell->face(i_face);
@@ -1232,31 +1358,23 @@ namespace NavierStokesScratch
 
             reinit_navier_stokes_face(i_face,
                                       *active_fe_face_values,
-                                      current_solution,
-                                      previous_solutions,
                                       source_terms,
                                       exact_solution);
             if constexpr (enable_compressible)
               reinit_compressible_face(i_face,
                                        *active_fe_face_values,
-                                       current_solution,
-                                       previous_solutions,
                                        source_terms,
                                        exact_solution);
             if constexpr (enable_pseudo_solid)
               reinit_pseudo_solid_face(i_face,
                                        *active_fe_face_values_fixed,
                                        *active_fe_face_values,
-                                       current_solution,
-                                       previous_solutions,
                                        source_terms,
                                        exact_solution);
             if constexpr (enable_lagrange_multiplier)
               reinit_lagrange_multiplier_face(i_face,
                                               *active_fe_face_values_fixed,
                                               *active_fe_face_values,
-                                              current_solution,
-                                              previous_solutions,
                                               source_terms,
                                               exact_solution);
           }
@@ -1269,6 +1387,19 @@ namespace NavierStokesScratch
     const ComponentOrdering     ordering;
 
     bool keep_tau_constant = false;
+
+    // Non-owning cache for source terms evaluations
+    SourceTermCache<dim> *source_term_cache = nullptr;
+
+    // True if face data should be reinit'ed
+    bool enable_face_data;
+
+    // Active FE index of the dofs layout for which the per-dof shape function
+    // data were last set to zero.
+    unsigned int shape_function_data_fe_index = numbers::invalid_unsigned_int;
+
+    // Index of the cell this scratch was last reinit'ed on
+    unsigned int active_cell_index;
 
     unsigned int n_components;
     unsigned int u_lower;
@@ -1329,7 +1460,27 @@ namespace NavierStokesScratch
 
     const TimeHandler &time_handler;
 
-    std::vector<unsigned int>                components;
+    std::vector<unsigned int> components;
+
+    /**
+     * Local dofs of each variable on the current cell, in increasing order.
+     * The per-dof shape function data of each variable are only computed for
+     * its dofs, and assemblers can loop over these lists instead of testing
+     * the component of each dof.
+     */
+    std::vector<unsigned int> velocity_dofs;
+    std::vector<unsigned int> pressure_dofs;
+    std::vector<unsigned int> position_dofs;
+    std::vector<unsigned int> tracer_dofs;
+    std::vector<unsigned int> potential_dofs;
+
+    /**
+     * Local dof values of the current solution and of the previous solutions
+     * on the current cell.
+     */
+    std::vector<double>              current_local_dof_values;
+    std::vector<std::vector<double>> previous_local_dof_values;
+
     std::vector<double>                      JxW_moving;
     std::vector<double>                      JxW_fixed;
     std::vector<bool>                        face_at_boundary;

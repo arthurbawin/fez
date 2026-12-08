@@ -21,12 +21,14 @@ namespace ManufacturedSolutions
     , grad_function_object(n_components)
     , hess_function_object(n_components)
     , function_of_time_only(n_components)
+    , component_is_constant(n_components, false)
+    , constant_component_values(n_components, 0.)
   {
     for (unsigned int i_comp = 0; i_comp < n_components; ++i_comp)
     {
       grad_function_object[i_comp] = std::make_shared<FunctionParser<dim>>(dim);
       hess_function_object[i_comp] =
-        std::make_shared<FunctionParser<dim>>(dim * dim);
+        std::make_shared<FunctionParser<dim>>(n_hessian_entries);
     }
   }
 
@@ -299,9 +301,8 @@ namespace ManufacturedSolutions
                                                constants,
                                                time_dependent);
       //
-      // Get symbolic hessian of component
-      //
-      // Get the string expression of the 2nd spatial derivatives
+      // Get symbolic hessian of component. Get the string expression for the
+      // upper triangle only.
       std::vector<std::string> hess_expressions;
       for (unsigned int di = 0; di < dim; ++di)
       {
@@ -309,7 +310,7 @@ namespace ManufacturedSolutions
         const Tensor<1, dim, Expression> hess_i =
           differentiate(grad_f[di], independent_variables);
 
-        for (unsigned int dj = 0; dj < dim; ++dj)
+        for (unsigned int dj = di; dj < dim; ++dj)
         {
           std::stringstream sstream;
           sstream << hess_i[dj];
@@ -342,6 +343,15 @@ namespace ManufacturedSolutions
         sstream << fdddot;
         time_third_derivatives += replace_all_exponents(sstream.str()) + ";";
       }
+
+      // If component has zero gradient and time derivative, then it is
+      // constant: evaluate its value only once here, instead of at each call to
+      // value().
+      component_is_constant[i_comp] =
+        function_of_time_only[i_comp] && numbers::value_is_zero(fdot);
+      if (component_is_constant[i_comp])
+        constant_component_values[i_comp] =
+          this->function_object.value(Point<dim>(), i_comp);
     }
     dfdt.initialize(variables, time_derivatives, constants, time_dependent);
     d2fdt2.initialize(variables,

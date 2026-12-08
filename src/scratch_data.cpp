@@ -2,6 +2,9 @@
 #include <deal.II/fe/fe_update_flags.h>
 #include <scratch_data.h>
 
+#include <algorithm>
+#include <type_traits>
+
 namespace NavierStokesScratch
 {
   /**
@@ -137,6 +140,7 @@ namespace NavierStokesScratch
     : param(param)
     , use_quads(param.finite_elements.use_quads)
     , ordering(ordering)
+    , enable_face_data(true)
     , n_components(ordering.n_components)
     , enable_stabilization(param.stabilization.enable_supg)
     , enable_tracer_stabilization(param.stabilization.enable_tracer_supg)
@@ -235,6 +239,8 @@ namespace NavierStokesScratch
     , use_quads(other.use_quads)
     , ordering(other.ordering)
     , keep_tau_constant(other.keep_tau_constant)
+    , source_term_cache(other.source_term_cache)
+    , enable_face_data(other.enable_face_data)
     , n_components(other.n_components)
     , enable_stabilization(other.enable_stabilization)
     , enable_tracer_stabilization(other.enable_tracer_stabilization)
@@ -734,6 +740,48 @@ namespace NavierStokesScratch
       a_p.resize(n_q_points);
       b_T.resize(n_q_points);
     }
+  }
+
+  template <int dim, unsigned int update_flags>
+  void ScratchData<dim, update_flags>::zero_shape_function_data()
+  {
+    const auto zero = [](auto &table) {
+      for (auto &row : table)
+        std::fill(row.begin(),
+                  row.end(),
+                  typename std::decay_t<decltype(row)>::value_type());
+    };
+
+    // Navier-Stokes
+    zero(phi_u);
+    zero(grad_phi_u);
+    zero(sym_grad_phi_u);
+    zero(div_phi_u);
+    zero(laplacian_phi_u);
+    zero(grad_div_phi_u);
+    zero(phi_p);
+    zero(grad_phi_p);
+    std::fill(grad_phi_u_first_component.begin(),
+              grad_phi_u_first_component.end(),
+              Tensor<1, dim>());
+
+    // Pseudo-solid
+    zero(phi_x);
+    zero(grad_phi_x);
+    zero(sym_grad_phi_x);
+    zero(grad_phi_x_moving);
+    zero(hessian_phi_x_moving);
+    zero(div_phi_x);
+    zero(trace_grad_phi_x);
+
+    // Cahn-Hilliard
+    zero(shape_phi);
+    zero(grad_shape_phi);
+    zero(shape_phi_fixed);
+    zero(grad_shape_phi_fixed);
+    zero(shape_mu);
+    zero(grad_shape_mu);
+    zero(laplacian_shape_mu);
   }
 
   // Explicit instantiations for the used combinations only

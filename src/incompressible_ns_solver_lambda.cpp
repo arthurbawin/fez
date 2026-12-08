@@ -36,14 +36,13 @@ NSSolverLambda<dim>::NSSolverLambda(const ParameterReader<dim> &param)
   if (param.finite_elements.use_quads)
   {
     fe_with_lambda = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim),
+      FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim,
       FE_Q<dim>(param.finite_elements.pressure_degree),
-      FESystem<dim>(
-        FE_Q<dim>(param.finite_elements.no_slip_lagrange_mult_degree) ^ dim));
+      FE_Q<dim>(param.finite_elements.no_slip_lagrange_mult_degree) ^ dim);
     fe_without_lambda = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim),
+      FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim,
       FE_Q<dim>(param.finite_elements.pressure_degree),
-      FESystem<dim>(FE_Nothing<dim>() ^ dim));
+      FE_Nothing<dim>() ^ dim);
   }
   else
   {
@@ -60,34 +59,28 @@ NSSolverLambda<dim>::NSSolverLambda(const ParameterReader<dim> &param)
     if constexpr (dim == 2)
     {
       fe_with_lambda = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(
-          FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim),
+        FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_SimplexP_3D_hp<dim>(param.finite_elements.pressure_degree),
-        FESystem<dim>(FE_SimplexP_3D_hp<dim>(
-                        param.finite_elements.no_slip_lagrange_mult_degree) ^
-                      dim));
+        FE_SimplexP_3D_hp<dim>(
+          param.finite_elements.no_slip_lagrange_mult_degree) ^
+          dim);
       fe_without_lambda = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(
-          FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim),
+        FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_SimplexP_3D_hp<dim>(param.finite_elements.pressure_degree),
-        FESystem<dim>(FE_Nothing<dim>(ReferenceCells::get_simplex<dim>()) ^
-                      dim));
+        FE_Nothing<dim>(ReferenceCells::get_simplex<dim>()) ^ dim);
     }
     else
     {
       fe_with_lambda = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(
-          FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim),
+        FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_SimplexP_3D_hp<dim>(param.finite_elements.pressure_degree),
-        FESystem<dim>(FE_SimplexP_3D_hp<dim>(
-                        param.finite_elements.no_slip_lagrange_mult_degree) ^
-                      dim));
+        FE_SimplexP_3D_hp<dim>(
+          param.finite_elements.no_slip_lagrange_mult_degree) ^
+          dim);
       fe_without_lambda = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(
-          FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim),
+        FE_SimplexP_3D_hp<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_SimplexP_3D_hp<dim>(param.finite_elements.pressure_degree),
-        FESystem<dim>(FE_Nothing<dim>(ReferenceCells::get_simplex<dim>()) ^
-                      dim));
+        FE_Nothing<dim>(ReferenceCells::get_simplex<dim>()) ^ dim);
     }
   }
 
@@ -170,8 +163,10 @@ NSSolverLambda<dim>::NSSolverLambda(const ParameterReader<dim> &param)
   }
   else
   {
-    this->source_terms = std::make_shared<NSSolverLambda<dim>::SourceTerm>(
-      this->time_handler.current_time, *this->ordering, param.source_terms);
+    this->source_terms = as_constant_function_if(
+      param.source_terms.fluid_source_is_constant,
+      std::make_shared<NSSolverLambda<dim>::SourceTerm>(
+        this->time_handler.current_time, *this->ordering, param.source_terms));
     this->exact_solution = std::make_shared<Functions::ZeroFunction<dim>>(
       this->ordering->n_components);
   }
@@ -191,6 +186,7 @@ void NSSolverLambda<dim>::create_scratch_data()
                                                face_quadrature_collection,
                                                this->time_handler,
                                                this->param);
+  this->setup_scratch_data(*scratch_data, assemblers);
 }
 
 template <int dim>
@@ -223,11 +219,11 @@ void NSSolverLambda<dim>::MMSSourceTerm::vector_value(
   }
 
   // Use convention (grad_u)_ij := dvj/dxi
-  Tensor<2, dim> grad_u     = mms.exact_velocity->gradient_vj_xi(p);
-  Tensor<1, dim> lap_u      = mms.exact_velocity->vector_laplacian(p);
-  Tensor<1, dim> grad_div_u = mms.exact_velocity->grad_div(p);
-  Tensor<1, dim> grad_p     = mms.exact_pressure->gradient(p);
-  Tensor<1, dim> uDotGradu  = u * grad_u;
+  Tensor<2, dim> grad_u = mms.exact_velocity->gradient_vj_xi(p);
+  Tensor<1, dim> lap_u, grad_div_u;
+  mms.exact_velocity->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
+  Tensor<1, dim> grad_p    = mms.exact_pressure->gradient(p);
+  Tensor<1, dim> uDotGradu = u * grad_u;
 
   // Navier-Stokes momentum (velocity) source term
   Tensor<1, dim> f =
@@ -237,7 +233,7 @@ void NSSolverLambda<dim>::MMSSourceTerm::vector_value(
 
   // Mass conservation (pressure) source term,
   // for - div(u) + f = 0 -> f = div(u_mms).
-  values[ordering.p_lower] = mms.exact_velocity->divergence(p);
+  values[ordering.p_lower] = trace(grad_u);
 }
 
 template <int dim>
@@ -336,10 +332,12 @@ void NSSolverLambda<dim>::setup_dofs()
                          this->locally_relevant_dofs,
                          this->dofs_to_component);
 
-  // Attach data to time error estimator
-  this->time_handler.attach_data_to_error_estimator(*this->ordering,
-                                                    this->locally_relevant_dofs,
-                                                    this->dofs_to_component);
+  // Reinit the time error estimator
+  this->time_handler.reinit_error_estimator(*this->ordering,
+                                            this->locally_owned_dofs,
+                                            this->locally_relevant_dofs,
+                                            this->dofs_to_component,
+                                            comm);
 
   // Initialize parallel vectors
   this->present_solution->reinit(this->locally_owned_dofs,
@@ -849,6 +847,7 @@ void NSSolverLambda<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim>

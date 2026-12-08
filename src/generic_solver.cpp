@@ -22,6 +22,7 @@ GenericSolver<VectorType>::GenericSolver(
                     TimerOutput::wall_times)
   , solver_type(solver_type)
   , preconditioner_rebuilt_at_last_solve(false)
+  , matrix_is_up_to_date(false)
   , output_param(output_param)
   , mesh_param(mesh_param)
   , time_param(time_param)
@@ -137,8 +138,13 @@ void GenericSolver<VectorType>::run_convergence_loop()
       time_param.dt *= mms_param.time_step_reduction_factor;
 
       if (time_param.adaptation.enable)
-        for (auto &[variable, error] : time_param.adaptation.target_error)
+      {
+        auto &bdf_error = time_param.adaptation.bdf_error;
+        for (auto &[variable, error] : bdf_error.target_error)
           error /= 2.;
+        bdf_error.relative_tolerance /= 2.;
+        bdf_error.absolute_tolerance /= 2.;
+      }
     }
 
     // If mesh adaptation with a Riemannian metric is enabled, perform the

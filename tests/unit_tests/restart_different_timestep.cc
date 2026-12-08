@@ -20,6 +20,8 @@
 template <int dim>
 void test_restart()
 {
+  remove_checkpoint_directories("checkpoint", MPI_COMM_WORLD);
+
   // Manually create the parameters of the MMS file
   // incompressible_ns/mms_2d_bdf2.prm
   Parameters::BoundaryConditionsData bc_data;
@@ -69,7 +71,6 @@ void test_restart()
   prm.set("tolerance", "1e-8");
   prm.set("divergence_tolerance", "1e+4");
   prm.set("max_iterations", "50");
-  prm.set("enable_line_search", "true");
   prm.set("analytic_jacobian", "true");
   prm.leave_subsection();
 
@@ -161,7 +162,7 @@ void test_restart()
   prm.enter_subsection("Checkpoint Restart");
   prm.set("enable checkpoint", "true");
   prm.set("restart", "false");
-  prm.set("checkpoint file", "checkpoint");
+  prm.set("checkpoint prefix", "checkpoint");
   prm.set("checkpoint frequency", "3");
   prm.leave_subsection();
 

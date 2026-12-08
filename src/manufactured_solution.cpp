@@ -480,11 +480,12 @@ namespace ManufacturedSolutions
     const Tensor<1, dim> grad_mu     = lame_mu->gradient(p);
     const Tensor<1, dim> grad_lambda = lame_lambda->gradient(p);
     const Tensor<2, dim> grad_x      = gradient_vi_xj(p);
-    const Tensor<1, dim> grad_div_x  = grad_div(p);
+    Tensor<1, dim>       lap_x, grad_div_x;
+    vector_laplacian_and_grad_div(p, lap_x, grad_div_x);
 
     const SymmetricTensor<2, dim> strain =
       symmetrize(grad_x) - unit_symmetric_tensor<dim>();
-    const Tensor<1, dim> div_strain = 0.5 * (vector_laplacian(p) + grad_div_x);
+    const Tensor<1, dim> div_strain = 0.5 * (lap_x + grad_div_x);
 
     return 2. * (mu * div_strain + grad_mu * strain) + lambda * grad_div_x +
            grad_lambda * trace(strain);

@@ -18,7 +18,7 @@ Max diff between displacements is +8.88178420e-16 +0.00000000e+00
 
 
 Time step 1 - Advancing to t = +1.00000000e-01.
-Max absolute error analytical vs fd matrix is +9.56924948e-07
+Analytical and finite differences matrices match
 
 Checking consistency between lambda integral and position BC:
 Integral of lambda on cylinder is -9.97280978e-02 +1.54434639e-06
@@ -31,7 +31,7 @@ Checking no-slip enforcement on cylinder:
 ||uh - wh||_Li = +2.45202193e-14
 
 Time step 2 - Advancing to t = +2.00000000e-01.
-Max absolute error analytical vs fd matrix is +7.48926745e-07
+Analytical and finite differences matrices match
 
 Checking consistency between lambda integral and position BC:
 Integral of lambda on cylinder is -1.99027638e-01 +6.18093809e-06
@@ -44,7 +44,7 @@ Checking no-slip enforcement on cylinder:
 ||uh - wh||_Li = +2.97652964e-14
 
 Time step 3 - Advancing to t = +3.00000000e-01.
-Max absolute error analytical vs fd matrix is +7.85933891e-07
+Analytical and finite differences matrices match
 
 Checking consistency between lambda integral and position BC:
 Integral of lambda on cylinder is -2.97792316e-01 +1.49025158e-05

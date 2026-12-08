@@ -47,14 +47,23 @@ public:
                     const TimeHandler                 &time_handler);
 
   /**
-   * Attach solver data to this object.
-   * This function is called by attach_data_to_error_estimator in the
-   * TimeHandler, which must be called once before computing the first error
-   * estimates.
+   * Store pointers to the solver's dof data, and initialize vectors with the
+   * parallel layout given by @p locally_owned_dofs and @p locally_relevant_dofs.
+   * The stored simulation times are kept, so that the error estimation can
+   * continue after mesh adaptation.
+   *
+   * This function is called by reinit_error_estimator in the TimeHandler, which
+   * must be called before computing the first error estimates, and again each
+   * time the dofs are redistributed (e.g., after mesh adaptation), as the
+   * parallel layout may change even if the number of dofs does not. The
+   * estimate only reads the locally owned dofs, so adding ghost dofs to
+   * @p locally_relevant_dofs does not require calling it again.
    */
-  void attach_data(const ComponentOrdering          &ordering,
-                   const IndexSet                   &locally_relevant_dofs,
-                   const std::vector<unsigned char> &dofs_to_component);
+  void reinit(const ComponentOrdering          &ordering,
+              const IndexSet                   &locally_owned_dofs,
+              const IndexSet                   &locally_relevant_dofs,
+              const std::vector<unsigned char> &dofs_to_component,
+              const MPI_Comm                    comm);
 
   /**
    * Rotate the stored simulation times t_{n+1} through t_{n+1-(p+1)}.
@@ -68,13 +77,18 @@ public:
   void rotate_additional_solution(const LA::ParVectorType &solution);
 
   /**
-   * Compute the next time step based on the truncation error estimate.
-   * The maximum error is computed over all dofs and stored independently for
-   * each variable. The next time step is set as the most critical time step
-   * according to the target error for each variable.
+   * Compute the truncation error estimate at each dof, and its norm.
    *
-   * This time step is clamped by the TimeHandler to respect the user bounds
-   * (min/max time step, max increase/decrease between two time steps).
+   * The maximum error over the dofs is always computed and stored
+   * independently for each variable. With the weighted RMS norm, the root mean
+   * square over the locally owned dofs of the error variables
+   *
+   *   e_wrms = sqrt( 1/N sum_i (e_i / w_i)^2 ),
+   *   w_i    = atol + rtol max(|u_i^{n+1}|, |u_i^n|),
+   *
+   * is also computed. Its target value is 1, so that the tolerances are the
+   * only parameters, and the mean over the dofs makes it much less sensitive
+   * to a few dofs (and to mesh refinement) than the maximum.
    */
   void compute_error_estimator(
     const TimeHandler                    &time_handler,
@@ -87,14 +101,19 @@ public:
   const std::map<SolverInfo::VariableType, double> &get_max_errors() const;
 
   /**
-   * Compute and return the next time step based on the stored error estimates.
-   * This time step is:
+   * Return the ratio between the estimated error and its target, for the
+   * chosen error norm: the largest ratio max_error / target_error over the
+   * variables for the max norm, and the weighted RMS error for the weighted
+   * RMS norm.
    *
-   * h_{n+1} = h_n * \left(\frac{\epsilon}{e_n}\right)^{\frac{1}{p+1}},
+   * Since the error behaves as h^{p+1}, the time step reaching the target is
    *
-   * where e_n is the computed truncation error and h_n is @p current_timestep.
+   *   h_{n+1} = h_n * (1 / ratio)^{1 / (p + 1)},
+   *
+   * which the TimeHandler then adjusts (safety factor, threshold on increases,
+   * bounds).
    */
-  double get_next_timestep(const double current_timestep) const;
+  double get_error_ratio() const;
 
   /**
    * Return the vector of the last computed error estimator at each dof.
@@ -112,6 +131,7 @@ private:
 
   // Non-owning pointers
   const ComponentOrdering          *ordering              = nullptr;
+  const IndexSet                   *locally_owned_dofs    = nullptr;
   const IndexSet                   *locally_relevant_dofs = nullptr;
   const std::vector<unsigned char> *dofs_to_component     = nullptr;
 
@@ -123,6 +143,7 @@ private:
   // Alternatively, we could increment n_previous_solutions by 1 in the time
   // handler, but that would mean that we can no longer use
   // previous_solutions.size() whenever time adaptation is enabled...
+  // Fully distributed, as only the locally owned dofs are read.
   LA::ParVectorType additional_solution;
 
   const unsigned int n_previous_solutions;
@@ -136,11 +157,14 @@ private:
   // For each variable, the maximum error over the dofs of this variable
   std::map<SolverInfo::VariableType, double> max_error;
 
+  // Variables included in the weighted RMS error norm
+  std::vector<SolverInfo::VariableType> error_variables;
+
+  // Weighted RMS error over the dofs of the error variables
+  double weighted_rms_error;
+
   // Tracks whether a full vector of estimator should be stored
   bool save_full_error_estimator;
-
-  // The IndexSet of locally owned dofs, needed to initialize the vectors below
-  IndexSet locally_owned_elements;
 
   // The ghosted and fully distributed vectors of error estimator at each dof
   LA::ParVectorType error_estimator;

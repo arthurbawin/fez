@@ -165,19 +165,16 @@ CHNSSolver<dim, with_moving_mesh>::CHNSSolver(const ParameterReader<dim> &param)
   {
     if (param.finite_elements.use_quads)
       fe = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim),
+        FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_Q<dim>(param.finite_elements.pressure_degree),
-        FESystem<dim>(FE_Q<dim>(param.finite_elements.mesh_position_degree) ^
-                      dim),
+        FE_Q<dim>(param.finite_elements.mesh_position_degree) ^ dim,
         FE_Q<dim>(param.finite_elements.tracer_degree),
         FE_Q<dim>(param.finite_elements.potential_degree));
     else
       fe = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^
-                      dim),
+        FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_SimplexP<dim>(param.finite_elements.pressure_degree),
-        FESystem<dim>(
-          FE_SimplexP<dim>(param.finite_elements.mesh_position_degree) ^ dim),
+        FE_SimplexP<dim>(param.finite_elements.mesh_position_degree) ^ dim,
         FE_SimplexP<dim>(param.finite_elements.tracer_degree),
         FE_SimplexP<dim>(param.finite_elements.potential_degree));
 
@@ -187,14 +184,13 @@ CHNSSolver<dim, with_moving_mesh>::CHNSSolver(const ParameterReader<dim> &param)
   {
     if (param.finite_elements.use_quads)
       fe = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim),
+        FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_Q<dim>(param.finite_elements.pressure_degree),
         FE_Q<dim>(param.finite_elements.tracer_degree),
         FE_Q<dim>(param.finite_elements.potential_degree));
     else
       fe = std::make_unique<FESystem<dim>>(
-        FESystem<dim>(FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^
-                      dim),
+        FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^ dim,
         FE_SimplexP<dim>(param.finite_elements.pressure_degree),
         FE_SimplexP<dim>(param.finite_elements.tracer_degree),
         FE_SimplexP<dim>(param.finite_elements.potential_degree));
@@ -255,9 +251,12 @@ CHNSSolver<dim, with_moving_mesh>::CHNSSolver(const ParameterReader<dim> &param)
   }
   else
   {
-    this->source_terms =
+    const auto &st     = param.source_terms;
+    this->source_terms = as_constant_function_if(
+      st.fluid_source_is_constant && st.cahnhilliard_source_is_constant &&
+        (!with_moving_mesh || st.pseudosolid_source_is_constant),
       std::make_shared<CHNSSolver<dim, with_moving_mesh>::SourceTerm>(
-        this->time_handler.current_time, *this->ordering, param.source_terms);
+        this->time_handler.current_time, *this->ordering, param.source_terms));
   }
 }
 
@@ -302,9 +301,9 @@ void CHNSSolver<dim, with_moving_mesh>::MMSSourceTerm::vector_value(
   }
 
   // Use convention (grad_u)_ij := dvj/dxi
-  Tensor<2, dim> grad_u      = mms.exact_velocity->gradient_vj_xi(p);
-  Tensor<1, dim> lap_u       = mms.exact_velocity->vector_laplacian(p);
-  Tensor<1, dim> grad_div_u  = mms.exact_velocity->grad_div(p);
+  Tensor<2, dim> grad_u = mms.exact_velocity->gradient_vj_xi(p);
+  Tensor<1, dim> lap_u, grad_div_u;
+  mms.exact_velocity->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
   Tensor<1, dim> grad_p      = mms.exact_pressure->gradient(p);
   Tensor<1, dim> uDotGradu   = u * grad_u;
   Tensor<1, dim> grad_mu     = mms.exact_potential->gradient(p);
@@ -321,7 +320,7 @@ void CHNSSolver<dim, with_moving_mesh>::MMSSourceTerm::vector_value(
 
   // Mass conservation (pressure) source term,
   // for - div(u) + f = 0 -> f = div(u_mms).
-  values[p_lower] = mms.exact_velocity->divergence(p);
+  values[p_lower] = trace(grad_u);
 
   if constexpr (with_moving_mesh)
   {
@@ -440,6 +439,10 @@ template <int dim, bool with_moving_mesh>
 void CHNSSolver<dim, with_moving_mesh>::update_simulation_parameters(
   const unsigned int fixed_point_iteration)
 {
+  // The source terms depend on the physical parameters updated below, and are
+  // evaluated again at the same times during the next fixed-point iteration.
+  this->source_term_cache.clear();
+
   // Don't update anything at the first iteration.
   if (fixed_point_iteration == 0)
     return;
@@ -487,6 +490,8 @@ void CHNSSolver<dim, with_moving_mesh>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
+
+  this->setup_scratch_data(*scratch_data, assemblers);
 }
 
 template <int dim, bool with_moving_mesh>
@@ -700,6 +705,7 @@ void CHNSSolver<dim, with_moving_mesh>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim, bool with_moving_mesh>

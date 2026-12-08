@@ -46,6 +46,11 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
                                previous_solutions,
                                metric_for_adaptation)
 {
+  AssertThrow(param.time_integration.initial_guess_extrapolation_degree == 0,
+              ExcMessage("The extrapolated initial guess is not implemented "
+                         "for the heat solver. Set \"initial guess "
+                         "extrapolation degree = 0\"."));
+
   create_quadrature_rules(param.finite_elements,
                           quadrature,
                           face_quadrature,
@@ -88,7 +93,9 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
   }
   else
   {
-    source_terms = param.source_terms.temperature_source;
+    source_terms =
+      as_constant_function_if(param.source_terms.temperature_source_is_constant,
+                              param.source_terms.temperature_source);
   }
 }
 
@@ -399,10 +406,12 @@ void HeatSolver<dim>::setup_dofs()
                          locally_relevant_dofs,
                          dofs_to_component);
 
-  // Attach data to time error estimator
-  time_handler.attach_data_to_error_estimator(*ordering,
-                                              locally_relevant_dofs,
-                                              dofs_to_component);
+  // Reinit the time error estimator
+  time_handler.reinit_error_estimator(*ordering,
+                                      locally_owned_dofs,
+                                      locally_relevant_dofs,
+                                      dofs_to_component,
+                                      comm);
 
   // Initialize parallel vectors
   present_solution->reinit(locally_owned_dofs, locally_relevant_dofs, comm);
@@ -489,6 +498,7 @@ void HeatSolver<dim>::create_sparsity_pattern()
                        locally_owned_dofs,
                        dsp,
                        mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim>

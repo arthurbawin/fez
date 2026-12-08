@@ -24,15 +24,13 @@ CompressibleNSSolver<dim>::CompressibleNSSolver(
 {
   if (param.finite_elements.use_quads)
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                                   // Velocity
-      FE_Q<dim>(param.finite_elements.pressure_degree),     // Pressure
-      FE_Q<dim>(param.finite_elements.temperature_degree)); // Temperature
+      FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim, // Velocity
+      FE_Q<dim>(param.finite_elements.pressure_degree),       // Pressure
+      FE_Q<dim>(param.finite_elements.temperature_degree));   // Temperature
   else
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                                      // Velocity
-      FE_SimplexP<dim>(param.finite_elements.pressure_degree), // Pressure
+      FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^ dim, // Velocity
+      FE_SimplexP<dim>(param.finite_elements.pressure_degree),       // Pressure
       FE_SimplexP<dim>(
         param.finite_elements.temperature_degree)); // Temperature
 
@@ -102,9 +100,11 @@ CompressibleNSSolver<dim>::CompressibleNSSolver(
   }
   else
   {
-    this->source_terms =
+    this->source_terms = as_constant_function_if(
+      param.source_terms.fluid_source_is_constant &&
+        param.source_terms.temperature_source_is_constant,
       std::make_shared<CompressibleNSSolver<dim>::SourceTerm>(
-        this->time_handler.current_time, *this->ordering, param.source_terms);
+        this->time_handler.current_time, *this->ordering, param.source_terms));
     this->exact_solution = std::make_shared<Functions::ZeroFunction<dim>>(
       this->ordering->n_components);
   }
@@ -137,16 +137,16 @@ void CompressibleNSSolver<dim>::MMSSourceTerm::vector_value(
   const double T_ex    = mms.exact_temperature->value(p);
   const double dTdt_ex = mms.exact_temperature->time_derivative(p);
 
-  Tensor<2, dim> grad_u       = mms.exact_velocity->gradient_vi_xj(p);
-  Tensor<1, dim> lap_u        = mms.exact_velocity->vector_laplacian(p);
-  double         div_u        = mms.exact_velocity->divergence(p);
+  Tensor<2, dim> grad_u = mms.exact_velocity->gradient_vi_xj(p);
+  Tensor<1, dim> lap_u, grad_div_u;
+  mms.exact_velocity->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
+  double         div_u        = trace(grad_u);
   Tensor<1, dim> grad_p       = mms.exact_pressure->gradient(p);
   Tensor<1, dim> grad_T       = mms.exact_temperature->gradient(p);
   double         lap_T        = mms.exact_temperature->laplacian(p);
   Tensor<1, dim> grad_u_dot_u = grad_u * u;
   double         u_dot_grad_p = u * grad_p;
   double         u_dot_grad_T = u * grad_T;
-  Tensor<1, dim> grad_div_u   = mms.exact_velocity->grad_div(p);
 
   double alpha_r = 1.0 / p_ref;
   double beta_r  = 1.0 / T_ref;
@@ -197,6 +197,12 @@ void CompressibleNSSolver<dim>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
+  this->setup_scratch_data(*scratch_data, assemblers);
+  // FIXME: The boundary terms are assembled by this solver, outside of the
+  // assemblers, so the face data are always computed.
+  // When a dedicated assembler is implemented for this solver, the
+  // face data flag has to be set by setup_scratch_data() only.
+  scratch_data->set_enable_face_data(true);
 }
 
 template <int dim>
@@ -318,6 +324,7 @@ void CompressibleNSSolver<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim>
@@ -632,7 +639,6 @@ void CompressibleNSSolver<dim>::assemble_local_matrix(
             const auto &div_phi_u_face = scratch_data.div_phi_u_face[i_face][q];
             const auto &sym_grad_phi_u_face =
               scratch_data.sym_grad_phi_u_face[i_face][q];
-            const auto &phi_p_face = scratch_data.phi_p_face[i_face][q];
 
             for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
             {
@@ -643,7 +649,6 @@ void CompressibleNSSolver<dim>::assemble_local_matrix(
               {
                 const unsigned int component_j = scratch_data.components[j];
                 const bool j_is_u = this->ordering->is_velocity(component_j);
-                const bool j_is_p = this->ordering->is_pressure(component_j);
 
                 double local_matrix_ij = 0.0;
                 bool   assemble        = false;
@@ -655,18 +660,6 @@ void CompressibleNSSolver<dim>::assemble_local_matrix(
                   local_matrix_ij +=
                     (-mu * 2.0 * sym_grad_phi_u_face[j] * n * phi_u_face[i] +
                      2.0 / 3.0 * mu * div_phi_u_face[j] * n * phi_u_face[i]);
-                }
-
-                // FIXME: The residual on these faces uses the prescribed
-                // pressure_bc, not the pressure unknown, so its derivative
-                // w.r.t. p is zero. This term makes the Jacobian inconsistent
-                // with the residual (the volume -p div(phi_u) term is already
-                // linearized in the u-p block), and should be removed.
-                if (i_is_u && j_is_p)
-                {
-                  assemble = true;
-
-                  local_matrix_ij += phi_p_face[j] * (n * phi_u_face[i]);
                 }
 
                 if (assemble)

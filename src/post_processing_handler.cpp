@@ -23,7 +23,6 @@ PostProcessingHandler<dim>::PostProcessingHandler(
   , post_proc_param(param.postprocessing)
   , output_param(param.output)
   , physical_properties(param.physical_properties)
-  , mms_param(param.mms_param)
   , fe_param(param.finite_elements)
   , triangulation(&triangulation, typeid(*this).name())
   , dof_handler(&dof_handler, typeid(*this).name())
@@ -32,9 +31,6 @@ PostProcessingHandler<dim>::PostProcessingHandler(
 {
   if (output_param.write_results || output_param.skin.write_results)
   {
-    solution_names.clear();
-    data_component_interpretation.clear();
-
     for (const auto &[name, n_comp] : fields_description)
       for (unsigned int d = 0; d < n_comp; ++d)
       {
@@ -53,7 +49,6 @@ PostProcessingHandler<dim>::PostProcessingHandler(
     const auto &pp = param.postprocessing;
     using PP       = Parameters::PostProcessing;
 
-    postprocessors.clear();
     if (pp.vorticity.enable and
         pp.vorticity.method == PP::Vorticity::ComputationMethod::discontinuous)
       postprocessors.emplace_back(
@@ -127,48 +122,88 @@ void PostProcessingHandler<dim>::attach_triangulation_and_dof_handler(
 }
 
 template <int dim>
+void PostProcessingHandler<dim>::add_pvd_record(
+  const std::string                           &pvtu_file,
+  const TimeHandler                           &time_handler,
+  const PrefixData                            &prefix_data,
+  std::vector<std::pair<double, std::string>> &records,
+  std::vector<std::pair<double, std::string>> &prerefinement_records) const
+{
+  if (prefix_data.is_prerefinement_step)
+  {
+    prerefinement_records.emplace_back(
+      static_cast<double>(prefix_data.prerefinement_step), pvtu_file);
+    return;
+  }
+
+  /**
+   * When using more than one time subinterval, we currently output at the end
+   * of an interval the solution on both the previous and current interval, to
+   * assess the quality of the solution transfer between meshes. These
+   * solutions are associated with the same time, and ParaView does not seem
+   * to show both solutions if the "timestep" in the same in the .pvd file.
+   * The "part" keyword does not seem to help either.
+   *
+   * Instead, the timestep at the beginning of an interval is set to t +
+   * epsilon.
+   */
+  double current_time = time_handler.current_time;
+  if (output_param.fixed_point.show_solution_transfer)
+    if (prefix_data.is_time_subinterval && prefix_data.interval_index > 0 &&
+        time_handler.current_time_iteration_in_interval == 0)
+    {
+      const double eps = 1e-12;
+      // Make sure the time step is greater than this epsilon, just in case
+      Assert(time_handler.get_current_timestep() > eps, ExcInternalError());
+      current_time += eps;
+    }
+
+  /**
+   * If steady, use time step counter as pseudo-time,
+   * otherwise use current time.
+   */
+  records.emplace_back(time_handler.is_steady() ?
+                         static_cast<double>(
+                           time_handler.current_time_iteration) :
+                         current_time,
+                       pvtu_file);
+}
+
+template <int dim>
 void PostProcessingHandler<dim>::write_pvd(const PrefixData &prefix_data) const
 {
+  if (mpi_rank != 0)
+    return;
+
   std::string suffix = "";
   prefix_data.append_to_prefix_or_suffix(output_param, true, suffix);
   suffix += ".pvd";
 
-  if (mpi_rank == 0)
+  const auto write_record =
+    [&](const std::string                                 &prefix,
+        const std::vector<std::pair<double, std::string>> &records) {
+      const std::string file_name = output_param.output_dir + prefix + suffix;
+      std::ofstream     pvd_output(file_name);
+      AssertThrow(pvd_output, ExcFileNotOpen(file_name));
+      DataOutBase::write_pvd_record(pvd_output, records);
+    };
+
+  if (prefix_data.is_prerefinement_step)
   {
-    if (prefix_data.is_prerefinement_step)
-    {
-      if (!prerefinements_pseudotimes_and_names.empty())
-      {
-        std::ofstream pvd_output(output_param.output_dir +
-                                 output_param.output_prefix + suffix);
-        DataOutBase::write_pvd_record(pvd_output,
-                                      prerefinements_pseudotimes_and_names);
-      }
-      if (!prerefinements_pseudotimes_and_names_skin.empty())
-      {
-        std::ofstream pvd_output(output_param.output_dir +
-                                 output_param.skin.output_prefix + suffix);
-        DataOutBase::write_pvd_record(
-          pvd_output, prerefinements_pseudotimes_and_names_skin);
-      }
-    }
-    else
-    {
-      if (output_param.write_results)
-      {
-        std::ofstream pvd_output(output_param.output_dir +
-                                 output_param.output_prefix + suffix);
-        DataOutBase::write_pvd_record(pvd_output,
-                                      visualization_times_and_names);
-      }
-      if (output_param.skin.write_results)
-      {
-        std::ofstream pvd_output(output_param.output_dir +
-                                 output_param.skin.output_prefix + suffix);
-        DataOutBase::write_pvd_record(pvd_output,
-                                      visualization_times_and_names_skin);
-      }
-    }
+    if (!prerefinements_pseudotimes_and_names.empty())
+      write_record(output_param.output_prefix,
+                   prerefinements_pseudotimes_and_names);
+    if (!prerefinements_pseudotimes_and_names_skin.empty())
+      write_record(output_param.skin.output_prefix,
+                   prerefinements_pseudotimes_and_names_skin);
+  }
+  else
+  {
+    if (output_param.write_results)
+      write_record(output_param.output_prefix, visualization_times_and_names);
+    if (output_param.skin.write_results)
+      write_record(output_param.skin.output_prefix,
+                   visualization_times_and_names_skin);
   }
 }
 
@@ -222,130 +257,34 @@ void PostProcessingHandler<dim>::clear()
 }
 
 template <int dim>
-void PostProcessingHandler<dim>::add_force_to_table(
-  const Tensor<1, dim>    &forces,
-  const TimeHandler       &time_handler,
-  TableHandler            &force_table,
-  const types::boundary_id boundary_id,
-  const unsigned int       i_slice)
+void PostProcessingHandler<dim>::write_table_if_needed(
+  const std::string                                    &key,
+  const std::string                                    &file_prefix,
+  const Parameters::PostProcessing::PostProcessingFile &postproc_param,
+  const TimeHandler                                    &time_handler) const
 {
-  // Write forces to table
-  std::vector<std::string> dim_str = {"x", "y", "z"};
-  force_table.add_value("time", time_handler.current_time);
-  force_table.add_value("boundary", boundary_id);
-  if (i_slice != numbers::invalid_unsigned_int)
-    force_table.add_value("slice", i_slice);
-  for (unsigned int d = 0; d < dim; ++d)
+  if (mpi_rank == 0 &&
+      should_output_postprocessing(time_handler, postproc_param))
   {
-    force_table.add_value("F" + dim_str[d], forces[d]);
-    force_table.set_precision("F" + dim_str[d],
-                              post_proc_param.forces.precision);
-    force_table.set_scientific("F" + dim_str[d], true);
+    const std::string file_name = table_file_name(file_prefix);
+    std::ofstream     outfile(file_name);
+    AssertThrow(outfile, ExcFileNotOpen(file_name));
+    write_table(key, outfile);
   }
 }
 
 template <int dim>
-void PostProcessingHandler<dim>::add_position_to_table(
-  const Tensor<1, dim>    &center_position,
-  const TimeHandler       &time_handler,
-  TableHandler            &table,
-  const types::boundary_id boundary_id)
+void PostProcessingHandler<dim>::write_table(const std::string &key,
+                                             std::ostream      &out) const
 {
-  // Write position to table
-  std::vector<std::string> dim_str = {"x", "y", "z"};
-  table.add_value("time", time_handler.current_time);
-  table.add_value("boundary", boundary_id);
-  for (unsigned int d = 0; d < dim; ++d)
-  {
-    table.add_value(dim_str[d], center_position[d]);
-    table.set_precision(dim_str[d],
-                        post_proc_param.structure_position.precision);
-    table.set_scientific(dim_str[d], true);
-  }
-}
+  if (mpi_rank != 0)
+    return;
 
-template <int dim>
-template <typename DataType>
-void PostProcessingHandler<dim>::add_multiphase_data_to_table(
-  const std::array<DataType, 2>                        &data_for_phases,
-  const TimeHandler                                    &time_handler,
-  TableHandler                                         &table,
-  const Parameters::PostProcessing::PostProcessingFile &pp_param)
-{
-  if constexpr (std::is_same_v<DataType, Tensor<1, dim>>)
-  {
-    std::vector<std::string> dim_str = {"x", "y", "z"};
-    table.add_value("time", time_handler.current_time);
-    for (unsigned int i = 0; i < 2; ++i)
-      for (unsigned int d = 0; d < dim; ++d)
-      {
-        std::string key = "phase" + std::to_string(i) + "_" + dim_str[d];
-        table.add_value(key, data_for_phases[i][d]);
-        table.set_precision(key, pp_param.precision);
-        table.set_scientific(key, true);
-      }
-  }
-  else
-  {
-    table.add_value("time", time_handler.current_time);
-    for (unsigned int i = 0; i < 2; ++i)
-    {
-      std::string key = "phase" + std::to_string(i);
-      table.add_value(key, data_for_phases[i]);
-      table.set_precision(key, pp_param.precision);
-      table.set_scientific(key, true);
-    }
-  }
-}
-
-// Explicit instantiations for dim = 2,3, two phases and double/Tensor<1, dim>
-template void PostProcessingHandler<2>::add_multiphase_data_to_table(
-  const std::array<Tensor<1, 2>, 2> &,
-  const TimeHandler &,
-  TableHandler &,
-  const Parameters::PostProcessing::PostProcessingFile &);
-template void PostProcessingHandler<3>::add_multiphase_data_to_table(
-  const std::array<Tensor<1, 3>, 2> &,
-  const TimeHandler &,
-  TableHandler &,
-  const Parameters::PostProcessing::PostProcessingFile &);
-template void PostProcessingHandler<2>::add_multiphase_data_to_table(
-  const std::array<double, 2> &,
-  const TimeHandler &,
-  TableHandler &,
-  const Parameters::PostProcessing::PostProcessingFile &);
-template void PostProcessingHandler<3>::add_multiphase_data_to_table(
-  const std::array<double, 2> &,
-  const TimeHandler &,
-  TableHandler &,
-  const Parameters::PostProcessing::PostProcessingFile &);
-
-template <int dim>
-void PostProcessingHandler<dim>::write_table(
-  std::ostream                                         &out,
-  const TableHandler                                   &table,
-  const Parameters::PostProcessing::PostProcessingFile &postproc_file) const
-{
-  if (mpi_rank == 0)
-  {
-    out << std::scientific << std::setprecision(postproc_file.precision);
-    table.write_text(out);
-  }
-}
-
-template <int dim>
-void PostProcessingHandler<dim>::write_forces(std::ostream &out) const
-{
-  write_table(out, forces_table, post_proc_param.forces);
-}
-
-template <int dim>
-void PostProcessingHandler<dim>::write_structure_mean_position(
-  std::ostream &out) const
-{
-  write_table(out,
-              structure_mean_position_table,
-              post_proc_param.structure_position);
+  // TableHandler formats each entry with the precision and notation of its
+  // column, so the flags of the stream do not apply.
+  const auto it = tables.find(key);
+  if (it != tables.end())
+    it->second.write_text(out);
 }
 
 template <int dim>

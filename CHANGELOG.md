@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-07
+
+### Added
+BDF3 time integration (`scheme = BDF3`), with truncation error estimate for time step adaptation. With `bdf start method = BDF1`, the order now ramps up over the starting steps (BDF1, then BDF2 for BDF3). [#146](https://github.com/arthurbawin/fez/pull/146)
+
+Starting method `bdf start method = BDF1 extrapolated` for the NS solvers on fixed meshes: the k - 1 starting steps of BDF of order k have the full time step and are computed by Richardson extrapolation of sequences of 1, 2, ..., 2^L BDF1 sub-steps (`bdf start extrapolation levels` L, default k - 1), which keeps the order of the scheme, unlike the BDF1 start. [#146](https://github.com/arthurbawin/fez/pull/146)
+
+### Changed
+The step ratio of the variable-step BDF2 and BDF3 schemes is bounded 1% below their zero-stability limits (99% of 1 + sqrt(2) (BDF2) or 1.476 (BDF3, from Calvo, Grande and Grigorieff, 1990)). [#146](https://github.com/arthurbawin/fez/pull/146)
+
+### Fixed
+When restarting an unsteady simulation from a stationary checkpoint, the BDF coefficients are resized like the times and time steps: the checkpoint restored a vector of a single coefficient, which the coefficients of the BDF scheme overflowed. [#146](https://github.com/arthurbawin/fez/pull/146)
+
 ## [0.0.0] 2026-12-06
 
 ### Added

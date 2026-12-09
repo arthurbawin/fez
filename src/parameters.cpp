@@ -1406,18 +1406,26 @@ namespace Parameters
                         "End of the simulation time interval");
       prm.declare_entry("scheme",
                         "stationary",
-                        Patterns::Selection("stationary|BDF1|BDF2"),
+                        Patterns::Selection("stationary|BDF1|BDF2|BDF3"),
                         "Time stepping scheme (default is stationary)");
       prm.declare_entry("bdf start method",
                         "initial condition",
-                        Patterns::Selection("initial condition|BDF1"),
-                        "Starting method for BDF schemes of order > 1.");
+                        Patterns::Selection(
+                          "initial condition|BDF1|BDF1 extrapolated"),
+                        "Starting method for BDF schemes of order k > 1. See "
+                        "info in parameters.h.");
       prm.declare_entry(
         "bdf start step ratio",
         "0.1",
         Patterns::Double(0.),
-        "If using BDF1 as starting method for the BDF2, the first step is set "
-        "to this vlue times the initial time step");
+        "With the BDF1 starting method, the first step is set to this value "
+        "times the initial time step");
+      prm.declare_entry("bdf start extrapolation levels",
+                        "0",
+                        Patterns::Integer(0, 3),
+                        "Levels of Richardson extraplations to start the BDF "
+                        "methods. 0 selects the order of the "
+                        "BDF scheme minus 1 (1 for BDF2, 2 for BDF3)");
       prm.declare_entry(
         "initial guess extrapolation degree",
         "0",
@@ -1426,9 +1434,9 @@ namespace Parameters
         "solutions used as initial guess for the nonlinear solver: 0 starts "
         "from the previous solution, k > 0 uses the k + 1 previous solutions "
         "of the BDF scheme, so that k is at most the order of the scheme "
-        "minus 1 (1, linear extrapolation, with BDF2). The degree is lowered "
-        "during the first steps of the simulation, until enough previous "
-        "solutions are available");
+        "minus 1 (1, linear extrapolation, with BDF2, 2 with BDF3). The degree "
+        "is lowered during the first steps of the simulation, until enough "
+        "previous solutions are available");
       DECLARE_VERBOSITY_PARAM(prm, "verbose")
 
       // Time adaptation parameters
@@ -1580,6 +1588,8 @@ namespace Parameters
         scheme = Scheme::BDF1;
       else if (parsed_scheme == "BDF2")
         scheme = Scheme::BDF2;
+      else if (parsed_scheme == "BDF3")
+        scheme = Scheme::BDF3;
       else
         throw std::runtime_error("Unknown time intergation scheme : " +
                                  parsed_scheme);
@@ -1588,10 +1598,14 @@ namespace Parameters
         bdfstart = BDFStart::initial_condition;
       else if (parsed_startup == "BDF1")
         bdfstart = BDFStart::BDF1;
+      else if (parsed_startup == "BDF1 extrapolated")
+        bdfstart = BDFStart::BDF1_extrapolated;
       else
         throw std::runtime_error("Unknown BDF starting method : " +
                                  parsed_startup);
       bdf_starting_step_ratio = prm.get_double("bdf start step ratio");
+      bdf_start_extrapolation_levels =
+        prm.get_integer("bdf start extrapolation levels");
       initial_guess_extrapolation_degree =
         prm.get_integer("initial guess extrapolation degree");
       READ_VERBOSITY_PARAM(prm, verbosity)

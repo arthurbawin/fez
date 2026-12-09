@@ -77,7 +77,8 @@ void ParameterReader<dim>::check_parameters() const
                 ExcMessage(
                   "The initial guess extrapolation degree k uses the k + 1 "
                   "previous solutions of the BDF scheme, so it can be at most "
-                  "the order of the scheme minus 1 (0 with BDF1, 1 with BDF2). "
+                  "the order of the scheme minus 1 (0 with BDF1, 1 with BDF2, "
+                  "2 with BDF3). "
                   "Got \"initial guess extrapolation degree = " +
                   std::to_string(
                     time_integration.initial_guess_extrapolation_degree) +

@@ -1,7 +1,9 @@
 
 #include <assembly/elasticity_assemblers.h>
 #include <assembly/incompressible_chns_assemblers.h>
+#include <assembly/nodal_phase_penalty.h>
 #include <cahn_hilliard.h>
+#include <chns_profile_correction.h>
 #include <compare_matrix.h>
 #include <deal.II/base/multithread_info.h>
 #include <deal.II/base/work_stream.h>
@@ -61,10 +63,9 @@ namespace
                    time.bdf_starting_step_ratio < 1.),
                 ExcMessage("Quasi-incompressible BDF2 requires "
                            "0 < bdf start step ratio < 1."));
-    const bool taylor_hood = fe.velocity_degree == fe.pressure_degree + 1;
-    const bool equal_order_pspg =
-      param.stabilization.enable_supg &&
-      fe.velocity_degree == fe.pressure_degree;
+    const bool taylor_hood      = fe.velocity_degree == fe.pressure_degree + 1;
+    const bool equal_order_pspg = param.stabilization.enable_supg &&
+                                  fe.velocity_degree == fe.pressure_degree;
     AssertThrow(fe.tracer_degree >= 1 && fe.potential_degree >= 1 &&
                   fe.pressure_degree >= 1 && (taylor_hood || equal_order_pspg),
                 ExcMessage("Quasi-incompressible CHNS requires "
@@ -74,6 +75,40 @@ namespace
     AssertThrow(ch.epsilon_interface > 0. && ch.surface_tension > 0.,
                 ExcMessage("Interface thickness and surface tension must be "
                            "strictly positive."));
+    AssertThrow(ch.phase_lower_bound_penalty_coefficient == 0. ||
+                  (fe.tracer_degree == 1 && fe.potential_degree == 1),
+                ExcMessage("The nodal phase lower bound penalty requires "
+                           "Tracer degree = 1 and Potential degree = 1."));
+    AssertThrow(ch.phase_lower_bound_penalty_coefficient == 0. ||
+                  !param.mms_param.enable,
+                ExcMessage("The nodal phase lower bound penalty is not "
+                           "implemented for manufactured source terms."));
+    // The strong phase residual of the tracer SUPG would need div C, i.e.
+    // second derivatives of the reconstructed profile, which are not
+    // assembled. Momentum SUPG/PSPG does not involve the phase flux.
+    AssertThrow(!ch.enable_profile_correction ||
+                  ch.enhanced_profile_correction ||
+                  !param.stabilization.enable_tracer_supg,
+                ExcMessage(
+                  "Reconstructed profile correction is not implemented with "
+                  "enable tracer supg = true."));
+    // With C in the phase row only, the strong momentum residual would need
+    // the relative convection by rho'(phi) C and div C, which it lacks.
+    AssertThrow(ch.profile_correction_in_continuity ||
+                  !param.stabilization.enable_supg,
+                ExcMessage("profile correction: in continuity = false is not "
+                           "implemented with enable supg = true."));
+    AssertThrow(!param.mms_param.enable ||
+                  !(ch.profile_correction_frozen_normal ||
+                    ch.enable_profile_correction_strain_scaling),
+                ExcMessage("The manufactured source supports the implicit "
+                           "normal and constant correction strength."));
+    // A manufactured phase may leave [-1, 1]: clipping its history would
+    // make the scheme inconsistent with the manufactured source terms.
+    AssertThrow(!ch.quasi_incompressible_clip_previous_phase ||
+                  !param.mms_param.enable,
+                ExcMessage("quasi incompressible clip previous phase is not "
+                           "available with manufactured solutions."));
     AssertThrow(param.physical_properties.fluids.size() == 2,
                 ExcMessage(
                   "Quasi-incompressible CHNS requires exactly two fluids."));
@@ -81,10 +116,14 @@ namespace
       AssertThrow(fluid.density > 0. && fluid.kinematic_viscosity >= 0.,
                   ExcMessage("Quasi-incompressible CHNS requires positive "
                              "densities and non-negative viscosities."));
-    AssertThrow(!param.with_tree_based_adaptation() &&
-                  !param.with_metric_based_adaptation(),
-                ExcMessage("Quasi-incompressible CHNS requires a fixed mesh; "
-                           "disable mesh adaptation."));
+    // Tree-based AMR reuses the Navier-Stokes path: hanging-node constraints
+    // enter the assembly through distribute_local_to_global, and the
+    // SolutionTransfer carries the BDF history. Coarsening interpolates the
+    // solution, so mass and energy are only conserved between adaptations.
+    AssertThrow(!param.with_metric_based_adaptation(),
+                ExcMessage("Quasi-incompressible CHNS supports tree-based "
+                           "mesh adaptation (strategy = local refinement) "
+                           "only, not metric-based adaptation."));
     AssertThrow(param.bc_data.fix_pressure_constant !=
                   param.bc_data.enforce_zero_mean_pressure,
                 ExcMessage("Quasi-incompressible CHNS requires exactly one "
@@ -391,7 +430,7 @@ void CHNSSolver<dim, with_moving_mesh>::MMSSourceTerm::
   const double eta        = CahnHilliard::linear_mixing(clipped, eta0, eta1);
   const double detadphi   = 0.5 * (eta0 - eta1) * clip_derivative;
   const auto   mobility =
-    CahnHilliard::evaluate_mobility(cahn_hilliard_param, phi);
+    CahnHilliard::evaluate_mobility(cahn_hilliard_param, phi, rho0, rho1);
 
   Tensor<1, dim> u, dudt_eulerian;
   for (unsigned int d = 0; d < dim; ++d)
@@ -411,8 +450,24 @@ void CHNSSolver<dim, with_moving_mesh>::MMSSourceTerm::
 
   // Diffusive flux divergence div(J)
   const Tensor<1, dim> grad_w   = grad_mu + alpha * grad_p;
-  const double         div_flux = mobility.value * (lap_mu + alpha * lap_p) +
-                          mobility.first_derivative * (grad_phi * grad_w);
+  double               div_flux = mobility.value * (lap_mu + alpha * lap_p) +
+                    mobility.first_derivative * (grad_phi * grad_w);
+  // Evaluate the divergence of the selected correction on the exact phase.
+  if (cahn_hilliard_param.enable_profile_correction)
+    div_flux +=
+      CahnHilliard::profile_correction_amplitude(cahn_hilliard_param) *
+      (cahn_hilliard_param.enhanced_profile_correction ?
+         CahnHilliard::evaluate_regularized_profile_correction<dim>(
+           phi, grad_phi, mms.exact_tracer->hessian(p), epsilon) :
+         CahnHilliard::evaluate_profile_correction<dim>(
+           phi,
+           grad_phi,
+           mms.exact_tracer->hessian(p),
+           epsilon,
+           true,
+           nullptr,
+           cahn_hilliard_param.profile_correction_one_sided))
+        .divergence;
 
   // div(eta~ (grad u + grad u^T) + lambda eta~ div(u) I), lambda = -2/d
   const double         lambda = -2. / dim;
@@ -422,14 +477,24 @@ void CHNSSolver<dim, with_moving_mesh>::MMSSourceTerm::
     lambda * detadphi * div_u * grad_phi;
   const double div_mass_flux = drho * (u * grad_phi) + rho_affine * div_u;
 
-  const Tensor<1, dim> momentum =
+  Tensor<1, dim> momentum =
     rho * dudt_eulerian + rho_affine * uDotGradu +
     0.5 * u * (drho * clip_derivative * dphidt + div_mass_flux) - div_stress +
     grad_p + phi * grad_mu - rho_affine * physical_properties.body_force;
 
+  if (CahnHilliard::uses_laplace_beltrami(cahn_hilliard_param))
+    momentum +=
+      mu * grad_phi -
+      CHNSSurfaceTension::force<dim>(grad_phi,
+                                     mms.exact_tracer->hessian(p),
+                                     cahn_hilliard_param.surface_tension);
   for (unsigned int d = 0; d < dim; ++d)
     values[u_lower + d] = -momentum[d];
-  values[p_lower]   = div_u - alpha * div_flux;
+  // Eliminating the phase flux in the mass-continuity form also eliminates
+  // its contribution to the manufactured pressure source.
+  values[p_lower] = cahn_hilliard_param.quasi_incompressible_mass_continuity ?
+                      (drho * dphidt + div_mass_flux) / (0.5 * (rho0 + rho1)) :
+                      div_u - alpha * div_flux;
   values[phi_lower] = -(dphidt + u * grad_phi + phi * div_u - div_flux);
   values[mu_lower]  = -(mu + sigma_tilde * epsilon * lap_phi -
                        sigma_tilde / epsilon * phi * (phi * phi - 1.));
@@ -750,6 +815,8 @@ void CHNSSolver<dim, with_moving_mesh>::assemble_local_matrix(
   for (const auto &assembler : assemblers)
     assembler->assemble_matrix(scratch_data, copy_data);
 
+  assemble_nodal_phase_penalty(cell, scratch_data, copy_data, true);
+
   cell->get_dof_indices(local_dof_indices);
 }
 
@@ -822,7 +889,134 @@ void CHNSSolver<dim, with_moving_mesh>::assemble_local_rhs(
   for (const auto &assembler : assemblers)
     assembler->assemble_rhs(scratch_data, copy_data);
 
+  assemble_nodal_phase_penalty(cell, scratch_data, copy_data, false);
+
   cell->get_dof_indices(local_dof_indices);
+}
+
+template <int dim, bool with_moving_mesh>
+double CHNSSolver<dim, with_moving_mesh>::phase_integral(
+  const LA::ParVectorType &solution) const
+{
+  FEValues<dim>       fe_values(*this->moving_mapping,
+                          *fe,
+                          *this->quadrature,
+                          update_values | update_JxW_values);
+  std::vector<double> phase(this->quadrature->size());
+  double              integral = 0.;
+  for (const auto &cell : this->dof_handler->active_cell_iterators())
+  {
+    if (!cell->is_locally_owned())
+      continue;
+    fe_values.reinit(cell);
+    fe_values[tracer_extractor].get_function_values(solution, phase);
+    for (unsigned int q = 0; q < phase.size(); ++q)
+      integral += phase[q] * fe_values.JxW(q);
+  }
+  return Utilities::MPI::sum(integral, this->mpi_communicator);
+}
+
+template <int dim, bool with_moving_mesh>
+void CHNSSolver<dim, with_moving_mesh>::solver_specific_pre_solve()
+{
+  clip_previous_phase();
+  const auto  &ch = this->param.cahn_hilliard;
+  const double K  = CahnHilliard::profile_correction_amplitude(ch);
+  if (!ch.enable_profile_correction_strain_scaling || K == 0.)
+    return;
+  TimerOutput::Scope                    timer(this->computing_timer,
+                           "Compute profile correction strain");
+  CahnHilliard::StrainScalingParameters settings;
+  settings.target_iso = ch.profile_correction_strain_target_iso;
+  settings.safety     = ch.profile_correction_strain_safety;
+  const double eps    = ch.epsilon_interface;
+  settings.reference =
+    2. * K *
+    CahnHilliard::profile_correction_gain(settings.target_iso,
+                                          eps,
+                                          ch.profile_correction_frozen_normal) /
+    (eps * eps);
+  if (!profile_strain ||
+      &profile_strain->get_triangulation() != this->triangulation)
+    profile_strain =
+      std::make_unique<CahnHilliard::ProfileCorrectionStrainScaling<dim>>(
+        *this->triangulation, settings);
+  profile_strain->set_reference(settings.reference);
+  profile_strain->update(*this->dof_handler,
+                         *this->moving_mapping,
+                         *this->quadrature,
+                         this->previous_solutions->at(0),
+                         this->ordering->phi_lower,
+                         this->ordering->u_lower,
+                         eps);
+  scratch_data->profile_strain = profile_strain.get();
+}
+
+template <int dim, bool with_moving_mesh>
+void CHNSSolver<dim, with_moving_mesh>::clip_previous_phase()
+{
+  phase_clipping_change = 0.;
+  if (!this->param.cahn_hilliard.quasi_incompressible_clip_previous_phase)
+    return;
+
+  TimerOutput::Scope t(this->computing_timer, "Clip previous phase");
+  auto              &previous = *this->previous_solutions;
+  if (previous.empty())
+    return;
+  const double integral_before = phase_integral(previous[0]);
+
+  // Clip the phase at its dofs, then distribute the hanging node constraints
+  // so that each history state stays a conforming finite element function.
+  // Only the hanging node constraints are distributed: the nonzero
+  // constraints hold the boundary data of the new time and the pressure
+  // gauge, which must not be imposed on the history. Clipping keeps the
+  // periodicity constraints satisfied, since it acts pointwise on equal
+  // values.
+  const IndexSet phase_dofs =
+    DoFTools::extract_dofs(*this->dof_handler, tracer_mask);
+  AffineConstraints<double> hanging_nodes;
+  hanging_nodes.reinit(this->locally_owned_dofs, this->locally_relevant_dofs);
+  DoFTools::make_hanging_node_constraints(*this->dof_handler, hanging_nodes);
+  hanging_nodes.close();
+  for (auto &state : previous)
+  {
+    LA::ParVectorType owned(this->locally_owned_dofs, this->mpi_communicator);
+    owned = state;
+    for (const auto k : phase_dofs)
+      if (this->locally_owned_dofs.is_element(k))
+        owned(k) = CahnHilliard::tracer_limiter(owned(k));
+    owned.compress(VectorOperation::insert);
+    hanging_nodes.distribute(owned);
+    state = owned;
+  }
+  phase_clipping_change = phase_integral(previous[0]) - integral_before;
+}
+
+template <int dim, bool with_moving_mesh>
+void CHNSSolver<dim, with_moving_mesh>::assemble_nodal_phase_penalty(
+  const typename DoFHandler<dim>::active_cell_iterator &cell,
+  const ScratchData                                    &sd,
+  CopyData                                             &copy,
+  const bool                                            matrix) const
+{
+  const double kappa =
+    this->param.cahn_hilliard.phase_lower_bound_penalty_coefficient;
+  if (kappa == 0.)
+    return;
+  Vector<double> masses(fe->n_dofs_per_cell()), values(fe->n_dofs_per_cell());
+  cell->get_dof_values(this->evaluation_point, values);
+  for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
+    if (sd.components[i] == this->ordering->phi_lower)
+      for (unsigned int q = 0; q < sd.n_q_points; ++q)
+        masses[i] += sd.JxW_moving[q] * sd.shape_phi[q][i];
+  Assembly::add_nodal_phase_penalty(*fe,
+                                    this->ordering->phi_lower,
+                                    this->ordering->mu_lower,
+                                    masses,
+                                    values,
+                                    kappa,
+                                    matrix ? &copy.local_matrix() : nullptr,
+                                    matrix ? nullptr : &copy.local_rhs());
 }
 
 template <int dim, bool with_moving_mesh>
@@ -892,6 +1086,7 @@ void CHNSSolver<dim, with_moving_mesh>::write_quasi_incompressible_diagnostics(
   std::ofstream out(filename, initial ? std::ios::trunc : std::ios::app);
   AssertThrow(out.good(), ExcMessage("Cannot write " + filename));
   if (header)
+  {
     out
       << "time,iteration,dt,phase_integral,mass_affine,mass_positive,"
          "kinetic_energy,interfacial_energy,gravitational_energy,total_energy,"
@@ -910,19 +1105,35 @@ void CHNSSolver<dim, with_moving_mesh>::write_quasi_incompressible_diagnostics(
          "bdf2_constant_step,bdf2_modified_kinetic_energy,"
          "bdf2_modified_gradient_energy,bdf2_kinetic_remainder,"
          "bdf2_gradient_remainder,bdf2_kinetic_identity_residual,"
-         "bdf2_gradient_identity_residual\n";
+         "bdf2_gradient_identity_residual";
+    if (data.laplace_beltrami)
+      out << ",capillary_power";
+    if (data.nodal_penalty_enabled)
+      out << ",phase_penalty_energy,phase_penalty_temporal_power,"
+             "phase_penalty_numerical_loss,phi_min_nodal,phi_max_nodal,"
+             "density_affine_min_nodal";
+    if (data.profile_correction)
+      out << ",profile_correction_work,profile_correction_flux_l2";
+    if (this->param.cahn_hilliard.quasi_incompressible_clip_previous_phase)
+      out << ",phase_change_clipping,mass_change_clipping";
+    out << '\n';
+  }
   const double energy = data.total_energy();
   // E^{n+1} - E^n + dt (viscous + diffusive dissipation). For BDF1, this is
-  // minus the numerical dissipation, see the quasi_incompressible README.
+  // minus the numerical dissipation and the CSS work dt*R.
   const double defect =
     energy - sums[I::OldEnergy] +
     dt * (sums[I::ViscousDissipation] + sums[I::DiffusiveDissipation]);
-  const double nan = std::numeric_limits<double>::quiet_NaN();
+  const double nan             = std::numeric_limits<double>::quiet_NaN();
+  const double capillary_power = sums[I::CapillaryPower];
+  // Powers outside the proved estimate: CSS work and profile correction work.
+  const double extra_power = capillary_power + sums[I::ProfileCorrectionWork];
   const double temporal_balance =
     sums[I::KineticTemporalPower] + sums[I::BulkTemporalPower] +
     sums[I::GradientTemporalPower] + sums[I::GravitationalTemporalPower] +
     (initial ? 0. :
-               sums[I::ViscousDissipation] + sums[I::DiffusiveDissipation]);
+               sums[I::ViscousDissipation] + sums[I::DiffusiveDissipation] +
+                 extra_power);
   const auto bubble_average = [&](const I::Integral moment) {
     return sums[I::BubbleVolume] > 0. ? sums[moment] / sums[I::BubbleVolume] :
                                         nan;
@@ -934,9 +1145,9 @@ void CHNSSolver<dim, with_moving_mesh>::write_quasi_incompressible_diagnostics(
   out << ',' << energy << ',' << sums[I::ViscousDissipation] << ','
       << sums[I::DiffusiveDissipation] << ','
       << (bdf2 ? nan : sums[I::NumericalEnergyLoss]) << ','
-      << (bdf2 ? nan : defect) << ','
-      << (bdf2 ? nan : defect + sums[I::NumericalEnergyLoss]) << ','
-      << sums[I::PhaseIntegral] - sums[I::OldPhaseIntegral] << ','
+      << (bdf2 ? nan : defect + dt * extra_power) << ','
+      << (bdf2 ? nan : defect + sums[I::NumericalEnergyLoss] + dt * extra_power)
+      << ',' << sums[I::PhaseIntegral] - sums[I::OldPhaseIntegral] << ','
       << sums[I::AffineMass] - sums[I::OldAffineMass] << ','
       << sums[I::BubbleVolume] << ',' << bubble_average(I::BubbleHeightMoment)
       << ',' << bubble_average(I::BubbleVelocityMoment) << ',' << phi_min << ','
@@ -962,11 +1173,60 @@ void CHNSSolver<dim, with_moving_mesh>::write_quasi_incompressible_diagnostics(
       << (constant_bdf2 ? sums[I::BDF2KineticRemainder] : nan) << ','
       << (constant_bdf2 ? sums[I::BDF2GradientRemainder] : nan) << ','
       << (constant_bdf2 ? sums[I::BDF2KineticIdentityResidual] : nan) << ','
-      << (constant_bdf2 ? sums[I::BDF2GradientIdentityResidual] : nan) << '\n';
+      << (constant_bdf2 ? sums[I::BDF2GradientIdentityResidual] : nan);
+  if (data.laplace_beltrami)
+    out << ',' << capillary_power;
+  if (data.nodal_penalty_enabled)
+  {
+    const double rho_min =
+      std::min(CahnHilliard::linear_mixing(data.phi_min_nodal, rho0, rho1),
+               CahnHilliard::linear_mixing(data.phi_max_nodal, rho0, rho1));
+    out << ',' << sums[I::PenaltyEnergy] << ',' << sums[I::PenaltyTemporalPower]
+        << ',' << (bdf2 ? nan : sums[I::PenaltyNumericalLoss]) << ','
+        << data.phi_min_nodal << ',' << data.phi_max_nodal << ',' << rho_min;
+  }
+  if (data.profile_correction)
+    out << ',' << sums[I::ProfileCorrectionWork] << ','
+        << std::sqrt(sums[I::ProfileCorrectionFluxNormSquared]);
+  // The clipping of this step acted on the history before the solve; the
+  // affine density is linear in phi, so the mass changes by
+  // (rho0 - rho1)/2 times the phase integral.
+  if (this->param.cahn_hilliard.quasi_incompressible_clip_previous_phase)
+  {
+    const double clipping = initial ? 0. : phase_clipping_change;
+    out << ',' << clipping << ',' << 0.5 * (rho0 - rho1) * clipping;
+  }
+  out << '\n';
 }
 
 template <int dim, bool with_moving_mesh>
-void CHNSSolver<dim, with_moving_mesh>::solver_specific_post_processing()
+void CHNSSolver<dim,
+                with_moving_mesh>::add_solver_specific_postprocessing_data()
+{
+  const auto &ch = this->param.cahn_hilliard;
+  if (profile_strain &&
+      this->postproc_handler->should_output_volume_fields(this->time_handler))
+    profile_strain->add_data(*this->postproc_handler);
+  if (!CahnHilliard::uses_laplace_beltrami(ch) ||
+      !this->postproc_handler->should_output_volume_fields(this->time_handler))
+    return;
+
+  capillary_force_projection =
+    std::make_unique<CHNSSurfaceTension::WeakForceProjection<dim>>(
+      this->dof_handler->get_triangulation());
+  capillary_force_projection->compute(*this->dof_handler,
+                                      *this->moving_mapping,
+                                      *this->quadrature,
+                                      *this->face_quadrature,
+                                      *this->present_solution,
+                                      this->ordering->phi_lower,
+                                      ch.surface_tension,
+                                      ch.quasi_incompressible_periodic_box);
+  capillary_force_projection->add_data(*this->postproc_handler);
+}
+
+template <int dim, bool with_moving_mesh>
+void CHNSSolver<dim, with_moving_mesh>::compute_phase_integrals()
 {
   const auto &ch                = this->param.cahn_hilliard;
   const auto &pp_param          = this->param.postprocessing;
@@ -997,14 +1257,21 @@ void CHNSSolver<dim, with_moving_mesh>::solver_specific_post_processing()
       *this->dof_handler,
       *this->moving_mapping,
       *this->quadrature,
+      *this->face_quadrature,
       *this->present_solution,
       *this->previous_solutions,
-      this->time_handler);
+      this->time_handler,
+      profile_strain.get());
     this->postproc_handler->process_chns_integrals(data, this->time_handler);
     if (detailed && !restart_snapshot)
       write_quasi_incompressible_diagnostics(data);
   }
+}
 
+template <int dim, bool with_moving_mesh>
+void CHNSSolver<dim, with_moving_mesh>::solver_specific_post_processing()
+{
+  compute_phase_integrals();
   TimerOutput::Scope t(this->computing_timer, "Compute multiphase indicators");
 
   this->postproc_handler->compute_multiphase_indicators(*this->ordering,

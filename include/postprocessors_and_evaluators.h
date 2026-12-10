@@ -19,6 +19,30 @@ namespace PostProcessingTools
 {
   using namespace dealii;
 
+  template <int dim>
+  class PhysicalPressurePostProcessor : public DataPostprocessorScalar<dim>
+  {
+  public:
+    explicit PhysicalPressurePostProcessor(const ComponentOrdering &ordering)
+      : DataPostprocessorScalar<dim>("physical_pressure", update_values)
+      , ordering(ordering)
+    {}
+    void
+    evaluate_vector_field(const DataPostprocessorInputs::Vector<dim> &input,
+                          std::vector<Vector<double>> &output) const override
+    {
+      for (unsigned int q = 0; q < output.size(); ++q)
+      {
+        const auto &u = input.solution_values[q];
+        output[q][0] =
+          u[ordering.p_lower] + u[ordering.phi_lower] * u[ordering.mu_lower];
+      }
+    }
+
+  private:
+    const ComponentOrdering ordering;
+  };
+
   /**
    * A DataPostProcessor to compute the vorticity. No particular treatment is
    * applied to the vorticity field, thus if the velocity is continuous, the
@@ -163,7 +187,9 @@ namespace PostProcessingTools
      * Constructor.
      */
     MobilityPostProcessor(const ComponentOrdering             &ordering,
-                          const Parameters::CahnHilliard<dim> &cahn_hilliard);
+                          const Parameters::CahnHilliard<dim> &cahn_hilliard,
+                          const double                         rho0,
+                          const double                         rho1);
 
     /**
      * Evaluate M(phi).
@@ -175,6 +201,7 @@ namespace PostProcessingTools
   private:
     const unsigned int                  phi_lower;
     const Parameters::CahnHilliard<dim> cahn_hilliard;
+    const double                        rho0, rho1;
   };
 
   /**

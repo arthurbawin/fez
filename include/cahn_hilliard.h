@@ -15,6 +15,14 @@ namespace CahnHilliard
            Parameters::CahnHilliard<dim>::CHNSModel::QuasiIncompressible;
   }
 
+  template <int dim>
+  inline bool uses_laplace_beltrami(const Parameters::CahnHilliard<dim> &param)
+  {
+    return param.surface_tension_representation ==
+           Parameters::CahnHilliard<
+             dim>::SurfaceTensionRepresentation::laplace_beltrami;
+  }
+
   /**
    * Normalized surface tension sigma_tilde = 3 sigma / (2 sqrt(2)), such that
    * the free energy of the tanh profile integrates to sigma across the
@@ -101,6 +109,35 @@ namespace CahnHilliard
     double second_derivative;
   };
 
+  struct LowerBoundPenaltyEvaluation
+  {
+    double energy;
+    double derivative;
+    double tangent;
+  };
+
+  /** Nodal energy kappa/2 min(phi+1,0)^2; inactive tangent at phi=-1. */
+  inline LowerBoundPenaltyEvaluation
+  evaluate_lower_bound_penalty(const double phase, const double kappa)
+  {
+    const double below = std::min(phase + 1., 0.);
+    return {0.5 * kappa * below * below,
+            kappa * below,
+            phase < -1. ? kappa : 0.};
+  }
+
+  /** Convexity remainder g'(a)(a-b)-g(a)+g(b), without cancellation. */
+  inline double lower_bound_penalty_dissipation(const double a,
+                                                const double b,
+                                                const double kappa)
+  {
+    if (a < -1.)
+      return b < -1. ?
+               0.5 * kappa * (a - b) * (a - b) :
+               kappa * (0.5 * (a + 1.) * (a + 1.) - (a + 1.) * (b + 1.));
+    return evaluate_lower_bound_penalty(b, kappa).energy;
+  }
+
   /**
    * Evaluate the mobility and its derivatives at @p phase_marker:
    *
@@ -110,14 +147,21 @@ namespace CahnHilliard
    * The degenerate mobility is non-negative for every phi, including
    * overshoots outside [-1, 1]. At its two kinks phi = +-1, the derivative
    * zero is chosen from the Clarke generalized gradient.
+   * With density compensation enabled, the base mobility is multiplied by
+   * min((rho_bar/rho_tilde)^2, cap). rho_tilde uses the clipped phase. At the
+   * cap the zero derivative of the capped branch is used; at phi = +/-1
+   * the derivative from inside [-1, 1] is used, as for the density extension.
    */
   template <int dim>
   inline MobilityEvaluation
   evaluate_mobility(const Parameters::CahnHilliard<dim> &param,
-                    const double                         phase_marker)
+                    const double                         phase_marker,
+                    const double                         rho0,
+                    const double                         rho1)
   {
     using MobilityModel = typename Parameters::CahnHilliard<dim>::MobilityModel;
 
+    MobilityEvaluation base{param.mobility, 0., 0.};
     if (param.mobility_model == MobilityModel::degenerate_absolute)
     {
       const double amplitude = param.degenerate_absolute_mobility_prefactor *
@@ -125,12 +169,36 @@ namespace CahnHilliard
                                param.epsilon_interface;
       const double well = 1. - phase_marker * phase_marker;
       const double sign = well > 0. ? 1. : (well < 0. ? -1. : 0.);
-      return {amplitude * std::abs(well),
-              -2. * amplitude * phase_marker * sign,
-              -2. * amplitude * sign};
+      base              = {amplitude * std::abs(well),
+                           -2. * amplitude * phase_marker * sign,
+                           -2. * amplitude * sign};
     }
 
-    return {param.mobility, 0., 0.};
+    if (param.enable_density_mobility_compensation)
+    {
+      AssertThrow(rho0 > 0. && rho1 > 0.,
+                  dealii::ExcMessage("Density mobility compensation requires "
+                                     "positive fluid densities."));
+      const double rho =
+        linear_mixing(tracer_limiter(phase_marker), rho0, rho1);
+      const double ratio  = (0.5 * (rho0 + rho1)) / rho;
+      const double factor = ratio * ratio;
+      if (factor >= param.density_mobility_compensation_cap)
+        return {base.value * param.density_mobility_compensation_cap,
+                base.first_derivative * param.density_mobility_compensation_cap,
+                base.second_derivative *
+                  param.density_mobility_compensation_cap};
+
+      const double slope = 0.5 * (rho0 - rho1) *
+                           tracer_limiter_derivative(phase_marker, true) / rho;
+      return {base.value * factor,
+              factor * (base.first_derivative - 2. * base.value * slope),
+              factor *
+                (base.second_derivative - 4. * base.first_derivative * slope +
+                 6. * base.value * slope * slope)};
+    }
+
+    return base;
   }
 } // namespace CahnHilliard
 

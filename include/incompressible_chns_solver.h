@@ -2,6 +2,8 @@
 #define INCOMPRESSIBLE_CHNS_SOLVER_H
 
 #include <assembly/assembler.h>
+#include <chns_capillary_projection.h>
+#include <chns_profile_correction_strain.h>
 #include <copy_data.h>
 #include <deal.II/fe/fe_values_extractors.h>
 #include <navier_stokes_solver.h>
@@ -123,9 +125,42 @@ public:
   void copy_local_to_global_rhs(const CopyData &copy_data);
 
   /**
+   * With "quasi incompressible clip previous phase", clip the phase of every
+   * BDF history state to [-1, 1] at its dofs before the nonlinear solve, and
+   * record the change of the phase integral of the most recent state.
+   */
+  virtual void solver_specific_pre_solve() override;
+  void         clip_previous_phase();
+  std::unique_ptr<CahnHilliard::ProfileCorrectionStrainScaling<dim>>
+    profile_strain;
+
+  /**
+   * Integral of the phase of @p solution (a ghosted vector) over the domain,
+   * with the assembly quadrature.
+   */
+  double phase_integral(const LA::ParVectorType &solution) const;
+
+  /**
+   * Change of the phase integral of the most recent history state caused by
+   * the clipping of the current time step (zero without clipping).
+   */
+  double phase_clipping_change = 0.;
+
+  void assemble_nodal_phase_penalty(
+    const typename DoFHandler<dim>::active_cell_iterator &cell,
+    const ScratchData                                    &scratch_data,
+    CopyData                                             &copy_data,
+    const bool                                            matrix) const;
+
+  /**
    * Post-process the additional data specific to this solver.
    */
   virtual void solver_specific_post_processing() override;
+  void postprocess_restart_snapshot() override { compute_phase_integrals(); }
+  void compute_phase_integrals();
+  void add_solver_specific_postprocessing_data() override;
+  std::unique_ptr<CHNSSurfaceTension::WeakForceProjection<dim>>
+    capillary_force_projection;
 
   /**
    * Append one row to quasi_incompressible_diagnostics.csv, with the domain

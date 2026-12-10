@@ -1,0 +1,6 @@
+
+DEAL::One-sided penalty and non-negative BDF1 convexity remainder OK
+DEAL::dim 2 simplex: positive lumped masses, nodal undershoot detection, mixed Jacobian and disabled limit OK
+DEAL::dim 2 hypercube: positive lumped masses, nodal undershoot detection, mixed Jacobian and disabled limit OK
+DEAL::dim 3 simplex: positive lumped masses, nodal undershoot detection, mixed Jacobian and disabled limit OK
+DEAL::dim 3 hypercube: positive lumped masses, nodal undershoot detection, mixed Jacobian and disabled limit OK

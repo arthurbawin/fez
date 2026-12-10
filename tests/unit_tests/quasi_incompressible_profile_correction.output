@@ -1,0 +1,13 @@
+
+DEAL::Nodal inverse: continuity, oddness and derivatives OK
+DEAL::dim 2: equilibrium flux and local derivatives, including activation tails OK
+DEAL::dim 3: equilibrium flux and local derivatives, including activation tails OK
+DEAL::Analytic flux divergence matches spatial finite differences OK
+DEAL::Smooth positive part: C2 matching, bounds and derivatives OK
+DEAL::dim 2: one-sided flux, derivatives and non-negative diffusivities OK
+DEAL::dim 3: one-sided flux, derivatives and non-negative diffusivities OK
+DEAL::One-sided analytic divergence matches spatial finite differences in the three regimes OK
+DEAL::P1 triangle: exact planar reconstruction and nodal Jacobians in interface, tails and overshoots OK (two-sided and one-sided)
+DEAL::dim 2: shared phase/pressure flux, Jacobian and local mass cancellation OK
+DEAL::dim 3: shared phase/pressure flux, Jacobian and local mass cancellation OK
+DEAL::Constant amplitude for both mobility laws OK

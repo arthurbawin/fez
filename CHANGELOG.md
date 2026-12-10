@@ -4,6 +4,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-08
+
+### Added
+Added the "in continuity" option of the quasi-incompressible enhanced profile correction (default true, previous formulation). With false and the frozen normal, the correction flux C enters the phase row only, so that it is not throttled by rho/rho_bar in the light phase: the mass flux becomes rho v - rho'(phi) C, the momentum is convected by it in skew-symmetric form, and the energy diagnostic uses the work (C, grad mu - rho'(phi) g). Phase and mass remain conserved. Rejected without the frozen normal, with momentum SUPG/PSPG and with the mass-continuity option.
+
+### Added
+Quasi-incompressible CHNS supports a regularized profile flux on the transported phase, with optional frozen normal and strain scaling. Both mass-averaged formulation rows, the tracer SUPG residual and the energy diagnostic use the same correction. Tree AMR supports graded interface bands and optional combined Kelly marking.
+
+## [0.0.0] 2026-12-07
+
+### Added
+Added the "profile correction one sided" option for the quasi-incompressible profile correction: the factor b = 1 - c q/R of the flux is replaced by its C2 positive part, so that the correction only acts where the profile is steeper than tanh. The two-sided flux has the tangential diffusivity A a b, negative where the profile is flatter than tanh; the one-sided flux has non-negative tangential and normal diffusivities. The Jacobian, the manufactured sources and the correction work use the same factor.
+
+## [0.0.0] 2026-12-06
+
+### Added
+Added the optional "quasi incompressible clip previous phase" for quasi-incompressible CHNS: before each time step, the phase of every BDF history state is clipped to [-1, 1] at its dofs and the hanging node constraints are restored, as in ten Eikelder and Schillinger (2024, eq. 60). The step balances of the diagnostics are measured from the clipped history, and the phase and mass removed by the clipping are written in two new columns. Solvers can now modify their history before the nonlinear solve through the `solver_specific_pre_solve()` hook.
+
+## [0.0.0] 2026-11-24
+
+### Added
+Added the optional reconstructed profile correction for quasi-incompressible CHNS: an implicit flux added to the diffusive flux of both the phase and continuity rows, evaluated on the nodal tanh reconstruction of the phase, with its Newton linearization, MMS forcing and correction work in the energy balance. It is compatible with the Korteweg and Laplace-Beltrami surface tension, and rejected with the tracer SUPG.
+
+## [0.0.0] 2026-11-23
+
+### Added
+Quasi-incompressible CHNS volume VTU files now include the affine mixture density and export the Korteweg force in the physical-pressure convention under the same vector name as the Laplace-Beltrami force.
+
+## [0.0.0] 2026-11-22
+
+### Added
+Added the optional Laplace-Beltrami surface stress for fixed-mesh quasi-incompressible CHNS, with its Newton linearization, MMS forcing, capillary work in the BDF1 energy balance, physical pressure and weakly projected force. Korteweg remains the default. [#TBD](https://github.com/arthurbawin/fez/pull/TBD)
+
 ## [0.0.0] 2026-12-06
 
 ### Added
@@ -127,6 +160,10 @@ Added optional SUPG/PSPG stabilization to the quasi-incompressible CHNS model (`
 Added the energy-stable quasi-incompressible Cahn-Hilliard Navier-Stokes model (`set CHNS model = quasi_incompressible`), with mass-averaged velocity and the fully discrete scheme of Brunk & ten Eikelder (JCP 548, 2026): BDF1 with a discrete energy identity, and a BDF2 variant. The mobility is constant or degenerate, M = m0 eps^2 |1 - phi^2|. New `chns conservation`, `chns energy` and `chns phase energy` postprocessing tables, kept across checkpoint/restart. See examples/incompressible_chns/quasi_incompressible/README.md. [#TBD](https://github.com/arthurbawin/fez/pull/TBD)
 
 Added the "pressure reference point" parameter, to choose the pressure DoF pinned by "fix pressure constant".
+
+Added optional capped density compensation of a constant or degenerate absolute base mobility for quasi-incompressible CHNS: M = Mb(phi) min((rho_bar/rho_tilde)^2, L), using the clipped positive density extension, with consistent Jacobian derivatives, diagnostics and VTU output.
+
+Added a one-sided nodal phase lower-bound penalty for quasi-incompressible CHNS with degree-one phase/potential, positive lumped masses and a semi-smooth Jacobian. Energy diagnostics include the lumped penalty, the BDF1 convexity loss and BDF temporal power, and export nodal phase and affine-density minima.
 
 ### Fixed
 - The zero-mean pressure constraint no longer selects a pivot with a vanishing integration weight (P2 vertex functions on affine triangles), and keeps its pivot when the weights are rebuilt.

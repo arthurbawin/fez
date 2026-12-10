@@ -120,7 +120,7 @@ def restart_suite(solver, workdir, text, reference, launch=()):
     # Save in-memory history even when no phase-energy text file was written.
     run(solver, directory, monitoring(first, write=False) + checkpoint_text(), launch)
     assert not list(directory.glob("**/chns_phase_energy.txt"))
-    sidecar = next(directory.glob("**/checkpoint.postprocessing"))
+    sidecar = max(directory.glob("**/*.chk/state.postprocessing"))
     assert sidecar.read_bytes().startswith(b"FEZ_POSTPROCESSING_V1\n")
     run(solver, directory, monitoring(text) + checkpoint_text(restart=True), launch)
     compare_tables(check_rows(directory), reference)
@@ -130,7 +130,7 @@ def restart_suite(solver, workdir, text, reference, launch=()):
         run(solver, directory, monitoring(first, phase=False) + checkpoint_text(), launch)
         before = table(directory, "chns_energy")
         if name == "no_sidecar":
-            sidecar = next(directory.glob("**/checkpoint.postprocessing"))
+            sidecar = max(directory.glob("**/*.chk/state.postprocessing"))
             sidecar.rename(sidecar.with_suffix(".postprocessing.backup"))
         run(solver, directory, monitoring(text) + checkpoint_text(restart=True), launch)
         rows = check_rows(directory)

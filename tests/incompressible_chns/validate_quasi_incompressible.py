@@ -17,13 +17,13 @@ import subprocess
 from pathlib import Path
 
 
-def run(solver, directory, text, launch=()):
+def run(solver, directory, text, launch=(), timeout=150):
     directory.mkdir(parents=True, exist_ok=True)
     parameter_file = directory / "input.prm"
     parameter_file.write_text(text)
     result = subprocess.run(
         [*launch, str(solver), str(parameter_file)], cwd=directory,
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=150,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout,
     )
     (directory / "solver.log").write_text(result.stdout)
     if result.returncode:
@@ -79,6 +79,11 @@ def configuration_suite(solver, workdir, fixtures):
         ("periodic_body_force", periodic.replace("set body force = 0, 0",
                                                  "set body force = 0, -1"),
          "periodic box requires zero body force"),
+        ("clip_with_manufactured_solution", periodic.replace(
+            "  set write quasi incompressible diagnostics = true",
+            "  set quasi incompressible clip previous phase = true\n"
+            "  set write quasi incompressible diagnostics = true"),
+         "not available with manufactured solutions"),
         ("negative_mobility_prefactor", pure.replace(
             "set degenerate absolute mobility prefactor = 0.1",
             "set degenerate absolute mobility prefactor = -0.1"),
@@ -90,13 +95,10 @@ def configuration_suite(solver, workdir, fixtures):
 
 
 def check_jacobian(log):
-    errors = [float(x) for x in re.findall(
-        r"Max absolute error analytical vs fd matrix is ([\deE+.-]+)", log
-    )]
-    assert len(errors) >= 2, "Expected assembled matrix checks at both time steps"
-    assert max(errors) < 2e-5, f"Assembled Jacobian error: {max(errors)}"
-    assert "Entry (" not in log, "A Jacobian block exceeds the prescribed tolerances"
-    return max(errors)
+    assert "matrices do not match" not in log, "A Jacobian block exceeds the prescribed tolerances"
+    matches = log.count("Analytical and finite differences matrices match")
+    assert matches >= 2, "Expected assembled matrix checks at both time steps"
+    return matches
 
 
 def diagnostics(directory):
@@ -280,6 +282,35 @@ def check_density_extension(directory):
     return balance
 
 
+def check_clipped_history(directory):
+    """Clipping the history moves the homogeneous phase -1.02 to -1 at the
+    first step; the CSV records the removed phase and mass, and the step
+    balances are measured from the clipped history."""
+    rows = diagnostics(directory)
+    assert len(rows) == 5, "Expected initial state and four accepted steps"
+    removed = 0.02  # (-1) - (-1.02), times the unit square volume.
+    scale = max(1., abs(rows[0]["total_energy"]))
+    for n, row in enumerate(rows):
+        expected = removed if n == 1 else 0.
+        assert abs(row["phase_change_clipping"] - expected) < 2e-12, \
+            f"Step {n}: clipped phase {row['phase_change_clipping']} instead of {expected}"
+        assert abs(row["mass_change_clipping"] - 0.5 * 999. * expected) < 2e-9
+        if n == 0:
+            continue
+        previous = rows[n - 1]
+        assert abs(row["phase_integral"] - previous["phase_integral"] -
+                   row["phase_change"] - row["phase_change_clipping"]) < 2e-12
+        assert abs(row["mass_affine"] - previous["mass_affine"] -
+                   row["mass_change"] - row["mass_change_clipping"]) < 2e-9
+        assert abs(row["phase_change"]) < 2e-10, "Phase not conserved after clipping"
+        for key in ("phi_min_q", "phi_max_q"):
+            assert abs(row[key] + 1.) < 2e-10, f"Step {n}: {key}={row[key]} instead of -1"
+        assert row["negative_density_volume_q"] == 0.
+        assert row["velocity_l2"] < 2e-9
+        assert abs(row["energy_balance_residual"]) < 2e-9 * scale
+    return rows[-1]["phase_integral"] - rows[0]["phase_integral"]
+
+
 def physics_suite(solver, workdir, fixtures):
     pure = (fixtures / "pure_quasi_incompressible.prm").read_text()
     for inverse in (False, True):
@@ -310,6 +341,16 @@ def physics_suite(solver, workdir, fixtures):
     error = check_density_extension(directory)
     print(f"density_extension: negative affine density remains visible in the CSV; "
           f"balance residual {error:.3e}")
+
+    clipped = extension.replace(
+        "  set write quasi incompressible diagnostics = true",
+        "  set quasi incompressible clip previous phase = true\n"
+        "  set write quasi incompressible diagnostics = true")
+    directory = workdir / "clip_previous_phase"
+    run(solver, directory, clipped)
+    change = check_clipped_history(directory)
+    print(f"clip_previous_phase: history clipped once to -1, phase change {change:.3e} "
+          f"recorded in the CSV")
 
     interface = (fixtures / "interface_quasi_incompressible.prm").read_text()
     for name, text in (("interface_absolute", interface),):
@@ -454,9 +495,9 @@ def bdf2_suite(solver, workdir, fixtures):
     for case in ("2d", "3d", "periodic"):
         text = bdf2_fixture((fixtures / f"mms_quasi_incompressible_{case}.prm").read_text())
         directory = workdir / f"jacobian_{case}"
-        error = check_jacobian(run(solver, directory, text))
+        matches = check_jacobian(run(solver, directory, text))
         check_bdf2_coefficients(diagnostics(directory))
-        print(f"BDF2 {case} assembled Jacobian error: {error:.3e}")
+        print(f"BDF2 {case} {matches} assembled Jacobians matched")
 
     energy = (fixtures / "energy_quasi_incompressible.prm").read_text()
     for name, text in (("equal", energy.replace("set density             = 20", "set density             = 1")),
@@ -550,9 +591,8 @@ def stabilized_suite(solver, workdir, fixtures):
                                           consistency=consistency)
                 tag = "mc" if consistency else "no_mc"
                 directory = workdir / f"jacobian_{name}_{scheme}_{tag}"
-                error = check_jacobian(run(solver, directory, case))
-                print(f"Stabilized {name} {scheme} {tag}: assembled Jacobian "
-                      f"maximum absolute error {error:.3e}")
+                matches = check_jacobian(run(solver, directory, case))
+                print(f"Stabilized {name} {scheme} {tag}: {matches} assembled Jacobians matched")
 
     # (c) Consistency: steady manufactured fields, so that a large time step
     # gives large tau without time error. The stabilized orders must not be
@@ -689,8 +729,8 @@ def main():
     for case in ("2d", "3d", "periodic"):
         text = (fixtures / f"mms_quasi_incompressible_{case}.prm").read_text()
         log = run(solver, workdir / case, text)
-        error = check_jacobian(log)
-        print(f"{case}: assembled Jacobian maximum absolute error {error:.3e}")
+        matches = check_jacobian(log)
+        print(f"{case}: {matches} assembled Jacobians matched")
 
     energy = (fixtures / "energy_quasi_incompressible.prm").read_text()
     for name, text in (("energy", energy),

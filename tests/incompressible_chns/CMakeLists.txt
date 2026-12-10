@@ -9,6 +9,45 @@ deal_ii_pickup_tests()
 # identities, convergence orders, restarts and MPI consistency.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
+  add_test(
+    NAME incompressible_chns/quasi_enhanced_profile
+    COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/validate_quasi_enhanced_profile.py
+      --solver $<TARGET_FILE:incompressible_chns>
+      --workdir ${CMAKE_CURRENT_BINARY_DIR}/quasi_enhanced_profile)
+  set_tests_properties(incompressible_chns/quasi_enhanced_profile
+    PROPERTIES TIMEOUT 600 PROCESSORS 1
+      FIXTURES_REQUIRED "test_dependency/incompressible_chns.executable")
+  add_test(
+    NAME incompressible_chns/quasi_phase_only_profile
+    COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/validate_quasi_phase_only_profile.py
+      --solver $<TARGET_FILE:incompressible_chns>
+      --workdir ${CMAKE_CURRENT_BINARY_DIR}/quasi_phase_only_profile)
+  set_tests_properties(incompressible_chns/quasi_phase_only_profile
+    PROPERTIES TIMEOUT 600 PROCESSORS 1
+      FIXTURES_REQUIRED "test_dependency/incompressible_chns.executable")
+  foreach(_suite jacobian mms)
+    add_test(
+      NAME incompressible_chns/quasi_lb_${_suite}
+      COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/validate_quasi_laplace_beltrami.py
+        --solver $<TARGET_FILE:incompressible_chns>
+        --workdir ${CMAKE_CURRENT_BINARY_DIR}/quasi_lb_${_suite}
+        --suite ${_suite})
+    set_tests_properties(incompressible_chns/quasi_lb_${_suite}
+      PROPERTIES TIMEOUT 1200 PROCESSORS 1
+        FIXTURES_REQUIRED "test_dependency/incompressible_chns.executable")
+  endforeach()
+  add_test(
+    NAME incompressible_chns/quasi_lb_energy
+    COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/validate_quasi_lb_physics.py
+      --solver $<TARGET_FILE:incompressible_chns>
+      --workdir ${CMAKE_CURRENT_BINARY_DIR}/quasi_lb_energy --suite energy)
+  set_tests_properties(incompressible_chns/quasi_lb_energy
+    PROPERTIES TIMEOUT 300 PROCESSORS 1
+      FIXTURES_REQUIRED "test_dependency/incompressible_chns.executable")
   set(_pressure_gauge_mpi_args)
   set(_pressure_gauge_processes 1)
   if(DEAL_II_MPIEXEC)

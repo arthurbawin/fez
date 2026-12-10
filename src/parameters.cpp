@@ -205,11 +205,35 @@ namespace Parameters
         prm.leave_subsection();
         prm.enter_subsection("Local refinement");
         {
-          prm.declare_entry("refinement strategy",
-                            "fixed number",
-                            Patterns::Selection("fixed number|fixed fraction"),
-                            "Refinement strategy used by deal.II's "
-                            "refine_and_coarsen routines");
+          prm.declare_entry(
+            "refinement strategy",
+            "fixed number",
+            Patterns::Selection("fixed number|fixed fraction|interface band"),
+            "Refinement strategy: deal.II's fixed number or fixed fraction "
+            "of the Kelly indicator, or a graded band around the CHNS "
+            "interface reconstructed from the phase tracer.");
+          prm.declare_entry(
+            "combine with kelly",
+            "false",
+            Patterns::Bool(),
+            "Interface band strategy: combine fixed-number Kelly marking on "
+            "the variables for adaptation with the minimum levels imposed by "
+            "the band. The band takes priority over the Kelly cell budget.");
+          prm.declare_entry(
+            "interface band thresholds",
+            "0.9, 0.999",
+            Patterns::List(Patterns::Double(0., 1.), 1),
+            "Interface band strategy: increasing thresholds on |phi|. Cells "
+            "within the iso |phi| = threshold k target the level "
+            "max grid level - k, the other cells min grid level. The distance "
+            "to the interface is sqrt(2) eps atanh(phi).");
+          prm.declare_entry(
+            "interface band margin",
+            "0",
+            Patterns::Double(0.),
+            "Interface band strategy: distance added to every threshold, in "
+            "units of the interface thickness, to anticipate the interface "
+            "motion between two adaptations.");
           prm.declare_entry(
             "variables for adaptation",
             "velocity",
@@ -320,11 +344,20 @@ namespace Parameters
           else if (parsed_strategy == "fixed fraction")
             t.refinement_strategy =
               Adaptation::TreeAMR::RefinementStrategy::FixedFraction;
+          else if (parsed_strategy == "interface band")
+            t.refinement_strategy =
+              prm.get_bool("combine with kelly") ?
+                Adaptation::TreeAMR::RefinementStrategy::InterfaceBandKelly :
+                Adaptation::TreeAMR::RefinementStrategy::InterfaceBand;
           else
             AssertThrow(false,
                         ExcMessage(
                           "Unexpected mesh adaptation refinement strategy: " +
                           parsed_strategy));
+          AssertThrow(!prm.get_bool("combine with kelly") ||
+                        parsed_strategy == "interface band",
+                      ExcMessage("'combine with kelly' requires the interface "
+                                 "band refinement strategy."));
           const auto parsed_variable_list =
             Utilities::split_string_list(prm.get("variables for adaptation"),
                                          ",");
@@ -360,6 +393,21 @@ namespace Parameters
           t.n_prerefinement_steps =
             prm.get_integer("number of prerefinement steps");
           t.adapt_frequency = prm.get_integer("adapt frequency");
+          t.interface_band_thresholds.clear();
+          for (const auto &value : Utilities::split_string_list(
+                 prm.get("interface band thresholds"), ","))
+            t.interface_band_thresholds.push_back(std::stod(value));
+          AssertThrow(!t.interface_band_thresholds.empty() &&
+                        t.interface_band_thresholds.front() > 0. &&
+                        t.interface_band_thresholds.back() < 1. &&
+                        std::adjacent_find(t.interface_band_thresholds.begin(),
+                                           t.interface_band_thresholds.end(),
+                                           std::greater_equal<double>()) ==
+                          t.interface_band_thresholds.end(),
+                      ExcMessage("The interface band thresholds must be "
+                                 "positive, strictly increasing and "
+                                 "strictly smaller than 1."));
+          t.interface_band_margin = prm.get_double("interface band margin");
         }
         prm.leave_subsection();
       }
@@ -1784,6 +1832,11 @@ namespace Parameters
         "quasi_incompressible: mass-averaged velocity and the energy-stable "
         "Galerkin scheme documented in "
         "examples/incompressible_chns/quasi_incompressible/README.md.");
+      prm.declare_entry(
+        "surface tension representation",
+        "korteweg",
+        Patterns::Selection("korteweg|laplace beltrami"),
+        "Momentum capillarity in the quasi-incompressible model.");
       prm.declare_entry("mobility model",
                         "constant",
                         Patterns::Selection("constant|degenerate_absolute"),
@@ -1800,6 +1853,119 @@ namespace Parameters
                         "Non-negative prefactor m0 in "
                         "M(phi) = m0 * epsilon^2 * |1 - phi^2| for "
                         "mobility model = degenerate_absolute.");
+      prm.declare_entry("enable density mobility compensation",
+                        "false",
+                        Patterns::Bool(),
+                        "Compensate the base mobility by "
+                        "min((rho_bar/rho_tilde)^2, cap), using clipped "
+                        "density (quasi_incompressible only).");
+      prm.declare_entry(
+        "density mobility compensation cap",
+        "2.5e5",
+        Patterns::Double(1.),
+        "Maximum density compensation multiplier (at least 1).");
+      prm.enter_subsection("profile correction");
+      {
+        prm.declare_entry(
+          "enable profile correction",
+          "false",
+          Patterns::Bool(),
+          "Implicit profile correction of the transported phase field for "
+          "the quasi-incompressible model.");
+        prm.declare_entry("profile correction strength",
+                          "0.6",
+                          Patterns::Double(0.),
+                          "Multiplier of 2*M_ref*sigma_tilde/epsilon in the "
+                          "profile correction flux.");
+        prm.declare_entry(
+          "frozen normal",
+          "false",
+          Patterns::Bool(),
+          "Take the direction of the profile correction flux from the phase "
+          "gradient of the previous time step. The flux is then a diffusion "
+          "along that normal plus a compression, without the tangential "
+          "anti-diffusion of the implicit normal. Not available on moving "
+          "meshes.");
+        prm.declare_entry(
+          "in continuity",
+          "true",
+          Patterns::Bool(),
+          "Add the correction flux C to the continuity row as well as to the "
+          "phase row (default), as the diffusive flux J. Then "
+          "Dphi/Dt = (rho/rho_bar) div(J + C): the correction is throttled by "
+          "rho/rho_bar in the light phase. With false, C enters the phase row "
+          "only: Dphi/Dt = (rho/rho_bar) div J + div C, the mass flux becomes "
+          "rho v - rho'(phi) C, and the momentum is convected by this flux in "
+          "skew-symmetric form. Requires frozen normal = true.");
+        prm.enter_subsection("strain scaling");
+        {
+          prm.declare_entry(
+            "enable",
+            "false",
+            Patterns::Bool(),
+            "Scale the strength locally so that the correction holds the "
+            "normal strain n.grad(u).n stretching the interface at the target "
+            "isoline. Not available on moving meshes.");
+          prm.declare_entry("target iso",
+                            "0.9999",
+                            Patterns::Double(0., 1.),
+                            "|phi| of the isoline to hold. The strain is "
+                            "measured where |phi| is below this value.");
+          prm.declare_entry("safety factor",
+                            "2",
+                            Patterns::Double(0.),
+                            "Ratio between the strain held at the target iso "
+                            "and the measured stretching.");
+        }
+        prm.leave_subsection();
+      }
+      prm.leave_subsection();
+      prm.declare_entry(
+        "enable profile correction",
+        "false",
+        Patterns::Bool(),
+        "Add the implicit reconstructed profile flux to the diffusive flux "
+        "shared by the phase and continuity rows (quasi_incompressible only).");
+      prm.declare_entry(
+        "profile correction strength",
+        "0.6",
+        Patterns::Double(0.),
+        "Non-negative multiplier of the profile correction flux. The amplitude "
+        "is 2 * strength * sigma~/epsilon * M_ref, with M_ref = mobility "
+        "(constant) or prefactor * epsilon^2 (degenerate_absolute).");
+      prm.declare_entry(
+        "profile correction one sided",
+        "false",
+        Patterns::Bool(),
+        "Replace b = 1 - c q/R by its C2 positive part in the profile "
+        "correction flux, so that it only acts where the profile is steeper "
+        "than tanh. Where the profile is flatter than tanh (b < 0), the "
+        "two-sided flux has a negative tangential diffusivity; the one-sided "
+        "flux is zero there.");
+      prm.declare_entry(
+        "phase lower bound penalty coefficient",
+        "0",
+        Patterns::Double(0.),
+        "Non-negative kappa_p for the nodal lumped energy "
+        "kappa_p/2 * min(phi+1,0)^2. Quasi-incompressible CHNS with "
+        "degree-one tracer and potential only; zero disables it.");
+      prm.declare_entry(
+        "quasi incompressible mass continuity",
+        "false",
+        Patterns::Bool(),
+        "TEST ONLY. Replace the continuity row div v - alpha div J = 0 by "
+        "the mass balance d rho/dt + div(rho v) = 0, divided by rho_bar "
+        "(quasi_incompressible only).");
+      prm.declare_entry(
+        "quasi incompressible clip previous phase",
+        "false",
+        Patterns::Bool(),
+        "Before each time step, clip the phase of every BDF history state to "
+        "[-1, 1] at its dofs, then restore the hanging node constraints "
+        "(eq. 60 of ten Eikelder and Schillinger, 2024). Removes the phase "
+        "undershoots and overshoots of the history, at the cost of the exact "
+        "conservation of the phase and of the mass. Quasi_incompressible "
+        "only; not available with manufactured solutions.");
       prm.declare_entry(
         "write quasi incompressible diagnostics",
         "false",
@@ -1854,6 +2020,16 @@ namespace Parameters
                     ExcMessage("Unknown CHNS model '" + parsed_chns_model +
                                "'."));
 
+      surface_tension_representation =
+        prm.get("surface tension representation") == "laplace beltrami" ?
+          SurfaceTensionRepresentation::laplace_beltrami :
+          SurfaceTensionRepresentation::korteweg;
+      AssertThrow(surface_tension_representation ==
+                      SurfaceTensionRepresentation::korteweg ||
+                    chns_model == CHNSModel::QuasiIncompressible,
+                  ExcMessage("Laplace-Beltrami surface tension requires CHNS "
+                             "model = quasi_incompressible."));
+
       const std::string parsed_mobility_model = prm.get("mobility model");
       if (parsed_mobility_model == "constant")
         mobility_model = MobilityModel::constant;
@@ -1864,8 +2040,66 @@ namespace Parameters
                     ExcMessage("Unknown mobility model '" +
                                parsed_mobility_model + "'."));
       mobility = prm.get_double("mobility");
+      enable_density_mobility_compensation =
+        prm.get_bool("enable density mobility compensation");
+      density_mobility_compensation_cap =
+        prm.get_double("density mobility compensation cap");
+      phase_lower_bound_penalty_coefficient =
+        prm.get_double("phase lower bound penalty coefficient");
+      enable_profile_correction = prm.get_bool("enable profile correction");
+      profile_correction_strength =
+        prm.get_double("profile correction strength");
+      profile_correction_one_sided =
+        prm.get_bool("profile correction one sided");
+      prm.enter_subsection("profile correction");
+      {
+        enhanced_profile_correction = prm.get_bool("enable profile correction");
+        AssertThrow(!(enable_profile_correction && enhanced_profile_correction),
+                    ExcMessage(
+                      "Select only one profile correction configuration."));
+        enable_profile_correction |= enhanced_profile_correction;
+        if (enhanced_profile_correction)
+          profile_correction_strength =
+            prm.get_double("profile correction strength");
+        profile_correction_frozen_normal = prm.get_bool("frozen normal");
+        profile_correction_in_continuity = prm.get_bool("in continuity");
+        prm.enter_subsection("strain scaling");
+        {
+          enable_profile_correction_strain_scaling = prm.get_bool("enable");
+          profile_correction_strain_target_iso = prm.get_double("target iso");
+          profile_correction_strain_safety = prm.get_double("safety factor");
+        }
+        prm.leave_subsection();
+      }
+      prm.leave_subsection();
+      AssertThrow(!(profile_correction_frozen_normal ||
+                    enable_profile_correction_strain_scaling) ||
+                    enhanced_profile_correction,
+                  ExcMessage("Frozen normal and strain scaling require the "
+                             "enhanced profile correction."));
+      AssertThrow(
+        !profile_correction_one_sided || !enhanced_profile_correction,
+        ExcMessage("One-sided correction requires the reconstructed profile."));
+      // Outside the continuity row, the correction is no longer throttled by
+      // rho/rho_bar in the light phase: the tangential anti-diffusion of the
+      // implicit normal would act there at full strength.
+      AssertThrow(profile_correction_in_continuity ||
+                    (enhanced_profile_correction &&
+                     profile_correction_frozen_normal),
+                  ExcMessage("profile correction: in continuity = false "
+                             "requires enable profile correction = true and "
+                             "frozen normal = true in the subsection profile "
+                             "correction."));
+      AssertThrow(!enable_profile_correction_strain_scaling ||
+                    (profile_correction_strain_target_iso > 0. &&
+                     profile_correction_strain_target_iso < 1.),
+                  ExcMessage("Strain scaling requires 0 < target iso < 1."));
       degenerate_absolute_mobility_prefactor =
         prm.get_double("degenerate absolute mobility prefactor");
+      quasi_incompressible_mass_continuity =
+        prm.get_bool("quasi incompressible mass continuity");
+      quasi_incompressible_clip_previous_phase =
+        prm.get_bool("quasi incompressible clip previous phase");
       write_quasi_incompressible_diagnostics =
         prm.get_bool("write quasi incompressible diagnostics");
       quasi_incompressible_periodic_box =
@@ -1873,6 +2107,35 @@ namespace Parameters
 
       const bool quasi_incompressible =
         chns_model == CHNSModel::QuasiIncompressible;
+      AssertThrow(phase_lower_bound_penalty_coefficient == 0. ||
+                    quasi_incompressible,
+                  ExcMessage("The phase lower bound penalty requires "
+                             "CHNS model = quasi_incompressible."));
+      AssertThrow(
+        !enable_density_mobility_compensation ||
+          (quasi_incompressible &&
+           (mobility_model != MobilityModel::constant || mobility >= 0.)),
+        ExcMessage("Density mobility compensation requires CHNS model "
+                   "= quasi_incompressible and non-negative base mobility."));
+      AssertThrow(!quasi_incompressible_mass_continuity ||
+                    quasi_incompressible,
+                  ExcMessage("quasi incompressible mass continuity requires "
+                             "CHNS model = quasi_incompressible."));
+      AssertThrow(profile_correction_in_continuity ||
+                    !quasi_incompressible_mass_continuity,
+                  ExcMessage("profile correction: in continuity = false is "
+                             "not available with quasi incompressible mass "
+                             "continuity."));
+      AssertThrow(!quasi_incompressible_clip_previous_phase ||
+                    quasi_incompressible,
+                  ExcMessage("quasi incompressible clip previous phase "
+                             "requires CHNS model = quasi_incompressible."));
+      AssertThrow(!profile_correction_one_sided || enable_profile_correction,
+                  ExcMessage("profile correction one sided requires "
+                             "enable profile correction = true."));
+      AssertThrow(!enable_profile_correction || quasi_incompressible,
+                  ExcMessage("Profile correction requires CHNS model = "
+                             "quasi_incompressible."));
       AssertThrow(mobility_model != MobilityModel::degenerate_absolute ||
                     quasi_incompressible,
                   ExcMessage("mobility model = degenerate_absolute requires "

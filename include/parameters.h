@@ -224,8 +224,23 @@ namespace Parameters
         enum class RefinementStrategy
         {
           FixedNumber,
-          FixedFraction
+          FixedFraction,
+          // Graded band around the CHNS interface: each cell targets a level
+          // given by the distance to the interface reconstructed from phi.
+          InterfaceBand,
+          // Kelly fixed-number marking, with the band as a minimum level
+          // (interface band with "combine with kelly").
+          InterfaceBandKelly
         } refinement_strategy;
+
+        // Interface band: increasing thresholds on |phi|. Cells closer to the
+        // interface than the iso |phi| = thresholds[k] (plus the margin)
+        // target the level max_level - k, the other cells min_level.
+        std::vector<double> interface_band_thresholds;
+
+        // Interface band: extra distance, in units of the interface thickness,
+        // added to each threshold to anticipate the interface motion.
+        double interface_band_margin;
 
         // Variables driving mesh refinement/coarsening
         std::vector<SolverInfo::VariableType> variables_for_adaptation;
@@ -969,6 +984,14 @@ namespace Parameters
       QuasiIncompressible
     } chns_model = CHNSModel::Abels;
 
+    enum class SurfaceTensionRepresentation
+    {
+      korteweg,
+      laplace_beltrami
+    };
+    SurfaceTensionRepresentation surface_tension_representation =
+      SurfaceTensionRepresentation::korteweg;
+
     enum class MobilityModel
     {
       // M(phi) = mobility
@@ -978,8 +1001,34 @@ namespace Parameters
     } mobility_model;
 
     double mobility;
+    // Multiply either base mobility by min((rho_bar/rho_tilde)^2, cap).
+    bool   enable_density_mobility_compensation = false;
+    double density_mobility_compensation_cap    = 2.5e5;
+    // Nodal, lumped Moreau-Yosida penalty below phi = -1 (zero disables it).
+    double phase_lower_bound_penalty_coefficient = 0.;
+    // Implicit reconstructed profile flux added to the shared phase and
+    // continuity flux (quasi_incompressible only).
+    bool   enable_profile_correction   = false;
+    double profile_correction_strength = 0.6;
+    // Keep only the compressive part of the correction (b > 0), which has
+    // a non-negative tangential diffusivity.
+    bool profile_correction_one_sided = false;
+    bool enhanced_profile_correction = false;
+    bool profile_correction_frozen_normal = false;
+    // Enhanced correction only: false puts C in the phase row only (mass flux
+    // rho v - rho'(phi) C, relative convection in momentum).
+    bool profile_correction_in_continuity = true;
+    bool enable_profile_correction_strain_scaling = false;
+    double profile_correction_strain_target_iso = 0.9999;
+    double profile_correction_strain_safety = 2.;
     // Prefactor m0 of the degenerate_absolute mobility.
     double degenerate_absolute_mobility_prefactor;
+    // TEST ONLY: replace the continuity row by the mass balance
+    // d rho/dt + div(rho v) = 0 (quasi_incompressible only).
+    bool quasi_incompressible_mass_continuity = false;
+    // Clip the phase of the BDF history to [-1, 1] at its dofs before each
+    // time step (quasi_incompressible only, not conservative).
+    bool quasi_incompressible_clip_previous_phase = false;
     // Write quasi_incompressible_diagnostics.csv at every time step.
     bool write_quasi_incompressible_diagnostics;
     // Identify opposite faces 2d and 2d+1 of a colorized rectangle.

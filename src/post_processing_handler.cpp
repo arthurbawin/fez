@@ -12,6 +12,60 @@
 #include <limits>
 #include <sstream>
 
+namespace
+{
+  template <int dim>
+  class DensityPostprocessor : public DataPostprocessorScalar<dim>
+  {
+  public:
+    DensityPostprocessor(unsigned int phase_component, double rho0, double rho1)
+      : DataPostprocessorScalar<dim>("density", update_values)
+      , phase_component(phase_component)
+      , rho0(rho0)
+      , rho1(rho1)
+    {}
+    void
+    evaluate_vector_field(const DataPostprocessorInputs::Vector<dim> &input,
+                          std::vector<Vector<double>> &output) const override
+    {
+      for (unsigned int q = 0; q < output.size(); ++q)
+        output[q][0] =
+          CahnHilliard::linear_mixing(input.solution_values[q][phase_component],
+                                      rho0,
+                                      rho1);
+    }
+
+  private:
+    const unsigned int phase_component;
+    const double       rho0, rho1;
+  };
+
+  template <int dim>
+  class KortewegForcePostprocessor : public DataPostprocessorVector<dim>
+  {
+  public:
+    explicit KortewegForcePostprocessor(const ComponentOrdering &ordering)
+      : DataPostprocessorVector<dim>("surface_tension_force",
+                                     update_values | update_gradients)
+      , phase_component(ordering.phi_lower)
+      , potential_component(ordering.mu_lower)
+    {}
+    void
+    evaluate_vector_field(const DataPostprocessorInputs::Vector<dim> &input,
+                          std::vector<Vector<double>> &output) const override
+    {
+      // Body force in the physical-pressure formulation, p = p_B + phi*mu.
+      for (unsigned int q = 0; q < output.size(); ++q)
+        for (unsigned int d = 0; d < dim; ++d)
+          output[q][d] = input.solution_values[q][potential_component] *
+                         input.solution_gradients[q][phase_component][d];
+    }
+
+  private:
+    const unsigned int phase_component, potential_component;
+  };
+} // namespace
+
 template <int dim>
 PostProcessingHandler<dim>::PostProcessingHandler(
   const ComponentOrdering                                 &ordering,
@@ -31,6 +85,10 @@ PostProcessingHandler<dim>::PostProcessingHandler(
 {
   if (output_param.write_results || output_param.skin.write_results)
   {
+    // VTU output can precede the first diagnostic or checkpoint.
+    if (!output_param.output_dir.empty())
+      std::filesystem::create_directories(output_param.output_dir);
+
     for (const auto &[name, n_comp] : fields_description)
       for (unsigned int d = 0; d < n_comp; ++d)
       {
@@ -60,12 +118,28 @@ PostProcessingHandler<dim>::PostProcessingHandler(
       postprocessors.emplace_back(
         std::make_unique<PostProcessingTools::QCriterionPostProcessor<dim>>(
           ordering));
+    if (CahnHilliard::uses_laplace_beltrami(param.cahn_hilliard))
+      postprocessors.emplace_back(
+        std::make_unique<
+          PostProcessingTools::PhysicalPressurePostProcessor<dim>>(ordering));
     // The quasi-incompressible CHNS model also outputs its mobility, which
-    // depends on the phase for the degenerate law.
+    // depends on the phase for the degenerate law or density compensation.
     if (CahnHilliard::is_quasi_incompressible_model(param.cahn_hilliard))
+    {
+      postprocessors.emplace_back(std::make_unique<DensityPostprocessor<dim>>(
+        ordering.phi_lower,
+        physical_properties.fluids[0].density,
+        physical_properties.fluids[1].density));
+      if (!CahnHilliard::uses_laplace_beltrami(param.cahn_hilliard))
+        postprocessors.emplace_back(
+          std::make_unique<KortewegForcePostprocessor<dim>>(ordering));
       postprocessors.emplace_back(
         std::make_unique<PostProcessingTools::MobilityPostProcessor<dim>>(
-          ordering, param.cahn_hilliard));
+          ordering,
+          param.cahn_hilliard,
+          physical_properties.fluids[0].density,
+          physical_properties.fluids[1].density));
+    }
   }
 }
 
@@ -451,7 +525,7 @@ void PostProcessingHandler<dim>::process_chns_integrals(
             output_param.output_dir + param.output_prefix + ".txt";
           std::ofstream stream(filename);
           AssertThrow(stream.good(), ExcMessage("Cannot write " + filename));
-          write_table(stream, table, param);
+          table.write_text(stream);
         }
       };
 
@@ -504,6 +578,11 @@ void PostProcessingHandler<dim>::process_chns_integrals(
         };
         entry("kinetic_energy", v[I::KineticEnergy]);
         entry("bulk_energy", v[I::BulkEnergy]);
+        if (data.nodal_penalty_enabled)
+        {
+          entry("phase_penalty_energy", v[I::PenaltyEnergy]);
+          entry("phase_penalty_temporal_power", v[I::PenaltyTemporalPower]);
+        }
         entry("gradient_energy", v[I::GradientEnergy]);
         entry("interfacial_energy", v[I::InterfacialEnergy]);
         entry("gravitational_energy", v[I::GravitationalEnergy]);
@@ -530,14 +609,27 @@ void PostProcessingHandler<dim>::process_chns_integrals(
         // adding the numerical dissipation closes the energy identity.
         const double defect =
           data.total_energy() - v[I::OldEnergy] + dt * dissipation;
+        const double capillary_power = v[I::CapillaryPower];
+        if (data.laplace_beltrami)
+          entry("capillary_power", capillary_power);
+        if (data.profile_correction)
+        {
+          entry("profile_correction_work", v[I::ProfileCorrectionWork]);
+          entry("profile_correction_flux_l2",
+                std::sqrt(v[I::ProfileCorrectionFluxNormSquared]));
+        }
+        // Powers outside the proved estimate: CSS and profile correction.
+        const double extra_power =
+          capillary_power + v[I::ProfileCorrectionWork];
+        const double balance =
+          bdf2 ? nan : defect + v[I::NumericalEnergyLoss] + dt * extra_power;
         entry("effective_bdf_order", snapshot ? 0. : (bdf2 ? 2. : 1.));
         entry("physical_energy_increment_plus_dissipation", defect);
-        entry("energy_balance_residual",
-              bdf2 ? nan : defect + v[I::NumericalEnergyLoss]);
+        entry("energy_balance_residual", balance);
         entry("temporal_energy_balance_residual",
               v[I::KineticTemporalPower] + v[I::BulkTemporalPower] +
                 v[I::GradientTemporalPower] + v[I::GravitationalTemporalPower] +
-                (snapshot ? 0. : dissipation));
+                (snapshot ? 0. : dissipation + extra_power));
         entry("bdf2_modified_kinetic_energy",
               bdf2 ? v[I::ModifiedKineticEnergy] : nan);
         entry("bdf2_modified_gradient_energy",
@@ -553,6 +645,12 @@ void PostProcessingHandler<dim>::process_chns_integrals(
               constant_bdf2 ? v[I::BDF2GradientIdentityResidual] : nan);
         output(table, energy, "CHNS energy", [&](auto &line) {
           line << "total energy=" << data.total_energy();
+          if (data.laplace_beltrami)
+            line << ", capillary power=" << capillary_power;
+          if (data.profile_correction)
+            line << ", profile correction work=" << v[I::ProfileCorrectionWork];
+          if (data.laplace_beltrami || data.profile_correction)
+            line << ", BDF1 balance=" << balance;
         });
       }
 

@@ -160,6 +160,13 @@ namespace Assembly
         assemblers.emplace_back(
           std::make_unique<
             EnergyStable::VolumeAssembler<dim, ScratchData, CopyData>>(param));
+        if (CahnHilliard::uses_laplace_beltrami(param.cahn_hilliard) &&
+            !param.cahn_hilliard.quasi_incompressible_periodic_box)
+          assemblers.emplace_back(
+            std::make_unique<
+              EnergyStable::
+                CapillaryBoundaryAssembler<dim, ScratchData, CopyData>>(
+              param.cahn_hilliard.surface_tension));
         return;
       }
 

@@ -1,16 +1,20 @@
 
 DEAL::BDF2 startup/restart coefficients and accepted-step history OK
-DEAL::dim 2: BDF1/BDF2 constant/variable-step Jacobians, two mobility laws, equal/unequal densities and extensions OK
-DEAL::dim 2: stabilized Jacobian (SUPG, PSPG, mass consistency, phase SUPG) OK
+DEAL::dim 2: BDF1/BDF2 constant/variable-step Jacobians, four mobility laws, equal/unequal densities and extensions OK
+DEAL::dim 2: stabilized Jacobian (SUPG, PSPG, mass consistency, phase SUPG) and continuity at |phi| = 1 OK
 DEAL::dim 2: PSPG mass consistency flux OK
 DEAL::dim 2: discrete energy identity OK
 DEAL::dim 2: exact potential divided difference OK
 DEAL::dim 2: BDF2 kinetic identity and temporal energy test OK
 DEAL::dim 2: degenerate mobility prefactor and pure phases OK
-DEAL::dim 3: BDF1/BDF2 constant/variable-step Jacobians, two mobility laws, equal/unequal densities and extensions OK
-DEAL::dim 3: stabilized Jacobian (SUPG, PSPG, mass consistency, phase SUPG) OK
+DEAL::dim 2: capped density mobility compensation and derivatives OK
+DEAL::dim 2: degenerate mobility with capped density compensation OK
+DEAL::dim 3: BDF1/BDF2 constant/variable-step Jacobians, four mobility laws, equal/unequal densities and extensions OK
+DEAL::dim 3: stabilized Jacobian (SUPG, PSPG, mass consistency, phase SUPG) and continuity at |phi| = 1 OK
 DEAL::dim 3: PSPG mass consistency flux OK
 DEAL::dim 3: discrete energy identity OK
 DEAL::dim 3: exact potential divided difference OK
 DEAL::dim 3: BDF2 kinetic identity and temporal energy test OK
 DEAL::dim 3: degenerate mobility prefactor and pure phases OK
+DEAL::dim 3: capped density mobility compensation and derivatives OK
+DEAL::dim 3: degenerate mobility with capped density compensation OK

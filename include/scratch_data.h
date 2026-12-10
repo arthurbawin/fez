@@ -2,6 +2,7 @@
 #define SCRATCH_DATA_H
 
 #include <cahn_hilliard.h>
+#include <chns_profile_correction.h>
 #include <components_ordering.h>
 #include <deal.II/base/quadrature.h>
 #include <deal.II/fe/fe_simplex_p.h>
@@ -32,6 +33,12 @@
  * of FEValues and FEFaceValues, together with vectors of data used for
  * assembly.
  */
+namespace CahnHilliard
+{
+  template <int dim>
+  class ProfileCorrectionStrainScaling;
+}
+
 namespace NavierStokesScratch
 {
   using namespace dealii;
@@ -1117,6 +1124,9 @@ namespace NavierStokesScratch
           dof_values, tracer_gradients_fixed);
       }
 
+      if (!tracer_hessians.empty())
+        fe_values_moving[tracer].get_function_hessians_from_local_dof_values(
+          dof_values, tracer_hessians);
       fe_values_moving[potential].get_function_values_from_local_dof_values(
         dof_values, potential_values);
       fe_values_moving[potential].get_function_gradients_from_local_dof_values(
@@ -1136,6 +1146,15 @@ namespace NavierStokesScratch
       for (unsigned int i = 0; i < previous_local_dof_values.size(); ++i)
         fe_values_moving[tracer].get_function_values_from_local_dof_values(
           previous_local_dof_values[i], previous_tracer_values[i]);
+
+      if (!previous_profile_gradients.empty())
+      {
+        fe_values_moving[tracer].get_function_gradients_from_local_dof_values(
+          previous_local_dof_values.at(0), previous_profile_gradients);
+        if (enable_tracer_stabilization)
+          fe_values_moving[tracer].get_function_hessians_from_local_dof_values(
+            previous_local_dof_values.at(0), previous_profile_hessians);
+      }
 
       for (unsigned int q = 0; q < n_q_points; ++q)
       {
@@ -1195,6 +1214,8 @@ namespace NavierStokesScratch
           // Shape functions on moving mesh
           shape_phi[q][k]      = fe_values_moving.shape_value(k, q);
           grad_shape_phi[q][k] = fe_values_moving.shape_grad(k, q);
+          if (!tracer_hessians.empty())
+            hessian_shape_phi[q][k] = fe_values_moving.shape_hessian(k, q);
 
           // Shape functions on fixed mesh
           if constexpr (enable_pseudo_solid)
@@ -1213,6 +1234,46 @@ namespace NavierStokesScratch
               trace(fe_values_moving.shape_hessian(k, q));
         }
 
+        if (param.cahn_hilliard.enhanced_profile_correction)
+          reinit_enhanced_profile_correction(q);
+        else if (!profile_correction_flux.empty())
+        {
+          const auto profile =
+            CahnHilliard::reconstruct_profile<dim>(profile_nodal_inverse,
+                                                   shape_phi[q],
+                                                   grad_shape_phi[q]);
+          CahnHilliard::ProfileCorrectionLinearization<dim> linearization;
+          const auto correction = CahnHilliard::evaluate_profile_correction(
+            profile.value,
+            profile.gradient(),
+            Tensor<2, dim>(),
+            epsilon,
+            false,
+            &linearization,
+            profile_correction_one_sided);
+          profile_correction_flux[q] =
+            profile_correction_coefficient * correction.flux;
+          std::fill(profile_flux_variation[q].begin(),
+                    profile_flux_variation[q].end(),
+                    Tensor<1, dim>());
+          for (unsigned int j = 0; j < dofs_per_cell; ++j)
+            if (components[j] == phi_lower)
+            {
+              const double derivative = profile_nodal_inverse[j].derivative;
+              const auto   variation =
+                profile.variation(derivative * shape_phi[q][j],
+                                  derivative * grad_shape_phi[q][j],
+                                  Tensor<2, dim>(),
+                                  false);
+              profile_flux_variation[q][j] = profile_correction_coefficient *
+                                             linearization
+                                               .variation(variation.value,
+                                                          variation.gradient,
+                                                          Tensor<2, dim>())
+                                               .flux;
+            }
+        }
+
         if (enable_tracer_stabilization && !keep_tau_constant)
           tau_supg_tracer[q] = StabilizationTools::compute_tau_supg(
             time_handler,
@@ -1224,6 +1285,8 @@ namespace NavierStokesScratch
             grad_shape_phi[q]);
       }
     }
+
+    void reinit_enhanced_profile_correction(const unsigned int q);
 
   public:
     /**
@@ -1331,10 +1394,24 @@ namespace NavierStokesScratch
                                  source_terms,
                                  exact_solution);
       if constexpr (enable_cahn_hilliard)
+      {
+        if (!profile_correction_flux.empty() &&
+            !param.cahn_hilliard.enhanced_profile_correction)
+        {
+          // Same state as tracer_values below, including constrained
+          // line-search trials and locally relevant ghost entries. Entries
+          // beyond this cell's dofs are zero, so stale hp shapes do not count.
+          profile_nodal_inverse =
+            CahnHilliard::profile_inverse_values<dim>(cell,
+                                                      current_solution,
+                                                      phi_lower);
+          profile_nodal_inverse.resize(max_dofs_per_cell);
+        }
         reinit_cahn_hilliard_cell(*active_fe_values_fixed,
                                   *active_fe_values,
                                   source_terms,
                                   exact_solution);
+      }
       /**
        * Face contributions
        */
@@ -1356,6 +1433,16 @@ namespace NavierStokesScratch
             if constexpr (enable_pseudo_solid)
               active_fe_face_values_fixed = this->reinit(cell, i_face, true);
 
+            if constexpr (enable_cahn_hilliard)
+              if (!face_tracer_gradients.empty())
+              {
+                const auto &phase = (*active_fe_face_values)[tracer];
+                phase.get_function_gradients(current_solution,
+                                             face_tracer_gradients[i_face]);
+                for (unsigned int q = 0; q < n_faces_q_points; ++q)
+                  for (unsigned int i = 0; i < dofs_per_cell; ++i)
+                    face_grad_shape_phi[i_face][q][i] = phase.gradient(i, q);
+              }
             reinit_navier_stokes_face(i_face,
                                       *active_fe_face_values,
                                       source_terms,
@@ -1710,12 +1797,31 @@ namespace NavierStokesScratch
     std::vector<double> derivative_dynamic_viscosity_wrt_tracer;
 
     // Tracer on current and fixed (reference) mesh
-    std::vector<double>              tracer_values;
-    std::vector<double>              tracer_time_derivatives;
-    std::vector<Tensor<1, dim>>      tracer_gradients;
-    std::vector<double>              tracer_values_fixed;
-    std::vector<Tensor<1, dim>>      tracer_gradients_fixed;
-    std::vector<std::vector<double>> previous_tracer_values;
+    std::vector<double> tracer_values;
+    // Profile correction (quasi-incompressible only, empty otherwise): the
+    // amplitude, atanh of the nodal phase values, the flux C at each
+    // quadrature point and its derivative with respect to each phase dof.
+    double profile_correction_coefficient = 0.;
+    const CahnHilliard::ProfileCorrectionStrainScaling<dim> *profile_strain =
+      nullptr;
+    std::vector<Tensor<1, dim>>      previous_profile_gradients;
+    std::vector<Tensor<2, dim>>      previous_profile_hessians;
+    std::vector<double>              profile_divergence;
+    std::vector<std::vector<double>> profile_divergence_variation;
+    bool                             profile_correction_one_sided = false;
+    std::vector<CahnHilliard::ProfileInverse> profile_nodal_inverse;
+    std::vector<Tensor<1, dim>>               profile_correction_flux;
+    std::vector<std::vector<Tensor<1, dim>>>  profile_flux_variation;
+    std::vector<double>                       tracer_time_derivatives;
+    std::vector<Tensor<1, dim>>               tracer_gradients;
+    std::vector<double>                       tracer_values_fixed;
+    std::vector<Tensor<1, dim>>               tracer_gradients_fixed;
+    std::vector<std::vector<double>>          previous_tracer_values;
+    // Phase derivatives needed by the CSS strong and boundary residuals.
+    std::vector<Tensor<2, dim>>                           tracer_hessians;
+    std::vector<std::vector<Tensor<2, dim>>>              hessian_shape_phi;
+    std::vector<std::vector<Tensor<1, dim>>>              face_tracer_gradients;
+    std::vector<std::vector<std::vector<Tensor<1, dim>>>> face_grad_shape_phi;
     // Potential on current mesh
     std::vector<double>         potential_values;
     std::vector<Tensor<1, dim>> potential_gradients;

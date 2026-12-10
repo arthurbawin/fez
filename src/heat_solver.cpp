@@ -844,6 +844,11 @@ void HeatSolver<dim>::compute_riemannian_metric()
 template <int dim>
 void HeatSolver<dim>::compute_error_estimate()
 {
+  using Strategy = Parameters::Mesh::Adaptation::TreeAMR::RefinementStrategy;
+  const auto strategy = param.mesh.adaptation.tree_amr.refinement_strategy;
+  AssertThrow(strategy != Strategy::InterfaceBand &&
+                strategy != Strategy::InterfaceBandKelly,
+              ExcMessage("Interface-band refinement requires a phase tracer."));
   TimerOutput::Scope t(computing_timer, "Compute Kelly error estimate");
 
   temperature_error_on_cells.reinit(triangulation->n_active_cells());

@@ -55,10 +55,14 @@ namespace PostProcessingTools
   template <int dim>
   MobilityPostProcessor<dim>::MobilityPostProcessor(
     const ComponentOrdering             &ordering,
-    const Parameters::CahnHilliard<dim> &cahn_hilliard)
+    const Parameters::CahnHilliard<dim> &cahn_hilliard,
+    const double                         rho0,
+    const double                         rho1)
     : DataPostprocessorScalar<dim>("mobility", update_values)
     , phi_lower(ordering.phi_lower)
     , cahn_hilliard(cahn_hilliard)
+    , rho0(rho0)
+    , rho1(rho1)
   {
     Assert(phi_lower != numbers::invalid_unsigned_int,
            ExcMessage("Cannot postprocess the mobility because this solver "
@@ -78,7 +82,7 @@ namespace PostProcessingTools
       AssertDimension(computed_quantities[p].size(), 1);
       computed_quantities[p][0] =
         CahnHilliard::evaluate_mobility(
-          cahn_hilliard, input_data.solution_values[p][phi_lower])
+          cahn_hilliard, input_data.solution_values[p][phi_lower], rho0, rho1)
           .value;
     }
   }

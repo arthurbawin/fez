@@ -31,7 +31,9 @@ end
 subsection Nonlinear solver
   set tolerance = 1e-10
   set max_iterations = 40
-  set enable_line_search = true
+  subsection Line search
+    set enable = true
+  end
   set analytic_jacobian = true
 end
 subsection Linear solver

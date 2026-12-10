@@ -111,10 +111,23 @@ void test()
       s.velocity_gradient[i][j] = 0.15 + 0.11 * i - 0.09 * j;
   }
   const auto basis = jet_basis<dim>();
-  for (const std::string law : {"constant", "degenerate_absolute"})
+  for (const std::string law : {"constant",
+                                "degenerate_absolute",
+                                "density_compensated",
+                                "degenerate_compensated"})
   {
+    const bool compensated =
+      law == "density_compensated" || law == "degenerate_compensated";
     prm.enter_subsection("Cahn Hilliard");
-    prm.set("mobility model", law);
+    prm.set("mobility model",
+            law == "density_compensated"    ? "constant" :
+            law == "degenerate_compensated" ? "degenerate_absolute" :
+                                              law);
+    prm.set("enable density mobility compensation",
+            compensated ? "true" : "false");
+    prm.set("density mobility compensation cap",
+            law == "degenerate_compensated" ? "1000" : "2.5e5");
+    prm.set("mobility", law == "density_compensated" ? "6.1e-5" : "1.");
     prm.leave_subsection();
     param.read_parameters(prm);
     for (const auto rho : std::array<std::array<double, 2>, 3>{
@@ -127,7 +140,9 @@ void test()
                 std::vector<double>{1. / 0.017 + 1. / 0.043,
                                     -1. / 0.017 - 1. / 0.026,
                                     0.017 / (0.026 * 0.043)}})
+            for (const bool mass_continuity : {false, true})
           {
+            param.quasi_incompressible_mass_continuity = mass_continuity;
             s.phase              = phi;
             const auto make_data = [&](const Field<dim> &a) {
               return make_point_data(param,
@@ -159,21 +174,26 @@ void test()
                   return residual(a, t, make_data(a));
                 };
                 const double h = 1e-3;
-                const double fd =
-                  (-f(2. * h) + 8. * f(h) - 8. * f(-h) + f(-2. * h)) /
-                  (12. * h);
+                // Sixth-order differences resolve the steep inverse-density
+                // law without shrinking h and amplifying cancellation.
+                const double fd = (f(3. * h) - 9. * f(2. * h) + 45. * f(h) -
+                                   45. * f(-h) + 9. * f(-2. * h) - f(-3. * h)) /
+                                  (60. * h);
                 check(jacobian(s, t, z, data), fd);
               }
           }
   }
-  deallog << "dim " << dim
-          << ": BDF1/BDF2 constant/variable-step Jacobians, two mobility laws, "
-             "equal/unequal densities and extensions OK"
-          << std::endl;
+  param.quasi_incompressible_mass_continuity = false;
+  deallog
+    << "dim " << dim
+    << ": BDF1/BDF2 constant/variable-step Jacobians, four mobility laws, "
+       "equal/unequal densities and extensions OK"
+    << std::endl;
 
   // Stabilization terms: exact Jacobian against finite differences, with
-  // nonzero second derivatives, sources, both mobility laws, density ratios
-  // 1000 in both directions, clipped phases, BDF1 and BDF2.
+  // nonzero second derivatives, sources, all four mobility laws, density
+  // ratios 1000 in both directions, clipped phases, BDF1 and BDF2. Every
+  // mobility parameter is set here, independently of the loops above.
   {
     Field<dim> a0 = s;
     for (unsigned int i = 0; i < dim; ++i)
@@ -184,10 +204,23 @@ void test()
     a0.pressure_laplacian  = 0.8;
     a0.potential_laplacian = -0.6;
     const auto stabilization_basis = jet_basis<dim>(true);
-    for (const std::string law : {"constant", "degenerate_absolute"})
+    for (const std::string law : {"constant",
+                                  "degenerate_absolute",
+                                  "density_compensated",
+                                  "degenerate_compensated"})
     {
+      const bool compensated =
+        law == "density_compensated" || law == "degenerate_compensated";
       prm.enter_subsection("Cahn Hilliard");
-      prm.set("mobility model", law);
+      prm.set("mobility model",
+              law == "density_compensated"    ? "constant" :
+              law == "degenerate_compensated" ? "degenerate_absolute" :
+                                                law);
+      prm.set("enable density mobility compensation",
+              compensated ? "true" : "false");
+      prm.set("density mobility compensation cap",
+              law == "degenerate_compensated" ? "1000" : "2.5e5");
+      prm.set("mobility", law == "density_compensated" ? "6.1e-5" : "1.");
       prm.leave_subsection();
       param.read_parameters(prm);
       for (const auto rho : std::array<std::array<double, 2>, 2>{
@@ -235,7 +268,10 @@ void test()
                                                 strong_residuals(a, da),
                                                 da);
                 };
-                const double h = 1e-3;
+                // The compensation (rho_bar/rho~)^2 has large high-order
+                // derivatives near the light phase: the O(h^4) error of this
+                // stencil is ~3e-7 at h = 1e-3 and ~1e-9 at h = 2.5e-4.
+                const double h = 2.5e-4;
                 const double fd =
                   (-f(2. * h) + 8. * f(h) - 8. * f(-h) + f(-2. * h)) /
                   (12. * h);
@@ -243,10 +279,43 @@ void test()
               }
             }
           }
+
+      // The Galerkin derivatives of eta~ and M jump at phi = +-1, but the
+      // stabilized residual must stay continuous there: otherwise Newton
+      // stalls wherever an overshoot crosses |phi| = 1.
+      for (const auto rho : std::array<std::array<double, 2>, 2>{
+             {{{1000., 1.}}, {{1., 1000.}}}})
+        for (const double corner : {-1., 1.})
+        {
+          const auto residual_at = [&](const double phi, const Field<dim> &t) {
+            Field<dim> a = a0;
+            a.phase      = phi;
+            auto d       = make_point_data(param,
+                                     rho[0],
+                                     rho[1],
+                                     1.3,
+                                     0.07,
+                                     {1. / 0.017, -1. / 0.017},
+                                     phi,
+                                     0.1,
+                                     old_v,
+                                     body);
+            d.momentum_stabilization = true;
+            d.phase_stabilization    = true;
+            d.mass_consistency       = true;
+            d.tau_momentum           = 3.e-3;
+            d.tau_phase              = 7.e-3;
+            return stabilization_residual(a, t, strong_residuals(a, d), d);
+          };
+          for (const auto &t : stabilization_basis)
+            check(residual_at(corner + 1e-12, t),
+                  residual_at(corner - 1e-12, t),
+                  1e-8);
+        }
     }
     deallog << "dim " << dim
             << ": stabilized Jacobian (SUPG, PSPG, mass consistency, phase "
-               "SUPG) OK"
+               "SUPG) and continuity at |phi| = 1 OK"
             << std::endl;
 
     // beta (phase row) - rho_bar (continuity row), tested with w (gradient
@@ -418,13 +487,14 @@ void test()
   {
     prm.enter_subsection("Cahn Hilliard");
     prm.set("mobility model", "degenerate_absolute");
+    prm.set("enable density mobility compensation", "false");
     prm.set("degenerate absolute mobility prefactor",
             std::to_string(prefactor));
     prm.leave_subsection();
     param.read_parameters(prm);
     for (const double phi : {-1., -0.6, 0., 0.7, 1.})
     {
-      const auto a = CahnHilliard::evaluate_mobility(param, phi);
+      const auto a = CahnHilliard::evaluate_mobility(param, phi, 1000., 1.);
       check(a.value, prefactor * 0.07 * 0.07 * std::abs(1. - phi * phi));
       if (std::abs(phi) == 1. || prefactor == 0.)
       {
@@ -437,6 +507,101 @@ void test()
   }
   deallog << "dim " << dim
           << ": degenerate mobility prefactor and pure phases OK" << std::endl;
+
+  // Check the capped compensation, clipped density extensions and both
+  // derivatives independently of the assembled Jacobian.
+  prm.enter_subsection("Cahn Hilliard");
+  prm.set("mobility model", "constant");
+  prm.set("mobility", "6.1e-5");
+  prm.set("enable density mobility compensation", "true");
+  prm.set("density mobility compensation cap", "2.5e5");
+  prm.leave_subsection();
+  param.read_parameters(prm);
+  const auto evaluate = [&](const double phi) {
+    return CahnHilliard::evaluate_mobility(param, phi, 1000., 1.);
+  };
+  for (const double phi : {-1.2, -1., -0.9, 0., 0.8, 1., 1.2})
+  {
+    const double rho =
+      CahnHilliard::linear_mixing(CahnHilliard::tracer_limiter(phi), 1000., 1.);
+    const double factor = std::min(std::pow(500.5 / rho, 2), 2.5e5);
+    const auto   a      = evaluate(phi);
+    check(a.value, 6.1e-5 * factor);
+    if (factor < 2.5e5)
+      check(a.value * std::pow(rho / 500.5, 2), 6.1e-5, 1e-12);
+    if (std::abs(phi) > 1. || factor == 2.5e5)
+    {
+      check(a.first_derivative, 0.);
+      check(a.second_derivative, 0.);
+    }
+    if (std::abs(phi) != 1.)
+    {
+      const double h = 1e-5;
+      check(a.first_derivative,
+            (-evaluate(phi + 2. * h).value + 8. * evaluate(phi + h).value -
+             8. * evaluate(phi - h).value + evaluate(phi - 2. * h).value) /
+              (12. * h));
+      check(a.second_derivative,
+            (-evaluate(phi + 2. * h).first_derivative +
+             8. * evaluate(phi + h).first_derivative -
+             8. * evaluate(phi - h).first_derivative +
+             evaluate(phi - 2. * h).first_derivative) /
+              (12. * h));
+    }
+  }
+  check(evaluate(-1.).value, 15.25);
+  check(evaluate(1.).value, 6.1e-5 * std::pow(500.5 / 1000., 2), 1e-12);
+  check(CahnHilliard::evaluate_mobility(param, 0.3, 10., 10.).value,
+        6.1e-5,
+        1e-12);
+  // At the cap kink use the capped derivative, even inside [-1, 1].
+  param.density_mobility_compensation_cap = 1.;
+  check(evaluate(0.).first_derivative, 0.);
+  check(evaluate(0.).second_derivative, 0.);
+  deallog << "dim " << dim
+          << ": capped density mobility compensation and derivatives OK"
+          << std::endl;
+
+  param.mobility_model =
+    Parameters::CahnHilliard<dim>::MobilityModel::degenerate_absolute;
+  param.degenerate_absolute_mobility_prefactor = 0.1;
+  param.epsilon_interface                      = 7.81e-3;
+  param.density_mobility_compensation_cap      = 1000.;
+  const double amplitude                       = 0.1 * std::pow(7.81e-3, 2);
+  for (const double phi : {-1.2, -1., -0.98, -0.8, 0., 0.8, 1., 1.2})
+  {
+    const double rho =
+      CahnHilliard::linear_mixing(CahnHilliard::tracer_limiter(phi), 1000., 1.);
+    const auto a = evaluate(phi);
+    check(a.value,
+          amplitude * std::abs(1. - phi * phi) *
+            std::min(std::pow(500.5 / rho, 2), 1000.),
+          1e-12);
+    if (std::abs(phi) == 1.)
+    {
+      check(a.value, 0.);
+      continue;
+    }
+    const double h = 1e-5;
+    check(a.first_derivative,
+          (-evaluate(phi + 2. * h).value + 8. * evaluate(phi + h).value -
+           8. * evaluate(phi - h).value + evaluate(phi - 2. * h).value) /
+            (12. * h));
+    check(a.second_derivative,
+          (-evaluate(phi + 2. * h).first_derivative +
+           8. * evaluate(phi + h).first_derivative -
+           8. * evaluate(phi - h).first_derivative +
+           evaluate(phi - 2. * h).first_derivative) /
+            (12. * h));
+  }
+  // Capping the multiplier must retain the derivatives of the base law.
+  check(evaluate(-0.98).first_derivative,
+        -2. * amplitude * -0.98 * 1000.,
+        1e-12);
+  check(evaluate(-0.98).second_derivative, -2. * amplitude * 1000., 1e-12);
+  deallog << "dim " << dim
+          << ": degenerate mobility with capped density compensation OK"
+          << std::endl;
 }
 
 int main()

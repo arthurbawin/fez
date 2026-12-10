@@ -28,6 +28,12 @@ class PostProcessingHandler;
 /**
  * Collection of utilities for post-processing.
  */
+namespace CahnHilliard
+{
+  template <int dim>
+  class ProfileCorrectionStrainScaling;
+}
+
 namespace PostProcessingTools
 {
   using namespace dealii;
@@ -37,7 +43,8 @@ namespace PostProcessingTools
    * integrated over the domain or over one phase:
    *
    *   kinetic       = rho~(phi) |v|^2 / 2,
-   *   bulk          = sigma~/eps (phi^2 - 1)^2 / 4,
+   *   bulk          = sigma~/eps (phi^2 - 1)^2 / 4, plus the optional
+   *                   nodal lumped lower-bound penalty,
    *   gradient      = sigma~ eps |grad phi|^2 / 2,
    *   gravitational = -rho(phi) g.x.
    */
@@ -83,7 +90,7 @@ namespace PostProcessingTools
       // int rho~(phi)
       PositiveMass,
       KineticEnergy,
-      // bulk + gradient energy
+      // Bulk + gradient + optional nodal penalty energy
       InterfacialEnergy,
       GravitationalEnergy,
       // int 2 eta~ |dev(D v)|^2
@@ -131,6 +138,14 @@ namespace PostProcessingTools
       BDF2GradientIdentityResidual,
       BulkEnergy,
       GradientEnergy,
+      PenaltyEnergy,
+      PenaltyTemporalPower,
+      PenaltyNumericalLoss,
+      CapillaryPower,
+      // Profile correction: work int C.(grad mu + alpha grad p), which
+      // enters the energy balance like the capillary power, and |C|^2.
+      ProfileCorrectionWork,
+      ProfileCorrectionFluxNormSquared,
       IntegralCount
     };
     std::array<double, IntegralCount> sums{};
@@ -138,6 +153,10 @@ namespace PostProcessingTools
     std::array<CHNSEnergyComponents, 2> phase_energy{};
     // Extrema of phi over the quadrature points
     double phi_min = 0., phi_max = 0.;
+    bool   laplace_beltrami      = false;
+    bool   nodal_penalty_enabled = false;
+    bool   profile_correction    = false;
+    double phi_min_nodal = 0., phi_max_nodal = 0.;
 
     double total_energy() const
     {
@@ -159,9 +178,11 @@ namespace PostProcessingTools
     const DoFHandler<dim>                     &dof_handler,
     const Mapping<dim>                        &mapping,
     const Quadrature<dim>                     &quadrature,
+    const Quadrature<dim - 1>                 &face_quadrature,
     const VectorType                          &solution,
     const std::vector<VectorType>             &previous_solutions,
-    const TimeHandler                         &time_handler);
+    const TimeHandler                         &time_handler,
+    const CahnHilliard::ProfileCorrectionStrainScaling<dim> *strain_scaling = nullptr);
 
   /**
    * Small specialization of deal.II's DataOutFaces to output a single boundary.

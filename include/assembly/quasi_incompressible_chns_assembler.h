@@ -3,6 +3,7 @@
 
 #include <assembly/assembler.h>
 #include <cahn_hilliard.h>
+#include <chns_surface_tension.h>
 #include <deal.II/base/symmetric_tensor.h>
 #include <deal.II/base/tensor.h>
 #include <parameter_reader.h>
@@ -68,6 +69,36 @@ namespace Assembly
      * residuals of the momentum and phase equations. It is consistent, but
      * the discrete energy identity above then holds only up to the work of
      * these terms.
+     *
+     * Optional profile correction (chns_profile_correction.h): J is replaced
+     * by J + C in the continuity and phase rows. The energy identity then
+     * contains the work dt (C, grad mu + alpha grad p). Two variants:
+     * - reconstructed: C is evaluated on the nodal tanh reconstruction of
+     *   phi. It is incompatible with the tracer SUPG, whose strong residual
+     *   would need div C.
+     * - enhanced (subsection "profile correction"): C is the regularized
+     *   flux evaluated on phi_h itself, with an optional frozen normal and
+     *   strain scaling. The tracer SUPG residual then contains -div C.
+     *
+     * Combining the phase and continuity rows gives
+     * Dphi/Dt = (rho/rho_bar) div(J + C): in the light phase the correction is
+     * throttled like J (rho/rho_bar = 0.002 in the gas at a density ratio of
+     * 1000). With "in continuity = false" (enhanced correction with frozen
+     * normal), C enters the phase row only:
+     *
+     *   continuity: -(div v, q) - alpha (J, grad q) = 0,
+     *   phase:      ((phi - phi^n)/dt, psi) - (phi v, grad psi)
+     *               + (J + C, grad psi) = 0,
+     *
+     * so that Dphi/Dt = (rho/rho_bar) div J + div C. beta (phase) + rho_bar
+     * (continuity) then gives d rho/dt + div(rho v - beta C) = 0, beta =
+     * rho'(phi): the momentum is convected by this mass flux in skew form,
+     *
+     *   - beta/2 [((grad v) C, z) - ((grad z) C, v)],
+     *
+     * which does no work on v. The energy identity contains the work
+     * dt (C, grad mu - beta g) instead of dt (C, grad mu + alpha grad p).
+     * The physical flux J and its coupling are unchanged.
      */
     namespace EnergyStable
     {
@@ -94,6 +125,11 @@ namespace Assembly
         Tensor<1, dim> velocity_grad_div   = {};
         double         pressure_laplacian  = 0.;
         double         potential_laplacian = 0.;
+        Tensor<2, dim> phase_hessian       = {};
+        // Directions only: variation of the profile correction flux C along
+        // this shape function (zero without profile correction).
+        Tensor<1, dim> profile_flux_variation       = {};
+        double         profile_divergence_variation = 0.;
       };
 
       /**
@@ -124,6 +160,9 @@ namespace Assembly
       {
         // Affine density rho(phi) and its derivative.
         double density, density_derivative;
+        // TEST ONLY: mass-balance continuity row, see residual().
+        bool   mass_continuity = false;
+        double mean_density    = 1.;
         // Positive extension rho~(phi), its derivative, and rho~(phi^n).
         double positive_density, positive_density_derivative,
           old_positive_density;
@@ -131,7 +170,15 @@ namespace Assembly
         double viscosity, viscosity_derivative;
         double mobility, mobility_derivative;
         double mobility_second_derivative = 0.;
+        // Continuous extensions of eta~' and M' outside [-1, 1], and the
+        // derivative of the latter, used by the strong residuals only (see
+        // strong_residual_mobility_derivatives()).
+        double strong_viscosity_derivative       = 0.;
+        double strong_mobility_derivative        = 0.;
+        double strong_mobility_second_derivative = 0.;
         double alpha;
+        // Physical sigma in the CSS representation, zero for Korteweg.
+        double css_sigma = 0.;
         // Leading BDF coefficient (1/dt for BDF1).
         double c0;
         double well_coefficient, gradient_coefficient;
@@ -143,12 +190,78 @@ namespace Assembly
         Tensor<1, dim> weighted_velocity_history;
         Tensor<1, dim> old_velocity, body_force, source_velocity;
         double source_pressure = 0., source_phase = 0., source_potential = 0.;
+        // Profile correction flux C at the current state, added to J in the
+        // phase and continuity rows (zero without profile correction).
+        Tensor<1, dim> profile_flux       = {};
+        double         profile_divergence = 0.;
+        // False: C in the phase row only, see residual().
+        bool profile_flux_in_continuity = true;
         // Residual-based stabilization, see stabilization_residual(). The
         // parameters tau are data: the assembler evaluates them at t^n.
-        bool   momentum_stabilization = false, phase_stabilization = false,
+        bool momentum_stabilization = false, phase_stabilization = false,
              mass_consistency = false;
         double tau_momentum = 0., tau_phase = 0.;
       };
+
+      /**
+       * Mobility derivatives for the strong phase residual of the
+       * stabilization: M' evaluated at clip(phi) with the derivative from
+       * inside [-1, 1] (polynomial branch m0 eps^2 (1 - phi^2) of the
+       * degenerate law), and the derivative of that function with respect to
+       * phi, i.e. M''(clip(phi)) clip'(phi).
+       *
+       * The Galerkin derivative of M jumps at phi = +-1 (sign change of the
+       * degenerate law, zero slope of the clipped compensation). In the
+       * Galerkin form it only enters the Jacobian, but the strong residual
+       * contains M' itself: a jump there makes the stabilized residual a
+       * discontinuous function of the unknowns wherever an overshoot crosses
+       * |phi| = 1, which stalls Newton. Inside [-1, 1] both derivatives
+       * coincide, so the stabilization stays consistent. A density
+       * compensation cap still makes M' jump where it activates.
+       */
+      template <int dim>
+      CahnHilliard::MobilityEvaluation strong_residual_mobility_derivatives(
+        const Parameters::CahnHilliard<dim> &param,
+        const double                         phase,
+        const double                         rho0,
+        const double                         rho1)
+      {
+        using MobilityModel =
+          typename Parameters::CahnHilliard<dim>::MobilityModel;
+        const double clipped = CahnHilliard::tracer_limiter(phase);
+        double       value = param.mobility, first = 0., second = 0.;
+        if (param.mobility_model == MobilityModel::degenerate_absolute)
+        {
+          const double amplitude =
+            param.degenerate_absolute_mobility_prefactor *
+            param.epsilon_interface * param.epsilon_interface;
+          value  = amplitude * (1. - clipped * clipped);
+          first  = -2. * amplitude * clipped;
+          second = -2. * amplitude;
+        }
+        if (param.enable_density_mobility_compensation)
+        {
+          const double rho   = CahnHilliard::linear_mixing(clipped, rho0, rho1);
+          const double ratio = (0.5 * (rho0 + rho1)) / rho;
+          const double factor = ratio * ratio;
+          if (factor >= param.density_mobility_compensation_cap)
+          {
+            first *= param.density_mobility_compensation_cap;
+            second *= param.density_mobility_compensation_cap;
+          }
+          else
+          {
+            const double slope = 0.5 * (rho0 - rho1) / rho;
+            second             = factor *
+                     (second - 4. * first * slope + 6. * value * slope * slope);
+            first = factor * (first - 2. * value * slope);
+            value *= factor;
+          }
+        }
+        return {value,
+                first,
+                second * CahnHilliard::tracer_limiter_derivative(phase, true)};
+      }
 
       template <int dim>
       PointData<dim> make_point_data(const Parameters::CahnHilliard<dim> &param,
@@ -169,8 +282,12 @@ namespace Assembly
           ExcMessage(
             "Quasi-incompressible CHNS expects BDF1/BDF2 coefficients."));
         PointData<dim> d;
+        if (CahnHilliard::uses_laplace_beltrami(param))
+          d.css_sigma = param.surface_tension;
         d.density            = CahnHilliard::linear_mixing(phase, rho0, rho1);
         d.density_derivative = 0.5 * (rho0 - rho1);
+        d.mass_continuity    = param.quasi_incompressible_mass_continuity;
+        d.mean_density       = 0.5 * (rho0 + rho1);
         const double clipped = CahnHilliard::tracer_limiter(phase);
         const double clip_derivative =
           CahnHilliard::tracer_limiter_derivative(phase, true);
@@ -182,16 +299,23 @@ namespace Assembly
                                       rho1);
         d.viscosity = CahnHilliard::linear_mixing(clipped, eta0, eta1);
         d.viscosity_derivative = 0.5 * (eta0 - eta1) * clip_derivative;
-        const auto mobility    = CahnHilliard::evaluate_mobility(param, phase);
+        const auto mobility =
+          CahnHilliard::evaluate_mobility(param, phase, rho0, rho1);
         AssertThrow(
           mobility.value >= 0.,
           ExcMessage("Quasi-incompressible CHNS requires non-negative mobility "
                      "at every quadrature point, including overshoots."));
-        d.mobility            = mobility.value;
-        d.mobility_derivative = mobility.first_derivative;
+        d.mobility                   = mobility.value;
+        d.mobility_derivative        = mobility.first_derivative;
         d.mobility_second_derivative = mobility.second_derivative;
-        d.alpha               = (rho1 - rho0) / (rho0 + rho1);
-        d.c0                  = coefficients[0];
+        // eta~' without the clip factor: constant, hence continuous.
+        d.strong_viscosity_derivative = 0.5 * (eta0 - eta1);
+        const auto strong_mobility =
+          strong_residual_mobility_derivatives(param, phase, rho0, rho1);
+        d.strong_mobility_derivative        = strong_mobility.first_derivative;
+        d.strong_mobility_second_derivative = strong_mobility.second_derivative;
+        d.alpha                             = (rho1 - rho0) / (rho0 + rho1);
+        d.c0                                = coefficients[0];
         // The third coefficient is zero during the BDF1 startup of a BDF2
         // run, even though two history vectors are allocated.
         d.second_order  = coefficients.size() == 3 && coefficients[2] != 0.;
@@ -261,8 +385,11 @@ namespace Assembly
         const auto  &v     = s.velocity;
         const double div_v = trace(s.velocity_gradient);
         const double div_w = trace(t.velocity_gradient);
-        const auto   flux =
-          d.mobility * (s.potential_gradient + d.alpha * s.pressure_gradient);
+        // J + C: the profile correction shares both flux rows, so the affine
+        // density rho = rho_bar + beta phi stays locally conserved.
+        const auto flux =
+          d.mobility * (s.potential_gradient + d.alpha * s.pressure_gradient) +
+          d.profile_flux;
 
         // Momentum
         double r = (inertia(v, d) - d.density * d.body_force +
@@ -276,10 +403,42 @@ namespace Assembly
                               symmetrize(t.velocity_gradient)) -
              (2. / dim) * d.viscosity * div_v * div_w;
         r -= s.pressure * div_w;
+        if (d.css_sigma != 0.)
+          r += s.potential * (s.phase_gradient * t.velocity) +
+               scalar_product(CHNSSurfaceTension::stress(s.phase_gradient,
+                                                         d.css_sigma),
+                              t.velocity_gradient);
+        if (!d.profile_flux_in_continuity)
+          // C in the phase row only: the mass flux is rho v - rho'(phi) C.
+          // Skew convection by the relative part -rho'(phi) C, which does no
+          // work on v (rho'(phi) is constant for the affine density).
+          r -= 0.5 * d.density_derivative *
+               ((s.velocity_gradient * d.profile_flux) * t.velocity -
+                (t.velocity_gradient * d.profile_flux) * v);
 
         // Continuity
-        r += (-div_v + d.source_pressure) * t.pressure -
-             d.alpha * (flux * t.pressure_gradient);
+        if (d.mass_continuity)
+          // TEST ONLY: -(1/rho_bar) (d rho/dt + div(rho v), q), with the BDF
+          // derivative of the affine density (sum_i c_i = 0) and the
+          // non-integrated convective term. Same sign and scale as the
+          // default row, so the Stokes block and PSPG are unchanged.
+          r += (-(d.density_derivative * (d.c0 * s.phase + d.phase_history) +
+                  d.density * div_v +
+                  d.density_derivative * (v * s.phase_gradient)) /
+                  d.mean_density +
+                d.source_pressure) *
+               t.pressure;
+        else if (d.profile_flux_in_continuity)
+          r += (-div_v + d.source_pressure) * t.pressure -
+               d.alpha * (flux * t.pressure_gradient);
+        else
+        {
+          // J only: C does not dilate the mixture.
+          const Tensor<1, dim> chemical_flux =
+            d.mobility * (s.potential_gradient + d.alpha * s.pressure_gradient);
+          r += (-div_v + d.source_pressure) * t.pressure -
+               d.alpha * (chemical_flux * t.pressure_gradient);
+        }
 
         // Phase
         r += (d.c0 * s.phase + d.phase_history + d.source_phase) * t.phase -
@@ -317,7 +476,8 @@ namespace Assembly
         const auto   dflux =
           d.mobility_derivative * z.phase *
             (s.potential_gradient + d.alpha * s.pressure_gradient) +
-          d.mobility * (z.potential_gradient + d.alpha * z.pressure_gradient);
+          d.mobility * (z.potential_gradient + d.alpha * z.pressure_gradient) +
+          z.profile_flux_variation;
         const auto dinertia =
           d.second_order ?
             d.c0 * d.positive_density * dv +
@@ -348,9 +508,40 @@ namespace Assembly
                               symmetrize(t.velocity_gradient)) -
              (2. / dim) * (deta * div_v + d.viscosity * div_dv) * div_w;
         r -= z.pressure * div_w;
+        if (d.css_sigma != 0.)
+          r +=
+            (z.potential * s.phase_gradient + s.potential * z.phase_gradient) *
+              t.velocity +
+            scalar_product(CHNSSurfaceTension::stress_variation(
+                             s.phase_gradient, z.phase_gradient, d.css_sigma),
+                           t.velocity_gradient);
+        if (!d.profile_flux_in_continuity)
+          // Relative convection by -rho'(phi) C, see residual().
+          r -= 0.5 * d.density_derivative *
+               ((z.velocity_gradient * d.profile_flux +
+                 s.velocity_gradient * z.profile_flux_variation) *
+                  t.velocity -
+                (t.velocity_gradient * z.profile_flux_variation) * v -
+                (t.velocity_gradient * d.profile_flux) * dv);
 
         // Continuity
-        r -= div_dv * t.pressure + d.alpha * (dflux * t.pressure_gradient);
+        if (d.mass_continuity)
+          r -= (d.density_derivative *
+                  (d.c0 * z.phase + z.phase * div_v + dv * s.phase_gradient +
+                   v * z.phase_gradient) +
+                d.density * div_dv) /
+               d.mean_density * t.pressure;
+        else if (d.profile_flux_in_continuity)
+          r -= div_dv * t.pressure + d.alpha * (dflux * t.pressure_gradient);
+        else
+        {
+          const Tensor<1, dim> chemical_dflux =
+            d.mobility_derivative * z.phase *
+              (s.potential_gradient + d.alpha * s.pressure_gradient) +
+            d.mobility * (z.potential_gradient + d.alpha * z.pressure_gradient);
+          r -= div_dv * t.pressure +
+               d.alpha * (chemical_dflux * t.pressure_gradient);
+        }
 
         // Phase
         r += d.c0 * z.phase * t.phase -
@@ -393,6 +584,13 @@ namespace Assembly
        *
        * On simplices, lap p = 0 for a P1 pressure and lap mu = 0 for a P1
        * potential.
+       *
+       * eta~' and M' multiply grad phi here, so their jumps at phi = +-1
+       * would make R a discontinuous function of the unknowns. They are
+       * replaced by continuous extensions that coincide with them inside
+       * [-1, 1]: eta' = (eta_0 - eta_1)/2 and M'(clip(phi)), see
+       * strong_residual_mobility_derivatives(). eta~ and M, which are
+       * continuous, keep their Galerkin values.
        */
       template <int dim>
       StrongResiduals<dim> strong_residuals(const Field<dim>     &s,
@@ -406,43 +604,50 @@ namespace Assembly
         const auto w = s.potential_gradient + d.alpha * s.pressure_gradient;
 
         StrongResiduals<dim> R;
-        R.momentum =
-          inertia(v, d) + d.density * (s.velocity_gradient * v) +
-          0.5 *
-            (d.density * div_v +
-             d.density_derivative * (v * s.phase_gradient)) *
-            v -
-          d.viscosity *
-            (s.velocity_laplacian + (1. - 2. / dim) * s.velocity_grad_div) -
-          2. * d.viscosity_derivative * (deviatoric_strain * s.phase_gradient) +
-          s.pressure_gradient + s.phase * s.potential_gradient -
-          d.density * d.body_force + d.source_velocity;
-        R.phase =
-          d.c0 * s.phase + d.phase_history + v * s.phase_gradient +
-          s.phase * div_v - d.mobility_derivative * (s.phase_gradient * w) -
-          d.mobility *
-            (s.potential_laplacian + d.alpha * s.pressure_laplacian) +
-          d.source_phase;
+        R.momentum = inertia(v, d) + d.density * (s.velocity_gradient * v) +
+                     0.5 *
+                       (d.density * div_v +
+                        d.density_derivative * (v * s.phase_gradient)) *
+                       v -
+                     d.viscosity * (s.velocity_laplacian +
+                                    (1. - 2. / dim) * s.velocity_grad_div) -
+                     2. * d.strong_viscosity_derivative *
+                       (deviatoric_strain * s.phase_gradient) +
+                     s.pressure_gradient + s.phase * s.potential_gradient -
+                     d.density * d.body_force + d.source_velocity;
+        if (d.css_sigma != 0. && d.momentum_stabilization)
+          R.momentum += s.potential * s.phase_gradient -
+                        CHNSSurfaceTension::force(s.phase_gradient,
+                                                  s.phase_hessian,
+                                                  d.css_sigma);
+        R.phase = d.c0 * s.phase + d.phase_history + v * s.phase_gradient +
+                  s.phase * div_v -
+                  d.strong_mobility_derivative * (s.phase_gradient * w) -
+                  d.mobility *
+                    (s.potential_laplacian + d.alpha * s.pressure_laplacian) +
+                  d.source_phase - d.profile_divergence;
         return R;
       }
 
       /**
        * Gateaux derivative of strong_residuals() at @p s in the direction
        * @p z. rho~ and eta~ are piecewise linear in phi (zero second
-       * derivative); M'' enters through div J.
+       * derivative) and the extension of eta' is constant; M'' enters
+       * through div J. The Galerkin derivatives (deta, M') multiply the
+       * continuous coefficients eta~ and M, the extensions differentiate
+       * the terms of strong_residuals() that use them.
        */
       template <int dim>
-      StrongResiduals<dim>
-      strong_residuals_derivative(const Field<dim>     &s,
-                                  const Field<dim>     &z,
-                                  const PointData<dim> &d)
+      StrongResiduals<dim> strong_residuals_derivative(const Field<dim>     &s,
+                                                       const Field<dim>     &z,
+                                                       const PointData<dim> &d)
       {
-        const auto  &v      = s.velocity;
-        const auto  &dv     = z.velocity;
-        const double div_v  = trace(s.velocity_gradient);
-        const double div_dv = trace(z.velocity_gradient);
-        const double drho   = d.density_derivative * z.phase;
-        const double deta   = d.viscosity_derivative * z.phase;
+        const auto  &v        = s.velocity;
+        const auto  &dv       = z.velocity;
+        const double div_v    = trace(s.velocity_gradient);
+        const double div_dv   = trace(z.velocity_gradient);
+        const double drho     = d.density_derivative * z.phase;
+        const double deta     = d.viscosity_derivative * z.phase;
         const auto   identity = unit_symmetric_tensor<dim>();
         const auto   deviatoric_strain =
           symmetrize(s.velocity_gradient) - (div_v / dim) * identity;
@@ -452,8 +657,7 @@ namespace Assembly
           d.density * div_v + d.density_derivative * (v * s.phase_gradient);
         const double dmass_flux_divergence =
           drho * div_v + d.density * div_dv +
-          d.density_derivative *
-            (dv * s.phase_gradient + v * z.phase_gradient);
+          d.density_derivative * (dv * s.phase_gradient + v * z.phase_gradient);
         const auto w  = s.potential_gradient + d.alpha * s.pressure_gradient;
         const auto dw = z.potential_gradient + d.alpha * z.pressure_gradient;
         // Same linearization of the inertia as in jacobian().
@@ -476,21 +680,30 @@ namespace Assembly
             (s.velocity_laplacian + (1. - 2. / dim) * s.velocity_grad_div) -
           d.viscosity *
             (z.velocity_laplacian + (1. - 2. / dim) * z.velocity_grad_div) -
-          2. * d.viscosity_derivative *
+          2. * d.strong_viscosity_derivative *
             (ddeviatoric_strain * s.phase_gradient +
              deviatoric_strain * z.phase_gradient) +
           z.pressure_gradient + z.phase * s.potential_gradient +
           s.phase * z.potential_gradient - drho * d.body_force;
-        dR.phase =
-          d.c0 * z.phase + dv * s.phase_gradient + v * z.phase_gradient +
-          z.phase * div_v + s.phase * div_dv -
-          d.mobility_second_derivative * z.phase * (s.phase_gradient * w) -
-          d.mobility_derivative *
-            (z.phase_gradient * w + s.phase_gradient * dw +
-             z.phase *
-               (s.potential_laplacian + d.alpha * s.pressure_laplacian)) -
-          d.mobility *
-            (z.potential_laplacian + d.alpha * z.pressure_laplacian);
+        if (d.css_sigma != 0. && d.momentum_stabilization)
+          dR.momentum += z.potential * s.phase_gradient +
+                         s.potential * z.phase_gradient -
+                         CHNSSurfaceTension::force_variation(s.phase_gradient,
+                                                             s.phase_hessian,
+                                                             z.phase_gradient,
+                                                             z.phase_hessian,
+                                                             d.css_sigma);
+        dR.phase = d.c0 * z.phase + dv * s.phase_gradient +
+                   v * z.phase_gradient + z.phase * div_v + s.phase * div_dv -
+                   d.strong_mobility_second_derivative * z.phase *
+                     (s.phase_gradient * w) -
+                   d.strong_mobility_derivative *
+                     (z.phase_gradient * w + s.phase_gradient * dw) -
+                   d.mobility_derivative * z.phase *
+                     (s.potential_laplacian + d.alpha * s.pressure_laplacian) -
+                   d.mobility *
+                     (z.potential_laplacian + d.alpha * z.pressure_laplacian) -
+                   z.profile_divergence_variation;
         return dR;
       }
 
@@ -521,9 +734,9 @@ namespace Assembly
         if (d.momentum_stabilization)
         {
           const double tau_over_rho = d.tau_momentum / d.positive_density;
-          r += d.tau_momentum *
-                 (R.momentum * (t.velocity_gradient * s.velocity)) -
-               tau_over_rho * (R.momentum * t.pressure_gradient);
+          r +=
+            d.tau_momentum * (R.momentum * (t.velocity_gradient * s.velocity)) -
+            tau_over_rho * (R.momentum * t.pressure_gradient);
           if (d.mass_consistency)
             r += tau_over_rho * s.phase * (R.momentum * t.phase_gradient);
         }
@@ -549,20 +762,20 @@ namespace Assembly
         double r = 0.;
         if (d.momentum_stabilization)
         {
-          const double tau_over_rho = d.tau_momentum / d.positive_density;
+          const double tau_over_rho  = d.tau_momentum / d.positive_density;
           const double dtau_over_rho = -tau_over_rho *
-                                       d.positive_density_derivative *
-                                       z.phase / d.positive_density;
-          r += d.tau_momentum *
-               (dR.momentum * (t.velocity_gradient * s.velocity) +
-                R.momentum * (t.velocity_gradient * z.velocity));
+                                       d.positive_density_derivative * z.phase /
+                                       d.positive_density;
+          r +=
+            d.tau_momentum * (dR.momentum * (t.velocity_gradient * s.velocity) +
+                              R.momentum * (t.velocity_gradient * z.velocity));
           r -= (dtau_over_rho * R.momentum + tau_over_rho * dR.momentum) *
                t.pressure_gradient;
           if (d.mass_consistency)
-            r += ((dtau_over_rho * s.phase + tau_over_rho * z.phase) *
-                    R.momentum +
-                  tau_over_rho * s.phase * dR.momentum) *
-                 t.phase_gradient;
+            r +=
+              ((dtau_over_rho * s.phase + tau_over_rho * z.phase) * R.momentum +
+               tau_over_rho * s.phase * dR.momentum) *
+              t.phase_gradient;
         }
         if (d.phase_stabilization)
           r += d.tau_phase * (dR.phase * (s.velocity * t.phase_gradient) +
@@ -571,8 +784,8 @@ namespace Assembly
       }
 
       /**
-       * Volume assembler of the energy-stable scheme, on a fixed mesh, with
-       * optional SUPG/PSPG stabilization.
+       * Volume assembler of the energy-stable scheme, on a non-moving mesh
+       * (possibly with hanging nodes), with optional SUPG/PSPG stabilization.
        */
       template <int dim, typename ScratchData, typename CopyData>
       class VolumeAssembler : public AssemblerBase<ScratchData, CopyData>
@@ -658,6 +871,8 @@ namespace Assembly
             s.pressure_laplacian  = sd.present_pressure_laplacians[q];
             s.potential_laplacian = sd.potential_laplacians[q];
           }
+          if (!sd.tracer_hessians.empty())
+            s.phase_hessian = sd.tracer_hessians[q];
           return s;
         }
 
@@ -682,6 +897,13 @@ namespace Assembly
             t.pressure_laplacian  = sd.laplacian_phi_p[q][i];
             t.potential_laplacian = sd.laplacian_shape_mu[q][i];
           }
+          if (!sd.tracer_hessians.empty())
+            t.phase_hessian = sd.hessian_shape_phi[q][i];
+          if (!sd.profile_flux_variation.empty())
+            t.profile_flux_variation = sd.profile_flux_variation[q][i];
+          if (!sd.profile_divergence_variation.empty())
+            t.profile_divergence_variation =
+              sd.profile_divergence_variation[q][i];
           return t;
         }
 
@@ -707,6 +929,12 @@ namespace Assembly
           d.source_pressure  = sd.source_term_pressure[q];
           d.source_phase     = sd.source_term_tracer[q];
           d.source_potential = sd.source_term_potential[q];
+          if (!sd.profile_correction_flux.empty())
+            d.profile_flux = sd.profile_correction_flux[q];
+          if (!sd.profile_divergence.empty())
+            d.profile_divergence = sd.profile_divergence[q];
+          d.profile_flux_in_continuity =
+            param.cahn_hilliard.profile_correction_in_continuity;
 
           // The stabilization parameters are evaluated on the state at t^n:
           // they do not depend on the unknowns, so the Jacobian stays exact.
@@ -744,7 +972,10 @@ namespace Assembly
               // Diffusivity of phi in the Cahn-Hilliard flux near the pure
               // phases: M F''(+-1) sigma~/eps = 2 M sigma~/eps.
               const double old_mobility =
-                CahnHilliard::evaluate_mobility(param.cahn_hilliard, old_phase)
+                CahnHilliard::evaluate_mobility(param.cahn_hilliard,
+                                                old_phase,
+                                                sd.density0,
+                                                sd.density1)
                   .value;
               d.tau_phase = StabilizationTools::compute_tau_supg(
                 sd.time_handler,
@@ -761,6 +992,65 @@ namespace Assembly
         }
 
         const ParameterReader<dim> &param;
+      };
+      template <int dim, typename ScratchData, typename CopyData>
+      class CapillaryBoundaryAssembler
+        : public AssemblerBase<ScratchData, CopyData>
+      {
+      public:
+        explicit CapillaryBoundaryAssembler(double sigma)
+          : sigma(sigma)
+        {}
+
+        // The boundary traction needs the face values of ScratchData, which
+        // are computed only if an assembler requests them.
+        bool uses_face_data() const override { return true; }
+
+        void assemble_rhs(const ScratchData &sd, CopyData &copy) const override
+        {
+          if (!copy.cell_is_at_boundary)
+            return;
+          auto &rhs = copy.local_rhs();
+          for (unsigned int f = 0; f < sd.n_faces; ++f)
+            if (sd.face_at_boundary[f])
+              for (unsigned int q = 0; q < sd.n_faces_q_points; ++q)
+              {
+                const auto traction =
+                  CHNSSurfaceTension::stress(sd.face_tracer_gradients[f][q],
+                                             sigma) *
+                  sd.face_normals_moving[f][q];
+                for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
+                  rhs(i) += (sd.phi_u_face[f][q][i] * traction) *
+                            sd.face_JxW_moving[f][q];
+              }
+        }
+
+        void assemble_matrix(const ScratchData &sd,
+                             CopyData          &copy) const override
+        {
+          if (!copy.cell_is_at_boundary)
+            return;
+          auto &matrix = copy.local_matrix();
+          for (unsigned int f = 0; f < sd.n_faces; ++f)
+            if (sd.face_at_boundary[f])
+              for (unsigned int q = 0; q < sd.n_faces_q_points; ++q)
+                for (unsigned int j = 0; j < sd.dofs_per_cell; ++j)
+                {
+                  const auto traction_variation =
+                    CHNSSurfaceTension::stress_variation(
+                      sd.face_tracer_gradients[f][q],
+                      sd.face_grad_shape_phi[f][q][j],
+                      sigma) *
+                    sd.face_normals_moving[f][q];
+                  for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
+                    matrix(i, j) -=
+                      (sd.phi_u_face[f][q][i] * traction_variation) *
+                      sd.face_JxW_moving[f][q];
+                }
+        }
+
+      private:
+        const double sigma;
       };
     } // namespace EnergyStable
   }   // namespace IncompressibleCHNS

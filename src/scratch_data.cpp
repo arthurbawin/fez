@@ -1,4 +1,5 @@
 
+#include <chns_profile_correction_strain.h>
 #include <deal.II/fe/fe_update_flags.h>
 #include <scratch_data.h>
 
@@ -253,6 +254,7 @@ namespace NavierStokesScratch
     , max_dofs_per_cell(other.max_dofs_per_cell)
     , time_handler(other.time_handler)
   {
+    profile_strain = other.profile_strain;
     if constexpr (has_hp_capabilities)
     {
       hp_fe_values = std::make_unique<hp::FEValues<dim>>(
@@ -430,6 +432,13 @@ namespace NavierStokesScratch
     diffusive_flux_factor = mobility * 0.5 * (density1 - density0);
     body_force            = pp.body_force;
     tracer_limiter        = CahnHilliard::get_limiter_function(ch);
+    if (ch.enable_profile_correction &&
+        CahnHilliard::is_quasi_incompressible_model(ch))
+    {
+      profile_correction_coefficient =
+        CahnHilliard::profile_correction_amplitude(ch);
+      profile_correction_one_sided = ch.profile_correction_one_sided;
+    }
   }
 
   template <int dim, unsigned int update_flags>
@@ -515,8 +524,7 @@ namespace NavierStokesScratch
     phi_p.resize(n_q_points, std::vector<double>(max_dofs_per_cell));
     grad_phi_p.resize(n_q_points,
                       std::vector<Tensor<1, dim>>(max_dofs_per_cell));
-    laplacian_phi_p.resize(n_q_points,
-                           std::vector<double>(max_dofs_per_cell));
+    laplacian_phi_p.resize(n_q_points, std::vector<double>(max_dofs_per_cell));
 
     phi_u_face.resize(n_faces,
                       std::vector<std::vector<Tensor<1, dim>>>(
@@ -656,8 +664,49 @@ namespace NavierStokesScratch
       derivative_dynamic_viscosity_wrt_tracer.resize(n_q_points);
 
       tracer_values.resize(n_q_points);
+      if (param.cahn_hilliard.enable_profile_correction &&
+          CahnHilliard::is_quasi_incompressible_model(param.cahn_hilliard))
+      {
+        if (param.cahn_hilliard.profile_correction_frozen_normal)
+        {
+          previous_profile_gradients.resize(n_q_points);
+          if (enable_tracer_stabilization)
+            previous_profile_hessians.resize(n_q_points);
+        }
+        if (enable_tracer_stabilization)
+        {
+          profile_divergence.resize(n_q_points);
+          profile_divergence_variation.resize(
+            n_q_points, std::vector<double>(max_dofs_per_cell));
+        }
+        profile_correction_flux.resize(n_q_points);
+        profile_flux_variation.resize(
+          n_q_points, std::vector<Tensor<1, dim>>(max_dofs_per_cell));
+      }
       tracer_time_derivatives.resize(n_q_points);
       tracer_gradients.resize(n_q_points);
+      if ((CahnHilliard::uses_laplace_beltrami(param.cahn_hilliard) &&
+           enable_stabilization) ||
+          (param.cahn_hilliard.enhanced_profile_correction &&
+           enable_tracer_stabilization))
+      {
+        tracer_hessians.resize(n_q_points);
+        hessian_shape_phi.resize(
+          n_q_points, std::vector<Tensor<2, dim>>(max_dofs_per_cell));
+      }
+      if (CahnHilliard::uses_laplace_beltrami(param.cahn_hilliard))
+      {
+        if (!param.cahn_hilliard.quasi_incompressible_periodic_box)
+        {
+          face_tracer_gradients.resize(
+            n_faces, std::vector<Tensor<1, dim>>(n_faces_q_points));
+          face_grad_shape_phi.resize(n_faces,
+                                     std::vector<std::vector<Tensor<1, dim>>>(
+                                       n_faces_q_points,
+                                       std::vector<Tensor<1, dim>>(
+                                         max_dofs_per_cell)));
+        }
+      }
       tracer_values_fixed.resize(n_q_points);
       tracer_gradients_fixed.resize(n_q_points);
       potential_values.resize(n_q_points);
@@ -743,6 +792,54 @@ namespace NavierStokesScratch
   }
 
   template <int dim, unsigned int update_flags>
+  void ScratchData<dim, update_flags>::reinit_enhanced_profile_correction(
+    const unsigned int q)
+  {
+    const bool                      strong = enable_tracer_stabilization;
+    const Tensor<2, dim>            zero;
+    CahnHilliard::FrozenNormal<dim> normal;
+    const bool frozen = param.cahn_hilliard.profile_correction_frozen_normal;
+    if (frozen)
+      normal =
+        CahnHilliard::frozen_normal(previous_profile_gradients[q],
+                                    strong ? previous_profile_hessians[q] :
+                                             zero,
+                                    epsilon,
+                                    strong);
+    CahnHilliard::ProfileCorrectionLinearization<dim> jac;
+    const auto                                        correction =
+      CahnHilliard::enhanced_profile_correction(tracer_values[q],
+                                                tracer_gradients[q],
+                                                strong ? tracer_hessians[q] :
+                                                         zero,
+                                                epsilon,
+                                                frozen ? &normal : nullptr,
+                                                strong,
+                                                &jac);
+    const double K    = profile_correction_coefficient;
+    const bool scaled = profile_strain && profile_strain->is_ready(n_q_points);
+    const double r = scaled ? profile_strain->ratio(active_cell_index, q) : 1.;
+    const auto   grad_r        = strong && scaled ?
+                                   profile_strain->ratio_gradient(active_cell_index, q) :
+                                   Tensor<1, dim>();
+    profile_correction_flux[q] = K * r * correction.flux;
+    if (strong)
+      profile_divergence[q] =
+        K * (r * correction.divergence + grad_r * correction.flux);
+    for (const auto j : tracer_dofs)
+    {
+      const auto variation =
+        jac.variation(shape_phi[q][j],
+                      grad_shape_phi[q][j],
+                      strong ? hessian_shape_phi[q][j] : zero);
+      profile_flux_variation[q][j] = K * r * variation.flux;
+      if (strong)
+        profile_divergence_variation[q][j] =
+          K * (r * variation.divergence + grad_r * variation.flux);
+    }
+  }
+
+  template <int dim, unsigned int update_flags>
   void ScratchData<dim, update_flags>::zero_shape_function_data()
   {
     const auto zero = [](auto &table) {
@@ -761,6 +858,7 @@ namespace NavierStokesScratch
     zero(grad_div_phi_u);
     zero(phi_p);
     zero(grad_phi_p);
+    zero(laplacian_phi_p);
     std::fill(grad_phi_u_first_component.begin(),
               grad_phi_u_first_component.end(),
               Tensor<1, dim>());
@@ -777,6 +875,9 @@ namespace NavierStokesScratch
     // Cahn-Hilliard
     zero(shape_phi);
     zero(grad_shape_phi);
+    zero(hessian_shape_phi);
+    zero(profile_flux_variation);
+    zero(profile_divergence_variation);
     zero(shape_phi_fixed);
     zero(grad_shape_phi_fixed);
     zero(shape_mu);

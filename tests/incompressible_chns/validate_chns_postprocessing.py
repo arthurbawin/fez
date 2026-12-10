@@ -169,7 +169,7 @@ def restart_suite(solver, workdir, text):
     # Monitor in memory, save tables in checkpoint, and enable output only later.
     run(solver, directory, first.replace("set write results = true", "set write results = false") + checkpoint)
     assert not list(directory.glob("**/chns_*.txt"))
-    assert list(directory.glob("**/checkpoint.postprocessing"))
+    assert list(directory.glob("**/*.chk/state.postprocessing"))
     (directory / "solver.log").rename(directory / "before_restart.log")
     resumed = checkpoint.replace("set enable checkpoint = true", "set enable checkpoint = false\n  set restart = true")
     run(solver, directory, text + resumed)
@@ -179,7 +179,7 @@ def restart_suite(solver, workdir, text):
 
     directory = workdir / "old_checkpoint"
     run(solver, directory, first + checkpoint)
-    path = next(directory.glob("**/checkpoint.postprocessing"))
+    path = max(directory.glob("**/*.chk/state.postprocessing"))
     path.rename(path.with_suffix(".postprocessing.backup"))
     run(solver, directory, text + resumed)
     c = table(directory, "chns_conservation")

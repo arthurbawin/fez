@@ -317,15 +317,8 @@ void HeatSolver<dim>::run_time_subinterval(const unsigned int interval_index)
 
       if (time_handler.is_starting_step() &&
           param.time_integration.bdfstart ==
-            Parameters::TimeIntegration::BDFStart::initial_condition)
-      {
-        if (param.mms_param.enable || param.debug.apply_exact_solution)
-          // Convergence study: start with exact solution at first time step
-          set_exact_solution();
-        else
-          // Repeat initial condition
-          set_initial_conditions();
-      }
+            Parameters::TimeIntegration::BDFStart::exact_solution)
+        set_exact_solution();
       else
       {
         if (param.nonlinear_solver.compare_jacobian_with_finite_differences)

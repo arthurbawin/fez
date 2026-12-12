@@ -410,11 +410,10 @@ bool GenericSolver<VectorType>::should_check_weakly_enforced_velocity(
   // if (param.debug.apply_exact_solution)
   // return false;
 
-  // Do not check if using BDF2 and starting with the initial condition, as it
-  // will generally not respect the no-slip condition.
+  // Same as above (mesh velocity is not exact)
   if (time_handler.is_starting_step() &&
       time_param.bdfstart ==
-        Parameters::TimeIntegration::BDFStart::initial_condition)
+        Parameters::TimeIntegration::BDFStart::exact_solution)
     return false;
 
   // If the simulation was restarted, the first of the previous solutions is

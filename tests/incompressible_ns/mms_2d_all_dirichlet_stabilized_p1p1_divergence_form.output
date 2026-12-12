@@ -1,0 +1,33 @@
+Number of MPI processes: 1
+Number of degrees of freedom: 27
+Newton iter.  0:          nonlinear residual = 1.34736072e+00
+Newton iter.  1:          nonlinear residual = 1.52802438e-01	(M)
+Newton iter.  2:          nonlinear residual = 3.48759258e-04	(M)
+Newton iter.  3:          nonlinear residual = 7.32761557e-08	(M)
+Newton iter.  4:          nonlinear residual = 2.74870102e-10	(M)
+Stopping because residual is below prescribed tolerance (1.00e-08)
+Number of degrees of freedom: 75
+Newton iter.  0:          nonlinear residual = 4.50159161e+01
+Newton iter.  1:          nonlinear residual = 9.93536794e-02	(M)
+Newton iter.  2:          nonlinear residual = 5.56650705e-03	(M)
+Newton iter.  3:          nonlinear residual = 1.07123216e-04	(M)
+Newton iter.  4:          nonlinear residual = 2.73353405e-06	(M)
+Newton iter.  5:          nonlinear residual = 9.36437627e-08	(M)
+Newton iter.  6:          nonlinear residual = 1.09326759e-08	(M)
+Newton iter.  7:          nonlinear residual = 1.78749774e-09	(M)
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+L2_norm
+n_elm n_dof        u               p         
+    8    27 3.0619e-01    - 2.3131e+01     - 
+   32    75 1.0380e-01 1.56 4.8262e+01 -1.06 
+
+Linfty_norm
+n_elm n_dof        u               p         
+    8    27 5.0088e-01    - 4.0121e+01     - 
+   32    75 1.8164e-01 1.46 7.0578e+01 -0.81 
+
+H1_seminorm
+n_elm n_dof        u               p         
+    8    27 2.2215e+00    - 1.1567e+02     - 
+   32    75 1.2885e+00 0.79 1.2462e+02 -0.11 

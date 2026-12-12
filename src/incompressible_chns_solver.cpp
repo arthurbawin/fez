@@ -266,10 +266,33 @@ void CHNSSolver<dim, with_moving_mesh>::setup_assemblers()
 {
   assemblers.clear();
 
-  // CHNS assemblers
-  Assembly::IncompressibleCHNS::
-    setup_assemblers<dim, ScratchData, CopyData, with_moving_mesh>(
+  using namespace Assembly::IncompressibleCHNS;
+
+  constexpr AssemblyFlags moving_mesh_flag =
+    with_moving_mesh ? moving_mesh : chns;
+
+  // Assembly flags are a template parameter, and each combination of the
+  // runtime options is mapped to its instantiation.
+  const auto setup = [&](auto flags) {
+    Assembly::IncompressibleCHNS::setup_assemblers<dim,
+                                                   ScratchData,
+                                                   CopyData,
+                                                   decltype(flags)::value |
+                                                     moving_mesh_flag>(
       this->param, *this->ordering, this->coupling_table, assemblers);
+  };
+
+  const bool supg        = this->param.stabilization.enable_supg;
+  const bool tracer_supg = this->param.stabilization.enable_tracer_supg;
+
+  if (supg && tracer_supg)
+    setup(Assembly::Flags<stabilization | tracer_stabilization>());
+  else if (supg)
+    setup(Assembly::Flags<stabilization>());
+  else if (tracer_supg)
+    setup(Assembly::Flags<tracer_stabilization>());
+  else
+    setup(Assembly::Flags<chns>());
 
   // Elasticity
   if constexpr (with_moving_mesh)

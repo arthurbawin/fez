@@ -55,6 +55,9 @@ namespace Assembly
       pseudo_solid = 1 << 3
     };
 
+    // Combine flags as AssemblyFlags
+    using internal::operator|;
+
     /**
      * Create the volume and relevant boundary assemblers, and store them as
      * unique pointers in @p assemblers.
@@ -62,7 +65,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     void setup_assemblers(
       const ParameterReader<dim>         &param,
       const ComponentOrdering            &ordering,
@@ -75,7 +78,7 @@ namespace Assembly
      */
     template <typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     class Base : public AssemblerBase<ScratchData, CopyData>
     {
     public:
@@ -107,7 +110,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags = ns_laplace_form>
+              AssemblyFlags assembly_flags>
     class VolumeAssembler : public Base<ScratchData, CopyData, assembly_flags>
     {
       using BaseType = Base<ScratchData, CopyData, assembly_flags>;
@@ -145,7 +148,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags = ns_laplace_form>
+              AssemblyFlags assembly_flags>
     class MMSTractionAssembler
       : public Base<ScratchData, CopyData, assembly_flags>
     {
@@ -188,7 +191,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags = ns_laplace_form>
+              AssemblyFlags assembly_flags>
     void setup_assemblers(
       const ParameterReader<dim>         &param,
       const ComponentOrdering            &ordering,

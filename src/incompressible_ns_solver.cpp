@@ -84,6 +84,7 @@ NSSolver<dim>::NSSolver(const ParameterReader<dim> &param)
         this->time_handler.current_time,
         *this->ordering,
         param.physical_properties,
+        param.navier_stokes,
         param.mms);
     }
   }
@@ -116,6 +117,9 @@ void NSSolver<dim>::MMSSourceTerm::vector_value(const Point<dim> &p,
 
   // Navier-Stokes momentum (velocity) source term
   Tensor<1, dim> f = -(dudt_eulerian + uDotGradu + grad_p - nu * lap_u);
+  if (navier_stokes.uses_divergence_form())
+    f += nu * mms.exact_velocity->grad_div(p);
+
   for (unsigned int d = 0; d < dim; ++d)
     values[u_lower + d] = f[d];
 
@@ -152,14 +156,25 @@ void NSSolver<dim>::setup_assemblers()
 
   using namespace Assembly::IncompressibleNavierStokes;
 
-  if (this->param.stabilization.enable_supg)
+  // The assembly flags are a template parameter: they are passed as a type, and
+  // each combination of the runtime options is mapped to its instantiation.
+  const auto setup = [&](auto flags) {
     Assembly::IncompressibleNavierStokes::
-      setup_assemblers<dim, ScratchData, CopyData, stabilization>(
+      setup_assemblers<dim, ScratchData, CopyData, decltype(flags)::value>(
         this->param, *this->ordering, this->coupling_table, assemblers);
+  };
+
+  const bool supg       = this->param.stabilization.enable_supg;
+  const bool divergence = this->param.navier_stokes.uses_divergence_form();
+
+  if (supg && divergence)
+    setup(Assembly::Flags<stabilization | divergence_form>());
+  else if (supg)
+    setup(Assembly::Flags<stabilization>());
+  else if (divergence)
+    setup(Assembly::Flags<divergence_form>());
   else
-    Assembly::IncompressibleNavierStokes::
-      setup_assemblers<dim, ScratchData, CopyData, ns_laplace_form>(
-        this->param, *this->ordering, this->coupling_table, assemblers);
+    setup(Assembly::Flags<ns_laplace_form>());
 }
 
 template <int dim>

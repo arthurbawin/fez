@@ -8,16 +8,16 @@ namespace Assembly
      */
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>, chns>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchDataCHNS<3>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>, chns>;
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2, true>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>, chns>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchDataCHNS<3, true>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>, chns>;
 
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchDataCHNS<2>,

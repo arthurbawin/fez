@@ -35,6 +35,7 @@ public:
   std::map<SolverInfo::SolverType, Parameters::LinearSolver> linear_solver;
   Parameters::NonLinearSolver                                nonlinear_solver;
   Parameters::Stabilization                                  stabilization;
+  Parameters::NavierStokes                                   navier_stokes;
   Parameters::CahnHilliard<dim>                              cahn_hilliard;
   Parameters::Elasticity                                     elasticity;
   Parameters::MMS                                            mms_param;
@@ -150,6 +151,7 @@ public:
     BoundaryConditions::declare_boundary_conditions<
       BoundaryConditions::HeatBC<dim>>(prm, bc_data.n_heat_bc, "Heat");
     stabilization.declare_parameters(prm);
+    navier_stokes.declare_parameters(prm);
     cahn_hilliard.declare_parameters(prm);
     elasticity.declare_parameters(prm);
     source_terms.declare_parameters(prm);
@@ -204,6 +206,7 @@ public:
                                                  "Heat",
                                                  heat_bc);
     stabilization.read_parameters(prm);
+    navier_stokes.read_parameters(prm);
     cahn_hilliard.read_parameters(prm);
     elasticity.read_parameters(prm);
     source_terms.read_parameters(prm);

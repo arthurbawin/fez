@@ -1735,6 +1735,35 @@ namespace Parameters
     prm.leave_subsection();
   }
 
+  void NavierStokes::declare_parameters(ParameterHandler &prm)
+  {
+    prm.enter_subsection("Navier Stokes");
+    {
+      prm.declare_entry(
+        "viscous term",
+        "laplace",
+        Patterns::Selection("laplace|divergence"),
+        "Form of the viscous term of the incompressible Navier-Stokes solver.");
+    }
+    prm.leave_subsection();
+  }
+
+  void NavierStokes::read_parameters(ParameterHandler &prm)
+  {
+    prm.enter_subsection("Navier Stokes");
+    {
+      const std::string parsed_viscous_term = prm.get("viscous term");
+      if (parsed_viscous_term == "laplace")
+        viscous_term = ViscousTerm::laplace;
+      else if (parsed_viscous_term == "divergence")
+        viscous_term = ViscousTerm::divergence;
+      else
+        throw std::runtime_error("Unknown viscous term : " +
+                                 parsed_viscous_term);
+    }
+    prm.leave_subsection();
+  }
+
   template <int dim>
   void CahnHilliard<dim>::declare_parameters(ParameterHandler &prm)
   {

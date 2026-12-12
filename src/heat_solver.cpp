@@ -54,6 +54,11 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
                 Parameters::TimeIntegration::BDFStart::BDF1_extrapolated,
               ExcMessage("The \"BDF1 extrapolated\" starting method is not "
                          "implemented for the heat solver."));
+  AssertThrow(param.mesh.adaptation.tree_amr.error_estimator ==
+                Parameters::Mesh::Adaptation::TreeAMR::ErrorEstimator::kelly,
+              ExcMessage("The vorticity indicator is only available for the "
+                         "Navier-Stokes solvers. Set \"error estimator = "
+                         "kelly\"."));
 
   create_quadrature_rules(param.finite_elements,
                           quadrature,

@@ -1002,6 +1002,44 @@ namespace Parameters
     void read_parameters(ParameterHandler &prm);
   };
 
+  /**
+   * Formulation of the incompressible Navier-Stokes equations.
+   */
+  struct NavierStokes
+  {
+    /**
+     * Form of the viscous term of the incompressible Navier-Stokes equations
+     * in NSSolver. Both forms are equivalent for a divergence-free velocity,
+     * but differ on the boundaries with a natural condition. The solvers with a
+     * Lagrange multiplier always use the divergence form.
+     *
+     * - laplace: nu grad(u) : grad(v). The natural boundary condition (e.g. on
+     *   outflow boundaries) is (nu grad(u) - p I) n = 0, which is not a
+     *   traction.
+     * - divergence: 2 nu D(u) : D(v), with D(u) the symmetric gradient. The
+     *   natural boundary condition is the traction-free condition
+     *   (2 nu D(u) - p I) n = 0.
+     *
+     * The forces obtained from the residual (reaction forces, Lagrange
+     * multipliers) need the "divergence" formulation to be the physical ones,
+     * but the forces computed by integrating the stress tensor do not depend on
+     * the form.
+     */
+    enum class ViscousTerm
+    {
+      laplace,
+      divergence
+    } viscous_term;
+
+    bool uses_divergence_form() const
+    {
+      return viscous_term == ViscousTerm::divergence;
+    }
+
+    void declare_parameters(ParameterHandler &prm);
+    void read_parameters(ParameterHandler &prm);
+  };
+
   template <int dim>
   class CahnHilliard
   {

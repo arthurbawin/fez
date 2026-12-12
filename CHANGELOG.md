@@ -11,10 +11,14 @@ BDF3 time integration (`scheme = BDF3`), with truncation error estimate for time
 
 Starting method `bdf start method = BDF1 extrapolated` for the NS solvers on fixed meshes: the k - 1 starting steps of BDF of order k have the full time step and are computed by Richardson extrapolation of sequences of 1, 2, ..., 2^L BDF1 sub-steps (`bdf start extrapolation levels` L, default k - 1), which keeps the order of the scheme, unlike the BDF1 start. [#146](https://github.com/arthurbawin/fez/pull/146)
 
+Option `viscous term = laplace|divergence` (in new subsection `Navier Stokes`, default `laplace`) for the incompressible Navier-Stokes solver. Formulation choices for the NS equations are a bit all over the place, and will be moved to this subsection in upcoming changes. [#148](https://github.com/arthurbawin/fez/pull/148)
+
 ### Changed
 The step ratio of the variable-step BDF2 and BDF3 schemes is bounded 1% below their zero-stability limits (99% of 1 + sqrt(2) (BDF2) or 1.476 (BDF3, from Calvo, Grande and Grigorieff, 1990)). [#146](https://github.com/arthurbawin/fez/pull/146)
 
 The BDF starting method `initial condition` is replaced by `exact solution`, only allowed with a manufactured solution or `apply exact solution`, and the default `bdf start method` is now `BDF1`. [#147](https://github.com/arthurbawin/fez/pull/147)
+
+Type safety for the assembly flags (unsigned int changed to AssemblyFlags, with an associated operator|), and removed the default flags. These are now selected in setup_assemblers() of the relevant solvers (NS and CHNS). [#148](https://github.com/arthurbawin/fez/pull/148)
 
 ### Fixed
 When restarting an unsteady simulation from a stationary checkpoint, the BDF coefficients are resized like the times and time steps: the checkpoint restored a vector of a single coefficient, which the coefficients of the BDF scheme overflowed. [#146](https://github.com/arthurbawin/fez/pull/146)

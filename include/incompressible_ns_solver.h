@@ -272,12 +272,14 @@ protected:
       const double                               time,
       const ComponentOrdering                   &ordering,
       const Parameters::PhysicalProperties<dim> &physical_properties,
+      const Parameters::NavierStokes            &navier_stokes,
       const ManufacturedSolutions::ManufacturedSolution<dim> &mms)
       : Function<dim>(ordering.n_components, time)
       , n_components(ordering.n_components)
       , u_lower(ordering.u_lower)
       , p_lower(ordering.p_lower)
       , physical_properties(physical_properties)
+      , navier_stokes(navier_stokes)
       , mms(mms)
     {}
 
@@ -300,6 +302,7 @@ protected:
     const unsigned int                         u_lower;
     const unsigned int                         p_lower;
     const Parameters::PhysicalProperties<dim> &physical_properties;
+    const Parameters::NavierStokes            &navier_stokes;
     // MMS cannot be const since its internal time must be updated
     ManufacturedSolutions::ManufacturedSolution<dim> mms;
   };

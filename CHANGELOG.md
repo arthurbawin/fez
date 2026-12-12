@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-12
+
+### Added
+Option `error estimator = kelly|vorticity` (`Mesh/Adaptation/Local refinement`, default `kelly`) for AMR with Navier-Stokes solvers. A vorticity indicator $h_K ||curl(u)||_{L2(K)}$ refines the cells crossed by the vortices of a wake, which the Kelly estimate of the velocity, dominated by the boundary and shear layers, leaves coarse. [#149](https://github.com/arthurbawin/fez/pull/149)
+
 ## [0.0.0] 2026-12-07
 
 ### Added

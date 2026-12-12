@@ -1278,26 +1278,59 @@ void NavierStokesSolver<dim, with_moving_mesh>::postprocess_solution()
 template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::compute_error_estimate()
 {
-  TimerOutput::Scope t(computing_timer, "Compute Kelly error estimate");
-
   cellwise_refinement_criterion.reinit(triangulation->n_active_cells());
 
-  // FIXME: Implement adaptation with multiple variables
-  AssertThrow(param.mesh.adaptation.tree_amr.variables_for_adaptation.size() ==
-                1,
-              ExcMessage("Adaptation is limited to a single variable for now"));
+  const auto &tree_amr = param.mesh.adaptation.tree_amr;
 
-  for (const auto variable :
-       param.mesh.adaptation.tree_amr.variables_for_adaptation)
+  switch (tree_amr.error_estimator)
   {
-    KellyErrorEstimator<dim>::estimate(
-      *moving_mapping,
-      *dof_handler,
-      *error_face_quadrature,
-      std::map<types::boundary_id, const Function<dim> *>(),
-      *present_solution,
-      cellwise_refinement_criterion,
-      get_component_mask(variable));
+    case Parameters::Mesh::Adaptation::TreeAMR::ErrorEstimator::kelly:
+    {
+      TimerOutput::Scope t(computing_timer, "Compute Kelly error estimate");
+
+      // FIXME: Implement adaptation with multiple variables
+      AssertThrow(tree_amr.variables_for_adaptation.size() == 1,
+                  ExcMessage(
+                    "Adaptation is limited to a single variable for now"));
+
+      for (const auto variable : tree_amr.variables_for_adaptation)
+      {
+        KellyErrorEstimator<dim>::estimate(
+          *moving_mapping,
+          *dof_handler,
+          *error_face_quadrature,
+          std::map<types::boundary_id, const Function<dim> *>(),
+          *present_solution,
+          cellwise_refinement_criterion,
+          get_component_mask(variable));
+      }
+      break;
+    }
+    case Parameters::Mesh::Adaptation::TreeAMR::ErrorEstimator::vorticity:
+    {
+      TimerOutput::Scope t(computing_timer, "Compute vorticity indicator");
+      const FEValuesExtractors::Vector velocity_extractor(ordering->u_lower);
+      // FIXME: hp handling has to be reworked to avoid these branches
+      if (uses_hp_capabilities())
+        PostProcessingTools::compute_vorticity_indicator(
+          *get_moving_mapping_collection(),
+          *dof_handler,
+          *get_cell_quadrature_collection(),
+          *present_solution,
+          velocity_extractor,
+          cellwise_refinement_criterion);
+      else
+        PostProcessingTools::compute_vorticity_indicator(
+          *moving_mapping,
+          *dof_handler,
+          *quadrature,
+          *present_solution,
+          velocity_extractor,
+          cellwise_refinement_criterion);
+      break;
+    }
+    default:
+      DEAL_II_ASSERT_UNREACHABLE();
   }
 }
 

@@ -203,6 +203,11 @@ namespace Parameters
                             "Refinement strategy used by deal.II's "
                             "refine_and_coarsen routines");
           prm.declare_entry(
+            "error estimator",
+            "kelly",
+            Patterns::Selection("kelly|vorticity"),
+            "Cellwise criterion for refinement and coarsening.");
+          prm.declare_entry(
             "variables for adaptation",
             "velocity",
             Patterns::List(Patterns::Selection(
@@ -317,6 +322,16 @@ namespace Parameters
                         ExcMessage(
                           "Unexpected mesh adaptation refinement strategy: " +
                           parsed_strategy));
+          const std::string parsed_estimator = prm.get("error estimator");
+          if (parsed_estimator == "kelly")
+            t.error_estimator = Adaptation::TreeAMR::ErrorEstimator::kelly;
+          else if (parsed_estimator == "vorticity")
+            t.error_estimator = Adaptation::TreeAMR::ErrorEstimator::vorticity;
+          else
+            AssertThrow(false,
+                        ExcMessage("Unexpected mesh adaptation error "
+                                   "estimator: " +
+                                   parsed_estimator));
           const auto parsed_variable_list =
             Utilities::split_string_list(prm.get("variables for adaptation"),
                                          ",");

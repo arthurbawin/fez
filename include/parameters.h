@@ -225,6 +225,22 @@ namespace Parameters
           FixedFraction
         } refinement_strategy;
 
+        // Cellwise criterion driving mesh refinement/coarsening
+        enum class ErrorEstimator
+        {
+          /**
+           * Kelly error estimate of the variables for adaptation: measures the
+           * jumps of their gradient across the faces.
+           */
+          kelly,
+
+          /**
+           * Vorticity Indicator within the element: h_K ||curl(u)||_{L2(K)}
+           * For Navier-Stokes solvers only.
+           */
+          vorticity
+        } error_estimator;
+
         // Variables driving mesh refinement/coarsening
         std::vector<SolverInfo::VariableType> variables_for_adaptation;
 

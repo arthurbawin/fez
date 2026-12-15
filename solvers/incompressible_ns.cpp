@@ -34,7 +34,7 @@ int main(int argc, char *argv[])
       ParameterReader<2> param(bc_data);
       param.declare(prm);
 
-      prm.parse_input(parameter_file);
+      parse_parameter_file(prm, parameter_file);
       param.read(prm);
 
       // IncompressibleNavierStokesSolver<2> problem(param);
@@ -52,7 +52,7 @@ int main(int argc, char *argv[])
       ParameterReader<3> param(bc_data);
       param.declare(prm);
 
-      prm.parse_input(parameter_file);
+      parse_parameter_file(prm, parameter_file);
       param.read(prm);
 
       // IncompressibleNavierStokesSolver<3> problem(param);

@@ -139,11 +139,14 @@ public:
   void end_starting_substeps();
 
   /**
-   * Shift the BDF solutions by one (u^{n-1} becomes u^n, etc.)
+   * Shift the BDF solutions by one (u^{n-1} becomes u^n, etc.), and the
+   * auxiliary states of the solver along with them, if any.
    */
-  void
-  rotate_solutions(const LA::ParVectorType        &present_solution,
-                   std::vector<LA::ParVectorType> &previous_solutions) const;
+  void rotate_solutions(const LA::ParVectorType        &present_solution,
+                        std::vector<LA::ParVectorType> &previous_solutions,
+                        const std::vector<double> &present_auxiliary_state = {},
+                        std::vector<std::vector<double>>
+                          *previous_auxiliary_states = nullptr) const;
 
   /**
    * Return a copy of the current BDF coefficients.

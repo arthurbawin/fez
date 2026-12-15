@@ -26,7 +26,7 @@ namespace ManufacturedSolutions
         Patterns::Selection(
           "none|time_dependent_vector|rigid_motion_kernel|moving radial kernel|"
           "normal_radial_kernel|vector radial kernel|vector one minus radial "
-          "kernel"),
+          "kernel|body frame radial kernel"),
         "");
 
       //
@@ -75,6 +75,28 @@ namespace ManufacturedSolutions
                           default_point,
                           Patterns::List(Patterns::Double(), dim, dim, ","),
                           "Center of the kernel");
+        prm.declare_entry("cylindrical", "false", Patterns::Bool(), "");
+      }
+      prm.leave_subsection();
+
+      //
+      // Relative velocity of the body-frame solver, with a vector-valued time
+      // component W(t) = U_inf - V(t)
+      //
+      prm.enter_subsection("body frame radial kernel");
+      {
+        prm.declare_entry("r0",
+                          "0.1",
+                          Patterns::Double(),
+                          "Radius of the body");
+        prm.declare_entry("r1",
+                          "0.2",
+                          Patterns::Double(),
+                          "Radius beyond which the field is uniform");
+        prm.declare_entry("center",
+                          default_point,
+                          Patterns::List(Patterns::Double(), dim, dim, ","),
+                          "Center of the body");
         prm.declare_entry("cylindrical", "false", Patterns::Bool(), "");
       }
       prm.leave_subsection();
@@ -158,7 +180,14 @@ namespace ManufacturedSolutions
     PresetMMS                         &preset_field_mms,
     std::shared_ptr<MMSFunction<dim>> &preset_mms)
   {
-    auto time_function = std::make_shared<ParsedFunctionSDBase<dim>>(1);
+    // The time component is scalar, except for the body frame radial kernel
+    prm.enter_subsection("space component");
+    const unsigned int n_time_components =
+      (prm.get("preset") == "body frame radial kernel") ? dim : 1;
+    prm.leave_subsection();
+
+    auto time_function =
+      std::make_shared<ParsedFunctionSDBase<dim>>(n_time_components);
 
     // Parse the time function first to populate the pointer
     prm.enter_subsection("time component");
@@ -190,6 +219,8 @@ namespace ManufacturedSolutions
         preset_field_mms = PresetMMS::vector_radial_kernel;
       else if (parsed_preset == "vector one minus radial kernel")
         preset_field_mms = PresetMMS::vector_one_minus_radial_kernel;
+      else if (parsed_preset == "body frame radial kernel")
+        preset_field_mms = PresetMMS::body_frame_radial_kernel;
       else
         AssertThrow(false, ExcMessage("Unknown preset MMS: " + parsed_preset));
 
@@ -228,6 +259,18 @@ namespace ManufacturedSolutions
         if (preset_field_mms == PresetMMS::vector_one_minus_radial_kernel)
           preset_mms = std::make_shared<VectorOneMinusRadialKernel<dim>>(
             time_function, center, r0, r1, V, cylindrical);
+      }
+      prm.leave_subsection();
+
+      prm.enter_subsection("body frame radial kernel");
+      {
+        const double     r0 = prm.get_double("r0");
+        const double     r1 = prm.get_double("r1");
+        const Point<dim> center(parse_rank_1_tensor<dim>(prm.get("center")));
+        const bool       cylindrical = prm.get_bool("cylindrical");
+        if (preset_field_mms == PresetMMS::body_frame_radial_kernel)
+          preset_mms = std::make_shared<BodyFrameRadialKernel<dim>>(
+            time_function, center, r0, r1, cylindrical);
       }
       prm.leave_subsection();
 

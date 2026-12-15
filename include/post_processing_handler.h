@@ -32,6 +32,7 @@ namespace PostProcessingTables
   inline const std::string forces                = "forces";
   inline const std::string forces_per_slice      = "forces_per_slice";
   inline const std::string structure_position    = "structure_position";
+  inline const std::string rigid_body_motion     = "rigid_body_motion";
   inline const std::string phase_volumes         = "phase_volumes";
   inline const std::string phase_centers_of_mass = "phase_centers_of_mass";
   inline const std::string phase_average_velocities =
@@ -304,6 +305,20 @@ public:
                                   const FaceQuadratureType &face_quadrature,
                                   const VectorType         &solution,
                                   const TimeHandler        &time_handler);
+
+  /**
+   * Add the displacement, velocity, acceleration and forces of a rigid body at
+   * the current time to the rigid body motion table, print them if verbose,
+   * and write the table if needed. The forces are computed with the modified
+   * pressure (@p force_modified_pressure) and with the physical pressure
+   * (@p force), see NSSolverBodyFrame.
+   */
+  void add_rigid_body_motion(const Tensor<1, dim> &displacement,
+                             const Tensor<1, dim> &velocity,
+                             const Tensor<1, dim> &acceleration,
+                             const Tensor<1, dim> &force_modified_pressure,
+                             const Tensor<1, dim> &force,
+                             const TimeHandler    &time_handler);
 
   /**
    * Compute indicators for multiphase computations, namely:

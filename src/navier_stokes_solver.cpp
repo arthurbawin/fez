@@ -428,7 +428,14 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
     if (should_adapt_tree_based_mesh(time_handler))
       adapt_mesh();
 
-    time_handler.rotate_solutions(*present_solution, *previous_solutions);
+    // Rotate solutions and auxiliary states, if any.
+    // The current auxiliary state is computed before the rotation, as it may
+    // depend on the previous solutions.
+    time_handler.rotate_solutions(*present_solution,
+                                  *previous_solutions,
+                                  get_current_auxiliary_state(),
+                                  &previous_auxiliary_states);
+    extrapolated_auxiliary_state.clear();
 
     if (param.checkpoint_restart.enable &&
         (time_handler.current_time_iteration %
@@ -931,8 +938,14 @@ void NavierStokesSolver<dim,
   const std::vector<double> weights =
     time_handler.get_starting_extrapolation_weights();
 
-  // Solution at t_n: previous solution of the first sub-step of each sequence
+  // Solution and auxiliary state at t_n: previous ones of the first sub-step of
+  // each sequence
   const LA::ParVectorType solution_at_t_n((*previous_solutions)[0]);
+  const bool has_auxiliary_states = !previous_auxiliary_states.empty();
+  const std::vector<double> auxiliary_state_at_t_n =
+    has_auxiliary_states ? previous_auxiliary_states[0] : std::vector<double>();
+  std::vector<double> auxiliary_extrapolation(auxiliary_state_at_t_n.size(),
+                                              0.);
 
   // Fully distributed vectors, as adding a ghosted vector to a fully
   // distributed one is not supported by all backends
@@ -944,26 +957,46 @@ void NavierStokesSolver<dim,
   {
     // Each sequence starts from u^n, and each sub-step from the result of the
     // previous one
-    *present_solution = solution_at_t_n;
+    *present_solution                   = solution_at_t_n;
+    std::vector<double> auxiliary_state = auxiliary_state_at_t_n;
     for (unsigned int i = 0; i < (1u << j); ++i)
     {
       (*previous_solutions)[0] = *present_solution;
+      if (has_auxiliary_states)
+        previous_auxiliary_states[0] = auxiliary_state;
       time_handler.begin_starting_substep(j, i, pcout);
       set_time();
       update_boundary_conditions();
       solve_nonlinear_problem(time_handler);
+      // With the BDF coefficients of the sub-step
+      auxiliary_state = compute_auxiliary_state();
     }
 
     distributed_solution = *present_solution;
     extrapolation.add(weights[j], distributed_solution);
+    for (unsigned int k = 0; k < auxiliary_state.size(); ++k)
+      auxiliary_extrapolation[k] += weights[j] * auxiliary_state[k];
   }
 
-  // Back to the step from t_n to t_{n+1}, with the extrapolation as solution
+  // Back to the step from t_n to t_{n+1}, with the extrapolations as solution
+  // and auxiliary state
   (*previous_solutions)[0] = solution_at_t_n;
+  if (has_auxiliary_states)
+    previous_auxiliary_states[0] = auxiliary_state_at_t_n;
+  extrapolated_auxiliary_state = auxiliary_extrapolation;
   time_handler.end_starting_substeps();
   set_time();
   *present_solution = extrapolation;
   update_boundary_conditions();
+}
+
+template <int dim, bool with_moving_mesh>
+std::vector<double>
+NavierStokesSolver<dim, with_moving_mesh>::get_current_auxiliary_state() const
+{
+  if (!extrapolated_auxiliary_state.empty())
+    return extrapolated_auxiliary_state;
+  return compute_auxiliary_state();
 }
 
 template <int dim, bool with_moving_mesh>

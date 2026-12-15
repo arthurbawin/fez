@@ -115,7 +115,9 @@ void ParameterReader<dim>::check_parameters() const
           "\n A pseudosolid boundary condition is set to \"coupled_to_fluid\", "
           "but the fluid-structure interaction coupling was not enabled."));
   }
-  if (fsi.enable_coupling)
+  // With a moving mesh, the solid is coupled through the mesh position. The
+  // body-frame solver couples it without moving the mesh (no pseudosolid).
+  if (fsi.enable_coupling && !pseudosolid_bc.empty())
   {
     bool at_least_one_coupled_boundary = false;
     for (const auto &[id, bc] : pseudosolid_bc)

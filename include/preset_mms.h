@@ -4,6 +4,8 @@
 #include <deal.II/base/function.h>
 #include <parsed_function_symengine.h>
 
+#include <array>
+
 namespace ManufacturedSolutions
 {
   using namespace dealii;
@@ -124,6 +126,82 @@ namespace ManufacturedSolutions
     const double                               R0;
     const double                               R1;
     const Tensor<1, dim>                       V;
+    const bool                                 cylindrical;
+  };
+
+  /**
+   * A vector-valued field of the form:
+   *
+   * u(x, t) = W(t) * B(sigma(x)), with B(sigma) = 1 - (1 - sigma)_+^6
+   *
+   * and sigma = (|x - center|^2 - R0^2) / (R1^2 - R0^2), where W(t) is a
+   * vector-valued function of time and (.)_+ := max(., 0). B vanishes on the
+   * sphere (circle in 2D) of radius R0, with a nonzero normal derivative, and
+   * B = 1 outside the sphere of radius R1, where u = W(t) is uniform. B is a
+   * polynomial for |x - center| < R1 and is C^5 across |x - center| = R1.
+   *
+   * This is the relative velocity u_r = u - V of a manufactured solution for
+   * the body-frame solver (NSSolverBodyFrame), with a body of radius R0 and
+   * W = U_inf - V(t): it vanishes on the body, with a nonzero viscous traction,
+   * and is uniform with zero gradient on the far-field and outflow boundaries
+   * beyond R1. It is not divergence-free, which the source term of the mass
+   * equation compensates.
+   *
+   * If cylindrical = true (3D only), |x - center| is the distance to the
+   * z-aligned axis through the center.
+   */
+  template <int dim>
+  class BodyFrameRadialKernel : public MMSFunction<dim>
+  {
+  public:
+    BodyFrameRadialKernel(
+      std::shared_ptr<ParsedFunctionSDBase<dim>> time_function,
+      const Point<dim>                          &center,
+      const double                               R0,
+      const double                               R1,
+      const bool                                 cylindrical = false);
+
+  public:
+    virtual void set_time(const double newtime) override
+    {
+      FunctionTime<double>::set_time(newtime);
+      time_function->set_time(newtime);
+    }
+    virtual double value(const Point<dim>  &p,
+                         const unsigned int component = 0) const override;
+    virtual double
+    time_derivative(const Point<dim>  &p,
+                    const unsigned int component = 0) const override;
+    virtual double
+    time_second_derivative(const Point<dim>  &p,
+                           const unsigned int component = 0) const override;
+    virtual double
+    time_third_derivative(const Point<dim>  &p,
+                          const unsigned int component = 0) const override;
+    virtual Tensor<1, dim>
+    gradient(const Point<dim>  &p,
+             const unsigned int component = 0) const override;
+    virtual SymmetricTensor<2, dim>
+    hessian(const Point<dim>  &p,
+            const unsigned int component = 0) const override;
+
+  private:
+    /**
+     * Vector from the center (from the axis if cylindrical) to @p p.
+     */
+    Tensor<1, dim> radial_vector(const Point<dim> &p) const;
+
+    /**
+     * B(sigma(p)) and its first and second derivatives with respect to sigma.
+     */
+    std::array<double, 3> profile(const Point<dim> &p) const;
+
+  private:
+    // W(t), with dim components
+    std::shared_ptr<ParsedFunctionSDBase<dim>> time_function;
+    const Point<dim>                           center;
+    const double                               R0;
+    const double                               R1;
     const bool                                 cylindrical;
   };
 

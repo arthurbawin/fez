@@ -140,7 +140,7 @@ subsection FSI
   set cylinder radius = 0.5
 
   # set cylinder length = 0.5
-  # set fix z component = true
+  # set free directions = true, true, false
 
   set force-position coupling = local_position_master_to_lambda_accumulators
 end

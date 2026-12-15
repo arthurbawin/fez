@@ -164,6 +164,25 @@ public:
   virtual void set_solver_specific_time() {}
 
   /**
+   * Compute and return the auxiliary state at the current time step, computed
+   * from the present solution and previous_auxiliary_states.
+   *
+   * An auxiliary state is a vector of additional variables solved for by a
+   * derived solver, outside of the main dof_handler. This can be used to
+   * enforce an additional set of algebraic equations, such as the rigid body
+   * equations in the body frame NS solver. By default, there is no auxiliary
+   * state.
+   */
+  virtual std::vector<double> compute_auxiliary_state() const;
+
+  /**
+   * Return the auxiliary state at the current time step: this is either
+   * compute_auxiliary_state() above during regular time steps, or the stored
+   * extrapolated state during starting steps.
+   */
+  std::vector<double> get_current_auxiliary_state() const;
+
+  /**
    * Distribute (number) the degrees of freedom and allocate the parallel matrix
    * and vectors.
    */
@@ -310,6 +329,9 @@ public:
    * of size dt/m. The extrapolation weights w_j are chosen to yield a local
    * error on the velocity O(dt^{L+2}), for instance, u^{n+1} = 2 u_{dt/2} -
    * u_dt for L = 1, and (8 u_{dt/4} - 6 u_{dt/2} + u_dt) / 3 for L = 2.
+   *
+   * The auxiliary states follow the sub-steps and are combined as the
+   * solutions.
    */
   void solve_extrapolated_starting_step();
 
@@ -678,6 +700,17 @@ protected:
   LA::ParVectorType              *present_solution;
   std::vector<LA::ParVectorType> *previous_solutions;
 
+  /**
+   * Auxiliary state of the derived solver at the previous time steps, for
+   * unknowns stored outside the solution vectors, e.g., the displacement of a
+   * rigid body. Empty if the derived solver has no auxiliary state, and rotated
+   * alongside previous_solutions.
+   */
+  std::vector<std::vector<double>> previous_auxiliary_states;
+
+  // Auxiliary state of the starting step of an extrapolated start
+  std::vector<double> extrapolated_auxiliary_state;
+
   std::shared_ptr<Function<dim>> source_terms;
   std::shared_ptr<Function<dim>> exact_solution;
 
@@ -712,10 +745,17 @@ protected:
 /* ---------------- template and inline functions ----------------- */
 
 template <int dim, bool with_moving_mesh>
+std::vector<double>
+NavierStokesSolver<dim, with_moving_mesh>::compute_auxiliary_state() const
+{
+  return {};
+}
+
+template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::set_active_fe_indices()
 {
   AssertThrow(false, ExcPureFunctionCalled());
-};
+}
 
 template <int dim, bool with_moving_mesh>
 AffineConstraints<double> &
@@ -728,7 +768,7 @@ template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::solve_linear_system_iterative()
 {
   AssertThrow(false, ExcPureFunctionCalled());
-};
+}
 
 template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::write_postprocessing_table(
@@ -784,7 +824,7 @@ NavierStokesSolver<dim, with_moving_mesh>::get_fe_collection() const
 {
   AssertThrow(false, ExcPureFunctionCalled());
   return nullptr;
-};
+}
 
 template <int dim, bool with_moving_mesh>
 const hp::MappingCollection<dim> *

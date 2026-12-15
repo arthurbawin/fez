@@ -131,120 +131,35 @@ struct PointEquality
 };
 
 /**
+ * Parse @p parameter_file with @p prm, resolving the relative paths of its
+ * include statements with respect to the directory of the parameter file.
+ *
+ * ParameterHandler opens the file of an include statement relative to the
+ * working directory, so that a parameter file including a file next to it
+ * could only be run from its own directory. The working directory is thus set
+ * to the directory of the parameter file while it is parsed, and restored
+ * afterwards, also if parsing throws. Nested include statements are also
+ * resolved with respect to the directory of @p parameter_file. The other paths
+ * of the parameter file (mesh file, output directory, ...) are read after
+ * parsing, and remain relative to the working directory.
+ */
+void parse_parameter_file(ParameterHandler  &prm,
+                          const std::string &parameter_file,
+                          const bool         skip_undefined = false,
+                          const bool assert_mandatory_entries_are_found = false);
+
+/**
  * Perform a dry run to read the run-time problem dimension set in the
  * "Dimension" block of the given parameter file.
  */
-inline unsigned int read_problem_dimension(const std::string &parameter_file)
-{
-  ParameterHandler prm;
-
-  // Declare
-  prm.enter_subsection("Dimension");
-  prm.declare_entry("dimension",
-                    "2",
-                    Patterns::Integer(2, 3),
-                    "Problem dimension (2 or 3)",
-                    true);
-  prm.leave_subsection();
-
-  // Read only this structure from the file
-  // Parse will fail if the "Dimension" block is not specified
-  prm.parse_input(parameter_file,
-                  /*last_line=*/"",
-                  /*skip_undefined=*/true,
-                  /*assert_mandatory_entries_are_found=*/true);
-
-  // Parse
-  prm.enter_subsection("Dimension");
-  unsigned int dim = prm.get_integer("dimension");
-  prm.leave_subsection();
-
-  return dim;
-}
+unsigned int read_problem_dimension(const std::string &parameter_file);
 
 /**
  * Perform a dry run to read the number of boundary conditions of each type.
  */
-inline void
-read_number_of_boundary_conditions(const std::string &parameter_file,
-                                   Parameters::BoundaryConditionsData &bc_data)
-{
-  ParameterHandler prm;
-
-  // Declare all possible boundary conditions.
-  // They do not all need to be present in the parameter file.
-  prm.enter_subsection("Fluid boundary conditions");
-  {
-    prm.declare_entry("number",
-                      "0",
-                      Patterns::Integer(),
-                      "Number of boundary conditions for the flow problem "
-                      "(Navier-Stokes equations)");
-  }
-  prm.leave_subsection();
-
-  prm.enter_subsection("Pseudosolid boundary conditions");
-  {
-    prm.declare_entry("number",
-                      "0",
-                      Patterns::Integer(),
-                      "Number of boundary conditions for the pseudosolid mesh "
-                      "movement problem");
-  }
-  prm.leave_subsection();
-
-  prm.enter_subsection("CahnHilliard boundary conditions");
-  {
-    prm.declare_entry("number",
-                      "0",
-                      Patterns::Integer(),
-                      "Number of boundary conditions for two-phase flows with "
-                      "the Cahn-Hilliard Navier-Stokes model");
-  }
-  prm.leave_subsection();
-
-  prm.enter_subsection("Heat boundary conditions");
-  {
-    prm.declare_entry("number",
-                      "0",
-                      Patterns::Integer(),
-                      "Number of boundary conditions for the heat equation");
-  }
-  prm.leave_subsection();
-
-  prm.enter_subsection("Metric tensor fields");
-  {
-    prm.declare_entry("number",
-                      "0",
-                      Patterns::Integer(),
-                      "Number of metric tensor fields");
-  }
-  prm.leave_subsection();
-
-  // Read only these structures from the file
-  prm.parse_input(parameter_file, /*last_line=*/"", /*skip_undefined=*/true);
-
-  // Parse
-  prm.enter_subsection("Fluid boundary conditions");
-  bc_data.n_fluid_bc = prm.get_integer("number");
-  prm.leave_subsection();
-
-  prm.enter_subsection("Pseudosolid boundary conditions");
-  bc_data.n_pseudosolid_bc = prm.get_integer("number");
-  prm.leave_subsection();
-
-  prm.enter_subsection("CahnHilliard boundary conditions");
-  bc_data.n_cahn_hilliard_bc = prm.get_integer("number");
-  prm.leave_subsection();
-
-  prm.enter_subsection("Heat boundary conditions");
-  bc_data.n_heat_bc = prm.get_integer("number");
-  prm.leave_subsection();
-
-  prm.enter_subsection("Metric tensor fields");
-  bc_data.n_metric_fields = prm.get_integer("number");
-  prm.leave_subsection();
-}
+void read_number_of_boundary_conditions(
+  const std::string                  &parameter_file,
+  Parameters::BoundaryConditionsData &bc_data);
 
 template <int dim>
 inline Tensor<1, dim> parse_rank_1_tensor(const std::string &values,

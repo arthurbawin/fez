@@ -1,0 +1,220 @@
+# Base parameters of the radial kernel manufactured solutions for the body-frame
+# solver, included by the mms_2d_radial_* tests, which override some
+# entries after the include statement. Not a test on its own (no .output file).
+#
+# Body free along x and y, on triangles, with BDF2: the body motion
+# X(t) = (ax sin(wx t), ay sin(wy t)), V = X', A = X'' results from the
+# rigid-body equation, with the mass mb, damping cb and spring constant kb of the
+# exact pressure, and the initial velocity V(0) = (ax wx, ay wy).
+#
+# Disk body of radius R = 0.5 centered at the origin, domain [-2, 3] x [-2, 2],
+# outflow at x = xo = 3. With W = U_inf - V, the relative velocity is the
+# preset u_r = W(t) B, with B = 1 - (1 - sigma)_+^6 and
+# sigma = (x^2 + y^2 - R^2) / (R1^2 - R^2), R1 = 1.9: zero on the body with a
+# nonzero wall shear, and equal to W with zero gradient beyond R1, thus on the
+# outer boundaries. It is not divergence-free, which the source term of the mass
+# equation compensates. The modified pressure is
+# p_tilde = (x - xo) (alpha(t) + beta(t) y) + A . x, whose physical part vanishes
+# on the outflow, so that the outflow condition holds exactly. alpha and beta
+# are chosen so that the force of the exact fields on the body,
+# -Vb (alpha, -beta xo) + kap W with Vb = pi R^2 and, for the laplace viscous
+# term, kap = 24 pi nu R^2 / (R1^2 - R^2), satisfies the rigid-body equation
+# mb A + cb V + kb X = F (all divided by the fluid density). Only the fluid
+# source terms are needed.
+
+subsection Dimension
+  set dimension = 2
+end
+
+subsection Timer
+  set enable timer = false
+end
+
+subsection Output
+  set write vtu results = false
+end
+
+subsection Mesh
+  set dealii preset mesh = uniform channel with cylinder
+
+  # No transfinite region: TransfiniteInterpolationManifold does not support
+  # the fully distributed triangulation yet
+  set dealii mesh parameters = 2, 3, 2, 2 : 1 : 1 : 0.75 : 2 : 2. : false : true
+end
+
+subsection Time integration
+  set verbosity = quiet
+  set dt        = 0.1
+  set t_initial = 0
+  set t_end     = 0.2
+  set scheme    = BDF2
+
+  # The pressure of a BDF1 starting step has an O(dt) error, which limits the
+  # pressure to first order in the maximum-in-time norm
+  set bdf start method = BDF1 extrapolated
+end
+
+subsection Nonlinear solver
+  set verbosity            = quiet
+  set tolerance            = 1e-10
+  set divergence_tolerance = 1e+4
+  set max_iterations       = 50
+  set analytic_jacobian    = true
+end
+
+subsection Linear solver
+  subsection main physics
+    set verbosity = quiet
+    set method    = direct_mumps
+  end
+end
+
+subsection FiniteElements
+  set use quads       = false
+  set Velocity degree = 2
+  set Pressure degree = 1
+
+  # A linear mapping limits the rates to O(h^2) for the velocity in the L2
+  # norm and O(h^1.5) for the pressure in the L2 norm (polygonal body)
+  set mapping degree = 2
+end
+
+subsection Physical properties
+  set number of fluids = 1
+
+  subsection Fluid 0
+    set density             = 1
+    set kinematic viscosity = 0.1
+  end
+end
+
+# The viscous force kap W of the exact solution depends on the viscous term,
+# since the exact velocity is not divergence-free on the body
+subsection Navier Stokes
+  set viscous term = laplace
+end
+
+# mass, damping, spring constant and initial velocity must match the constants
+# mb, cb, kb and ax wx, ay wy of the exact solution
+subsection FSI
+  set enable coupling  = true
+  set cylinder center  = 0, 0
+  set mass             = 1.5707963267948966
+  set damping          = 0.1
+  set spring constant  = 5
+  set initial velocity = 0.2, 0.6
+  set free directions  = true, true
+end
+
+subsection Initial conditions
+  set to mms = true
+end
+
+subsection Fluid boundary conditions
+  set number = 5
+
+  subsection boundary 0
+    set id   = 0
+    set name = inlet
+    set type = body_frame_far_field
+
+    subsection u
+      set Function expression = 1
+    end
+  end
+
+  subsection boundary 1
+    set id   = 1
+    set name = outlet
+    set type = outflow
+  end
+
+  subsection boundary 2
+    set id   = 2
+    set name = cylinder
+    set type = no_slip
+  end
+
+  subsection boundary 3
+    set id   = 3
+    set name = bottom
+    set type = body_frame_far_field
+
+    subsection u
+      set Function expression = 1
+    end
+  end
+
+  subsection boundary 4
+    set id   = 4
+    set name = top
+    set type = body_frame_far_field
+
+    subsection u
+      set Function expression = 1
+    end
+  end
+end
+
+# Constants of the exact solution:
+# - Ux = 1, Uy = 0: far-field velocity U_inf, as given by the u and v functions
+#   of the body_frame_far_field boundaries;
+# - ax = 0.1, ay = 0.2, wx = 2, wy = 3: amplitudes and angular frequencies of
+#   the body motion, with
+#     X = (ax sin(wx t), ay sin(wy t)),
+#     V = (ax wx cos(wx t), ay wy cos(wy t)),
+#     A = (-ax wx^2 sin(wx t), -ay wy^2 sin(wy t)),
+#   and W = U_inf - V (time component of the velocity);
+# - r0 = R = 0.5: radius of the body, r1 = R1 = 1.9: radius beyond which the
+#   velocity is uniform (inside the far-field boundaries, at distance 2);
+# - mb = pi/2 = 2 Vb, cb = 0.1, kb = 5: mass, damping and spring constant of the
+#   FSI subsection (divided by the fluid density, which is 1);
+# - Vb = pi R^2 = pi/4: volume (area) of the body;
+# - kap = 24 pi nu R^2 / (R1^2 - R^2) = 0.6 pi / 3.36 = 0.5609986881410345, with
+#   nu = 0.1, for the laplace viscous term (36 instead of 24 for the divergence
+#   one): the viscous force on the body is kap W;
+# - xo = 3: abscissa of the outflow.
+# The modified pressure is then p_tilde = (x - xo) (alpha + beta y) + A . x with
+#   alpha =  (kap W_x - mb A_x - cb V_x - kb X_x) / Vb,
+#   beta  = -(kap W_y - mb A_y - cb V_y - kb X_y) / (Vb xo).
+subsection Exact solution
+  subsection exact velocity
+    subsection space component
+      set preset = body frame radial kernel
+
+      subsection body frame radial kernel
+        set r0     = 0.5
+        set r1     = 1.9
+        set center = 0, 0
+      end
+    end
+
+    # W(t) = U_inf - V(t)
+    subsection time component
+      set Function constants  = Ux=1, Uy=0, ax=0.1, ay=0.2, wx=2, wy=3
+      set Function expression = Ux-ax*wx*cos(wx*t); Uy-ay*wy*cos(wy*t)
+    end
+  end
+
+  subsection exact pressure
+    set Function constants  = Ux=1, Uy=0, ax=0.1, ay=0.2, wx=2, wy=3, mb=1.5707963267948966, cb=0.1, kb=5, Vb=0.7853981633974483, kap=0.5609986881410345, xo=3
+    set Function expression = (x-xo)*((kap*(Ux-ax*wx*cos(wx*t))+mb*ax*wx^2*sin(wx*t)-cb*ax*wx*cos(wx*t)-kb*ax*sin(wx*t))/Vb \
+      - y*(kap*(Uy-ay*wy*cos(wy*t))+mb*ay*wy^2*sin(wy*t)-cb*ay*wy*cos(wy*t)-kb*ay*sin(wy*t))/(Vb*xo)) \
+      - ax*wx^2*sin(wx*t)*x - ay*wy^2*sin(wy*t)*y
+  end
+end
+
+subsection Manufactured solution
+  set enable            = true
+  set type              = spacetime
+  set convergence steps = 2
+
+  subsection Space convergence
+    set norms to compute = L2_norm, Linfty_norm, H1_seminorm
+  end
+
+  subsection Time convergence
+    set norm                = Linfty
+    set time step reduction = 0.5
+  end
+end

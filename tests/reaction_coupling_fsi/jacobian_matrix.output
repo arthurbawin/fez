@@ -12,7 +12,7 @@ Number of degrees of freedom: 641
 Reaction-coupled FSI: 518 independent unknowns (641 FE dofs), direct_mumps, rigid=3 remote_cell_rows=0
 
 Time step 1 - Advancing to t = 0.1.
-Max absolute error analytical vs fd matrix is 3.95387e-06
+Analytical and finite differences matrices match
 Reduced Jacobian check passed
 Reduced Jacobian check passed
 Reduced Jacobian check passed
@@ -22,7 +22,7 @@ Fy_reaction=1.697527544898e-02 q=1.697527544924e-01
 Tz_reaction=-1.035204907907e-13 q=-1.000654687382e-01
 
 Time step 2 - Advancing to t = 2.000000000000e-01.
-Max absolute error analytical vs fd matrix is 4.068106914445e-06
+Analytical and finite differences matrices match
 Reduced Jacobian check passed
 Reduced Jacobian check passed
 Reduced Jacobian check passed
@@ -32,7 +32,7 @@ Fy_reaction=3.299278789095e-02 q=1.601751244979e-01
 Tz_reaction=-4.882639431658e-13 q=-7.193657004466e-02
 
 Time step 3 - Advancing to t = 3.000000000000e-01.
-Max absolute error analytical vs fd matrix is 4.631970860203e-06
+Analytical and finite differences matrices match
 Reduced Jacobian check passed
 Reduced Jacobian check passed
 Reduced Jacobian check passed

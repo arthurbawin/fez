@@ -5,10 +5,11 @@
 #include <timestep_adaptation.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
 
 constexpr auto STAT = Parameters::TimeIntegration::Scheme::stationary;
-constexpr auto BDF1 = Parameters::TimeIntegration::Scheme::BDF1;
-constexpr auto BDF2 = Parameters::TimeIntegration::Scheme::BDF2;
 
 TimeHandler::TimeHandler(const Parameters::TimeIntegration &time_parameters)
   : time_parameters(time_parameters)
@@ -21,6 +22,7 @@ TimeHandler::TimeHandler(const Parameters::TimeIntegration &time_parameters)
   , current_time_iteration(0)
   , current_time_iteration_in_interval(0)
   , time_iteration_at_last_restart(0)
+  , continues_checkpoint(false)
   , initial_time(time_parameters.t_initial)
   , final_time(time_parameters.t_end)
   , initial_times(n_time_intervals)
@@ -32,8 +34,12 @@ TimeHandler::TimeHandler(const Parameters::TimeIntegration &time_parameters)
   , rolledback_step(false)
   , n_consecutive_rejected_steps(0)
   , n_rejected_steps(0)
+  , n_steps_since_timestep_change(0)
   , last_nonlinear_solver_converged(true)
   , max_cfl_number(0.)
+  , in_starting_substeps(false)
+  , step_time(0.)
+  , step_time_step(0.)
 {
   if (!steady_scheme)
   {
@@ -67,37 +73,22 @@ TimeHandler::TimeHandler(const Parameters::TimeIntegration &time_parameters)
     }
   }
 
-  switch (scheme)
-  {
-    case STAT:
-      bdf_order            = 0;
-      n_previous_solutions = 0;
-      break;
-    case BDF1:
-      bdf_order            = 1;
-      n_previous_solutions = 1;
-      break;
-    case BDF2:
-    {
-      bdf_order            = 2;
-      n_previous_solutions = 2;
+  bdf_order            = time_parameters.get_bdf_order();
+  n_previous_solutions = bdf_order;
 
-      // Set the initial time step if using BDF1 as starting method
-      if (time_parameters.bdfstart ==
-          Parameters::TimeIntegration::BDFStart::BDF1)
-      {
-        current_dt = initial_dt * time_parameters.bdf_starting_step_ratio;
-      }
-      break;
-    }
-  }
+  // Set the initial time step if using BDF1 as starting method
+  if (bdf_order >= 2 &&
+      time_parameters.bdfstart == Parameters::TimeIntegration::BDFStart::BDF1)
+    current_dt = initial_dt * time_parameters.bdf_starting_step_ratio;
 
   simulation_times.resize(n_previous_solutions + 1, initial_time);
   all_simulation_times.push_back(initial_time);
   time_steps.resize(n_previous_solutions + 1, initial_dt);
   bdf_coefficients.resize(n_previous_solutions + 1, 0.);
 
-  if (!is_steady() && with_adaptive_timestep)
+  using Strategy = Parameters::TimeIntegration::Adaptation::AdaptationStrategy;
+  if (!is_steady() && with_adaptive_timestep &&
+      time_parameters.adaptation.strategy == Strategy::BDFTruncationError)
     error_estimator =
       std::make_shared<BDFErrorEstimator>(time_parameters, *this);
 }
@@ -139,6 +130,11 @@ bool TimeHandler::is_steady() const
   return steady_scheme;
 }
 
+bool TimeHandler::continues_checkpointed_simulation() const
+{
+  return continues_checkpoint;
+}
+
 bool TimeHandler::is_starting_step() const
 {
   return current_time_iteration < n_previous_solutions;
@@ -167,34 +163,129 @@ double TimeHandler::get_current_timestep() const
   return time_steps[0];
 }
 
-void TimeHandler::set_bdf_coefficients(
-  const bool                                force_scheme,
-  const Parameters::TimeIntegration::Scheme forced_scheme)
+unsigned int TimeHandler::get_order_of_current_step() const
 {
-  const Parameters::TimeIntegration::Scheme used_scheme =
-    force_scheme ? forced_scheme : scheme;
-  switch (used_scheme)
+  using BDFStart = Parameters::TimeIntegration::BDFStart;
+  if (scheme == STAT)
+    return 0;
+  if (in_starting_substeps)
+    return 1;
+  if (time_parameters.bdfstart == BDFStart::BDF1 ||
+      time_parameters.bdfstart == BDFStart::BDF1_extrapolated)
+    return std::min(bdf_order, std::max(1u, current_time_iteration));
+  return bdf_order;
+}
+
+std::vector<double> TimeHandler::get_starting_extrapolation_weights() const
+{
+  const unsigned int n_levels =
+    time_parameters.bdf_start_extrapolation_levels > 0 ?
+      time_parameters.bdf_start_extrapolation_levels :
+      (bdf_order > 1 ? bdf_order - 1 : 1);
+
+  // Sub-step fractions 1, 1/2, ..., 1/2^L of the sequences, extrapolated to 0
+  std::vector<double> fractions(n_levels + 1);
+  for (unsigned int j = 0; j <= n_levels; ++j)
+    fractions[j] = 1. / (1u << j);
+  return compute_extrapolation_weights(0., fractions);
+}
+
+void TimeHandler::begin_starting_substep(const unsigned int        sequence,
+                                         const unsigned int        substep,
+                                         const ConditionalOStream &pcout)
+{
+  Assert(is_starting_step(), ExcInternalError());
+  if (!in_starting_substeps)
   {
-    case STAT:
-      bdf_coefficients[0] = 0.;
-      break;
-    case BDF1:
-    {
-      const double dt     = time_steps[0];
-      bdf_coefficients[0] = 1. / dt;
-      bdf_coefficients[1] = -1. / dt;
-      break;
-    }
-    case BDF2:
-    {
-      const double dt      = time_steps[0];
-      const double prev_dt = time_steps[1];
-      bdf_coefficients[0]  = 1.0 / dt + 1.0 / (dt + prev_dt);
-      bdf_coefficients[1]  = -1.0 / dt - 1.0 / (prev_dt);
-      bdf_coefficients[2]  = dt / prev_dt * 1. / (dt + prev_dt);
-      break;
-    }
+    step_time             = current_time;
+    step_time_step        = time_steps[0];
+    step_bdf_coefficients = bdf_coefficients;
+    in_starting_substeps  = true;
   }
+
+  // Sequence j: 2^j sub-steps of size dt / 2^j from t_n
+  const unsigned int n_substeps = 1u << sequence;
+  AssertIndexRange(substep, n_substeps);
+  const double substep_size = step_time_step / n_substeps;
+  const double start_time   = simulation_times[1] + substep * substep_size;
+
+  if (substep == 0 &&
+      time_parameters.verbosity == Parameters::Verbosity::verbose)
+    pcout << "Extrapolated start: " << n_substeps << " BDF1 sub-step"
+          << (n_substeps > 1 ? "s" : "") << " of size " << substep_size
+          << std::endl;
+
+  // BDF1 coefficients of the sub-step:
+  // get_order_of_current_step() returns 1 when in_starting_substeps is true
+  current_time  = start_time + substep_size;
+  time_steps[0] = substep_size;
+  set_bdf_coefficients();
+}
+
+void TimeHandler::end_starting_substeps()
+{
+  Assert(in_starting_substeps, ExcInternalError());
+  current_time         = step_time;
+  time_steps[0]        = step_time_step;
+  bdf_coefficients     = step_bdf_coefficients;
+  in_starting_substeps = false;
+}
+
+void TimeHandler::set_bdf_coefficients()
+{
+  const unsigned int order = get_order_of_current_step();
+  AssertIndexRange(order, n_previous_solutions + 1);
+
+  // Zero out the coefficients above the order of the step, as they can be used
+  // in loops during starting steps or substeps
+  AssertDimension(bdf_coefficients.size(), n_previous_solutions + 1);
+  std::fill(bdf_coefficients.begin(), bdf_coefficients.end(), 0.);
+  if (order == 0)
+    return;
+
+  // Compute variable step BDF coefficients
+  const auto &dt = time_steps;
+  // s[j] := t_{n+1} − t_{n+1−j}, written as sums of time steps
+  std::array<double, 4> s = {{0., 0., 0., 0.}};
+  for (unsigned int j = 1; j <= order; ++j)
+    s[j] = s[j - 1] + dt[j - 1];
+
+  auto &c = bdf_coefficients;
+  switch (order)
+  {
+    case 1:
+      c[0] = 1. / s[1];
+      c[1] = -1. / s[1];
+      break;
+    case 2:
+      c[0] = 1. / s[1] + 1. / s[2];
+      c[1] = -s[2] / (s[1] * dt[1]);
+      c[2] = s[1] / (s[2] * dt[1]);
+      break;
+    case 3:
+      c[0] = 1. / s[1] + 1. / s[2] + 1. / s[3];
+      c[1] = -s[2] * s[3] / (s[1] * dt[1] * (dt[1] + dt[2]));
+      c[2] = s[1] * s[3] / (s[2] * dt[1] * dt[2]);
+      c[3] = -s[1] * s[2] / (s[3] * (dt[1] + dt[2]) * dt[2]);
+      break;
+    default:
+      DEAL_II_NOT_IMPLEMENTED();
+  }
+}
+
+std::vector<double>
+compute_extrapolation_weights(const double t, const std::vector<double> &nodes)
+{
+  const auto          n = nodes.size();
+  std::vector<double> weights(n, 1.);
+  for (unsigned int i = 0; i < n; ++i)
+    for (unsigned int j = 0; j < n; ++j)
+      if (j != i)
+      {
+        Assert(nodes[i] != nodes[j], ExcInternalError());
+        weights[i] *= (t - nodes[j]) / (nodes[i] - nodes[j]);
+      }
+  return weights;
 }
 
 void TimeHandler::advance(const ConditionalOStream &pcout)
@@ -213,18 +304,11 @@ void TimeHandler::advance(const ConditionalOStream &pcout)
       time_steps[i]       = time_steps[i - 1];
     }
 
-  // Force another BDF scheme to set the coefficients if this is a starting step
-  bool force_scheme = false;
-  if (scheme == BDF2 &&
-      time_parameters.bdfstart == Parameters::TimeIntegration::BDFStart::BDF1)
-    if (is_starting_step())
-      force_scheme = true;
-
   // Update the tables and BDF coefficients
   current_time += current_dt;
   simulation_times[0] = current_time;
   time_steps[0]       = current_dt;
-  set_bdf_coefficients(force_scheme);
+  set_bdf_coefficients();
 
   if (time_parameters.verbosity == Parameters::Verbosity::verbose)
   {
@@ -238,7 +322,7 @@ void TimeHandler::advance(const ConditionalOStream &pcout)
   }
 
   // Advance the time tables in the error estimator
-  if (with_adaptive_timestep)
+  if (error_estimator)
     error_estimator->advance(*this);
 
   rolledback_step = false;
@@ -252,7 +336,7 @@ void TimeHandler::rotate_solutions(
   {
     // Rotate the additional solution vector in the error estimator
     // Do this first, before overwriting the last solution
-    if (!is_steady() && with_adaptive_timestep)
+    if (error_estimator)
       error_estimator->rotate_additional_solution(previous_solutions.back());
 
     for (unsigned int j = previous_solutions.size() - 1; j >= 1; --j)
@@ -266,19 +350,60 @@ const std::vector<double> &TimeHandler::get_bdf_coefficients() const
   return bdf_coefficients;
 }
 
-void TimeHandler::attach_data_to_error_estimator(
+bool TimeHandler::extrapolate_previous_solutions(
+  const std::vector<LA::ParVectorType> &previous_solutions,
+  LA::ParVectorType                    &extrapolated_solution) const
+{
+  const unsigned int degree =
+    time_parameters.initial_guess_extrapolation_degree;
+
+  // Number of previous solutions available
+  const unsigned int n_available =
+    std::min(n_previous_solutions, current_time_iteration);
+  if (degree == 0 || n_available < 2)
+    return false;
+  const unsigned int k = std::min(degree, n_available - 1);
+  AssertIndexRange(k, previous_solutions.size());
+
+  // Lagrange weights on the times t_n, ..., t_{n-k} of the previous solutions
+  // (simulation_times[0] is the current time)
+  const std::vector<double> weights = compute_extrapolation_weights(
+    simulation_times[0],
+    std::vector<double>(simulation_times.begin() + 1,
+                        simulation_times.begin() + k + 2));
+
+  // Fully distributed copy of each solution, as adding a ghosted vector to a
+  // fully distributed one is not supported by all backends
+  LA::ParVectorType distributed_solution;
+  distributed_solution.reinit(extrapolated_solution);
+
+  extrapolated_solution = 0.;
+  for (unsigned int i = 0; i < weights.size(); ++i)
+  {
+    distributed_solution = previous_solutions[i];
+    extrapolated_solution.add(weights[i], distributed_solution);
+  }
+  return true;
+}
+
+void TimeHandler::reinit_error_estimator(
   const ComponentOrdering          &ordering,
+  const IndexSet                   &locally_owned_dofs,
   const IndexSet                   &locally_relevant_dofs,
-  const std::vector<unsigned char> &dofs_to_component)
+  const std::vector<unsigned char> &dofs_to_component,
+  const MPI_Comm                    comm)
 {
   if (error_estimator)
-    error_estimator->attach_data(ordering,
-                                 locally_relevant_dofs,
-                                 dofs_to_component);
+    error_estimator->reinit(ordering,
+                            locally_owned_dofs,
+                            locally_relevant_dofs,
+                            dofs_to_component,
+                            comm);
 }
 
 const LA::ParVectorType &TimeHandler::get_error_estimator_as_solution() const
 {
+  Assert(error_estimator, ExcInternalError());
   return error_estimator->get_error_estimator_as_solution();
 }
 
@@ -329,9 +454,9 @@ bool TimeHandler::is_timestep_accepted(
     // Print a warning if the CFL was too high
     if (time_parameters.adaptation.strategy == Strategy::CFL)
     {
-      const double cfl_ratio =
-        max_cfl_number / time_parameters.adaptation.target_cfl;
-      if (cfl_ratio > time_parameters.adaptation.reject_cfl_factor)
+      const auto  &cfl_param = time_parameters.adaptation.cfl;
+      const double cfl_ratio = max_cfl_number / cfl_param.target_cfl;
+      if (cfl_ratio > cfl_param.reject_cfl_factor)
         if (mpi_rank == 0)
           std::cout
             << "\nWarning : The CFL number at this time steps exceeds the "
@@ -360,24 +485,16 @@ bool TimeHandler::is_timestep_accepted(
                                              present_solution,
                                              previous_solutions);
 
-    if (time_parameters.adaptation.reject_timestep_with_large_error)
+    const auto &bdf_error = time_parameters.adaptation.bdf_error;
+    if (bdf_error.reject_timestep_with_large_error)
     {
-      const auto &max_errors    = error_estimator->get_max_errors();
-      const auto &target_errors = time_parameters.adaptation.target_error;
-
-      for (const auto &[variable, error] : max_errors)
+      const double error_ratio = error_estimator->get_error_ratio();
+      if (error_ratio > bdf_error.reject_error_factor)
       {
-        Assert(target_errors.count(variable) > 0, ExcInternalError());
-        const double error_ratio = error / target_errors.at(variable);
-
-        if (error_ratio > time_parameters.adaptation.reject_error_factor)
-        {
-          if (mpi_rank == 0)
-            std::cout << "Rejecting step because error ratio for variable \"" +
-                           SolverInfo::to_string(variable) + "\" is = "
-                      << error_ratio << std::endl;
-          goto reject_step;
-        }
+        if (mpi_rank == 0)
+          std::cout << "Rejecting step because error ratio is = " << error_ratio
+                    << std::endl;
+        goto reject_step;
       }
     }
   }
@@ -385,17 +502,16 @@ bool TimeHandler::is_timestep_accepted(
   if (time_parameters.adaptation.strategy == Strategy::CFL)
   {
     //
-    if (time_parameters.adaptation.reject_timestep_with_large_cfl)
+    const auto &cfl_param = time_parameters.adaptation.cfl;
+    if (cfl_param.reject_timestep_with_large_cfl)
     {
-      const double cfl_ratio =
-        max_cfl_number / time_parameters.adaptation.target_cfl;
+      const double cfl_ratio = max_cfl_number / cfl_param.target_cfl;
 
-      if (cfl_ratio > time_parameters.adaptation.reject_cfl_factor)
+      if (cfl_ratio > cfl_param.reject_cfl_factor)
       {
         if (mpi_rank == 0)
           std::cout << "Rejecting time step because CFL ratio is too large : "
-                    << cfl_ratio << " > "
-                    << time_parameters.adaptation.target_cfl << std::endl;
+                    << cfl_ratio << " > " << cfl_param.target_cfl << std::endl;
         goto reject_step;
       }
     }
@@ -404,6 +520,7 @@ bool TimeHandler::is_timestep_accepted(
 accept_step:
   // Accepting step : reset counter and update time step
   n_consecutive_rejected_steps = 0;
+  ++n_steps_since_timestep_change;
   all_simulation_times.push_back(current_time);
   increment_inverse_time_step_integral();
   set_next_timestep(true);
@@ -448,6 +565,22 @@ void TimeHandler::set_max_cfl(const double max_cfl)
   max_cfl_number = max_cfl;
 }
 
+double get_max_timestep_ratio(const Parameters::TimeIntegration::Scheme scheme)
+{
+  using Scheme = Parameters::TimeIntegration::Scheme;
+  switch (scheme)
+  {
+    case Scheme::stationary:
+    case Scheme::BDF1:
+      return std::numeric_limits<double>::infinity();
+    case Scheme::BDF2:
+      return 1. + std::sqrt(2.);
+    case Scheme::BDF3:
+      return 1.476;
+  }
+  DEAL_II_ASSERT_UNREACHABLE();
+}
+
 double clamp_timestep(const double                       current_timestep,
                       const double                       next_timestep,
                       const Parameters::TimeIntegration &time_parameters)
@@ -459,9 +592,11 @@ double clamp_timestep(const double                       current_timestep,
   ratio        = std::min(time_parameters.adaptation.max_timestep_increase,
                    std::max(time_parameters.adaptation.max_timestep_reduction,
                             ratio));
-  // Bound by the BDF2 swing factor if needed
-  if (time_parameters.scheme == BDF2)
-    ratio = std::min(1. + sqrt(2.), ratio);
+
+  // Bound by the stability limit of the variable-step BDF scheme
+  // For BDF2, this bound is strict, so apply a small margin
+  ratio =
+    std::min(0.99 * get_max_timestep_ratio(time_parameters.scheme), ratio);
   clamped_timestep = ratio * current_timestep;
 
   // Bound the absolute time step
@@ -479,17 +614,16 @@ void TimeHandler::set_next_timestep(const bool step_was_accepted)
   if (!with_adaptive_timestep || is_starting_step() ||
       last_step_was_starting_step())
   {
-    if (scheme == BDF2 &&
+    if (bdf_order >= 2 &&
         time_parameters.bdfstart == Parameters::TimeIntegration::BDFStart::BDF1)
     {
-      if (is_starting_step())
+      if (current_time_iteration == 1)
       {
-        // Current step was starting step
-        // For next step, apply difference to reach dt
+        // The first (BDF1) step was dt * ratio: the second step completes dt
         current_dt =
           initial_dt * (1. - time_parameters.bdf_starting_step_ratio);
       }
-      else if (last_step_was_starting_step())
+      else if (current_time_iteration == 2)
       {
         // Continue simulation with the prescribed constant time step.
         // If time adaptation is enabled and this step is too large, it may
@@ -507,6 +641,23 @@ void TimeHandler::set_next_timestep(const bool step_was_accepted)
 
   using Strategy = Parameters::TimeIntegration::Adaptation::AdaptationStrategy;
 
+  // Ratio between the time step reaching the target (error or CFL) and the
+  // current time step
+  const auto get_target_ratio = [&]() -> double {
+    switch (time_parameters.adaptation.strategy)
+    {
+      case Strategy::BDFTruncationError:
+        // Error estimator was already computed when checking for whether or
+        // not the last time step should be accepted.
+        // Simply compute the next time step from the stored errors.
+        return std::pow(1. / error_estimator->get_error_ratio(),
+                        1. / (bdf_order + 1));
+      case Strategy::CFL:
+        return time_parameters.adaptation.cfl.target_cfl / max_cfl_number;
+    }
+    DEAL_II_ASSERT_UNREACHABLE();
+  };
+
   double next_timestep = current_dt;
 
   if (step_was_accepted)
@@ -516,17 +667,9 @@ void TimeHandler::set_next_timestep(const bool step_was_accepted)
       const unsigned int n_starting_steps = bdf_order - 1;
       if (current_time_iteration <= bdf_order + n_starting_steps)
         return;
+    }
 
-      // Error estimator was already computed when checking for whether or not
-      // the last time step should be accepted.
-      // Simply compute the next time step from the stored errors.
-      next_timestep = error_estimator->get_next_timestep(current_dt);
-    }
-    if (time_parameters.adaptation.strategy == Strategy::CFL)
-    {
-      next_timestep =
-        current_dt * time_parameters.adaptation.target_cfl / max_cfl_number;
-    }
+    next_timestep = current_dt * filter_timestep_ratio(get_target_ratio());
 
     // Make sure the last time step is the prescribed end time
     // FIXME: adjust time step to match the end of the current subinterval
@@ -541,27 +684,15 @@ void TimeHandler::set_next_timestep(const bool step_was_accepted)
     {
       // Heuristic for when the nonlinear solver failed
       // Simply halve the last time step
+      // FIXME: better heuristic?
       next_timestep = 0.5 * current_dt;
-    }
-    else if (time_parameters.adaptation.strategy ==
-             Strategy::BDFTruncationError)
-    {
-      // Reduce the time step based on the error estimate from this rejected
-      // step, and apply a slight safety factor to avoid multiple rejections
-      // in a row.
-      next_timestep =
-        reduction_factor * error_estimator->get_next_timestep(current_dt);
-    }
-    else if (time_parameters.adaptation.strategy == Strategy::CFL)
-    {
-      // Reduce the time step based on the computed CFL, and apply a slight
-      // safety factor to avoid multiple rejections in a row.
-      next_timestep = reduction_factor * current_dt *
-                      time_parameters.adaptation.target_cfl / max_cfl_number;
     }
     else
     {
-      DEAL_II_ASSERT_UNREACHABLE();
+      // Reduce the time step based on the error estimate or the CFL from this
+      // rejected step, and apply a slight safety factor to avoid multiple
+      // rejections in a row.
+      next_timestep = reduction_factor * current_dt * get_target_ratio();
     }
 
     AssertThrow(next_timestep < current_dt, ExcInternalError());
@@ -577,7 +708,27 @@ void TimeHandler::set_next_timestep(const bool step_was_accepted)
   // accepted time step should be halved, to obtain a time step within bounds
   // at the next step.
 
+  if (next_timestep != current_dt)
+    n_steps_since_timestep_change = 0;
   current_dt = next_timestep;
+}
+
+double TimeHandler::filter_timestep_ratio(const double target_ratio) const
+{
+  const auto  &adaptation = time_parameters.adaptation;
+  const double ratio      = adaptation.safety_factor * target_ratio;
+
+  // The target is exceeded: always decrease
+  if (target_ratio < 1.)
+    return ratio;
+
+  // Increase only if large enough and if enough steps were done since the last
+  // change, otherwise keep the current time step
+  if (ratio < adaptation.min_timestep_increase ||
+      n_steps_since_timestep_change < adaptation.min_steps_between_increases)
+    return 1.;
+
+  return ratio;
 }
 
 double TimeHandler::compute_time_derivative_at_quadrature_node(
@@ -588,7 +739,8 @@ double TimeHandler::compute_time_derivative_at_quadrature_node(
   if (scheme == Parameters::TimeIntegration::Scheme::stationary)
     return 0.;
   if (scheme == Parameters::TimeIntegration::Scheme::BDF1 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF2)
+      scheme == Parameters::TimeIntegration::Scheme::BDF2 ||
+      scheme == Parameters::TimeIntegration::Scheme::BDF3)
   {
     double value_dot = bdf_coefficients[0] * present_solution;
     for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
@@ -630,6 +782,7 @@ void TimeHandler::update_parameters_after_restart(
   // Save it before overwriting with the new simulation's scheme.
   const bool is_checkpoint_steady = steady_scheme;
   steady_scheme                   = new_parameters.scheme == STAT;
+  continues_checkpoint            = is_checkpoint_steady == steady_scheme;
 
   // Nothing to update if current solver is steady-state
   if (steady_scheme)
@@ -647,8 +800,8 @@ void TimeHandler::update_parameters_after_restart(
     current_dt             = initial_dt;
     with_adaptive_timestep = new_parameters.adaptation.enable;
 
-    // Set the initial time step if using BDF1 as BDF2 starting method
-    if (scheme == BDF2 &&
+    // Set the initial time step if using BDF1 as BDF2 or BDF3 starting method
+    if (bdf_order >= 2 &&
         new_parameters.bdfstart == Parameters::TimeIntegration::BDFStart::BDF1)
     {
       current_dt = initial_dt * new_parameters.bdf_starting_step_ratio;
@@ -656,6 +809,7 @@ void TimeHandler::update_parameters_after_restart(
 
     simulation_times.assign(n_previous_solutions + 1, initial_time);
     time_steps.assign(n_previous_solutions + 1, initial_dt);
+    bdf_coefficients.assign(n_previous_solutions + 1, 0.);
 
     set_bdf_coefficients();
     return;

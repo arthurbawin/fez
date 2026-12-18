@@ -19,6 +19,8 @@ subsection Time integration
   set t_initial = 0
   set t_end     = 0.3
   set scheme    = BDF2
+  set bdf start method = BDF1
+  set bdf start step ratio = 0.1
 end
 
 subsection Nonlinear solver

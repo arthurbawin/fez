@@ -298,6 +298,32 @@ namespace ManufacturedSolutions
       return res;
     }
 
+    /**
+     * Vector laplacian and grad-div of vector-valued field, computed from a
+     * single evaluation of the hessian of each component, instead of one in
+     * each of vector_laplacian() and grad_div().
+     */
+    void vector_laplacian_and_grad_div(const Point<dim> &p,
+                                       Tensor<1, dim>   &lap_u,
+                                       Tensor<1, dim>   &grad_div_u) const
+    {
+      Assert(!ignore_hessian, HessianIsIgnored());
+      Assert(this->n_components == dim,
+             ExcMessage("vector_laplacian_and_grad_div() is defined only if "
+                        "n_components == dim"));
+      lap_u      = 0;
+      grad_div_u = 0;
+      for (unsigned int c = 0; c < dim; ++c)
+      {
+        const SymmetricTensor<2, dim> hess = this->hessian(p, c);
+        for (unsigned int d = 0; d < dim; ++d)
+        {
+          lap_u[c] += hess[d][d];
+          grad_div_u[d] += hess[c][d];
+        }
+      }
+    }
+
 
     /**
      * Divergence of the elasticity stress tensor for the chosen model.
@@ -321,8 +347,9 @@ namespace ManufacturedSolutions
                                      const double      lame_mu,
                                      const double      lame_lambda) const
     {
-      return lame_mu * this->vector_laplacian(p) +
-             (lame_mu + lame_lambda) * this->grad_div(p);
+      Tensor<1, dim> lap_u, grad_div_u;
+      this->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
+      return lame_mu * lap_u + (lame_mu + lame_lambda) * grad_div_u;
     }
 
     /**

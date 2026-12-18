@@ -1,6 +1,7 @@
 #ifndef COMPRESSIBLE_NS_SOLVER_H
 #define COMPRESSIBLE_NS_SOLVER_H
 
+#include <assembly/assembler.h>
 #include <copy_data.h>
 #include <deal.II/fe/fe_values_extractors.h>
 #include <navier_stokes_solver.h>
@@ -35,6 +36,7 @@ class CompressibleNSSolver : public NavierStokesSolver<dim>
 {
   using ScratchData = NavierStokesScratch::ScratchDataCompressibleNS<dim>;
   using CopyData    = CopyDataBase<1>;
+  using Assembler   = Assembly::AssemblerBase<ScratchData, CopyData>;
 
 public:
   /**
@@ -144,6 +146,12 @@ protected:
   ComponentMask              temperature_mask;
 
   std::unique_ptr<ScratchData> scratch_data;
+
+  /**
+   * FIXME: Assemblers, empty for now: the matrix and RHS are
+   * assembled in assemble_local_matrix() and assemble_local_rhs().
+   */
+  std::vector<std::unique_ptr<Assembler>> assemblers;
 
 protected:
   /**

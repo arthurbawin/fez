@@ -101,9 +101,9 @@ ReactionCouplingFSISolver<dim>::ReactionCouplingFSISolver(
   const auto make_system = [&](auto element) {
     using Element = decltype(element);
     return std::make_unique<FESystem<dim>>(
-      FESystem<dim>(Element(degrees.velocity_degree) ^ dim),
+      Element(degrees.velocity_degree) ^ dim,
       Element(degrees.pressure_degree),
-      FESystem<dim>(Element(degrees.mesh_position_degree) ^ dim));
+      Element(degrees.mesh_position_degree) ^ dim);
   };
   if (degrees.use_quads)
     fe = make_system(FE_Q<dim>(1));
@@ -152,6 +152,7 @@ void ReactionCouplingFSISolver<dim>::create_scratch_data()
                                       *this->fixed_mapping, *this->moving_mapping,
                                       *this->quadrature, *this->face_quadrature,
                                       this->time_handler, this->param);
+  this->setup_scratch_data(*scratch, assemblers);
 }
 
 template <int dim>
@@ -704,6 +705,7 @@ void ReactionCouplingFSISolver<dim>::solver_specific_post_processing()
 {
   if (this->time_handler.current_time_iteration == 0)
     return;
+  history[2] = history[1];
   history[1] = history[0];
   history[0] = body;
   if (this->param.fsi.verbosity != Parameters::Verbosity::verbose)

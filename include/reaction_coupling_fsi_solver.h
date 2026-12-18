@@ -65,7 +65,7 @@ private:
   Twist resultant() const;
 
   Body body;
-  std::array<Body, 2> history;
+  std::array<Body, 3> history;
   Twist base, load;
   Tensor<2, modes> tangent;
   // Full twist indices [first_mode, end_mode) map to compact MUMPS slots.

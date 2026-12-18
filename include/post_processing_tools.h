@@ -69,8 +69,6 @@ namespace PostProcessingTools
    * integral of the stress tensor t(n) := sigma \cdot n on the boundary.
    * @p pressure_scale converts the stored pressure to physical units.
    * Only entries on this boundary in @p force_per_face are updated.
-   * Optional pressure/viscous arrays must have the same size as force_per_face.
-   * Their entries on this boundary are overwritten with the separate integrals.
    */
   template <int dim, typename VectorType>
   Tensor<1, dim> compute_forces_on_boundary(
@@ -83,9 +81,7 @@ namespace PostProcessingTools
     const FEValuesExtractors::Scalar &pressure_extractor,
     const double                      pressure_scale,
     const double                      dynamic_viscosity,
-    std::vector<Tensor<1, dim>>      &force_per_face,
-    std::vector<Tensor<1, dim>>      *pressure_per_face = nullptr,
-    std::vector<Tensor<1, dim>>      *viscous_per_face  = nullptr);
+    std::vector<Tensor<1, dim>>      &force_per_face);
 
   /**
    * hp-version of the function above
@@ -101,9 +97,7 @@ namespace PostProcessingTools
     const FEValuesExtractors::Scalar &pressure_extractor,
     const double                      pressure_scale,
     const double                      dynamic_viscosity,
-    std::vector<Tensor<1, dim>>      &force_per_face,
-    std::vector<Tensor<1, dim>>      *pressure_per_face = nullptr,
-    std::vector<Tensor<1, dim>>      *viscous_per_face  = nullptr);
+    std::vector<Tensor<1, dim>>      &force_per_face);
 
   /**
    * Compute the hydrodynamic forces on the given boundary by evaluating the
@@ -196,6 +190,33 @@ namespace PostProcessingTools
                          const Quadrature<dim>            &cell_quadrature,
                          const VectorType                 &solution,
                          const FEValuesExtractors::Vector &velocity_extractor);
+
+  /**
+   * Compute the vorticity indicator h_K ||curl(u)||_{L2(K)} of each locally
+   * owned cell K, with h_K its diameter, as refinement/coarsening criterion.
+   * @p indicator has one entry per active cell, as
+   * KellyErrorEstimator::estimate().
+   */
+  template <int dim, typename VectorType>
+  void compute_vorticity_indicator(
+    const hp::MappingCollection<dim> &mapping_collection,
+    const DoFHandler<dim>            &dof_handler,
+    const hp::QCollection<dim>       &cell_quadrature_collection,
+    const VectorType                 &solution,
+    const FEValuesExtractors::Vector &velocity_extractor,
+    Vector<float>                    &indicator);
+
+  /**
+   * Non-hp version of the function above.
+   */
+  template <int dim, typename VectorType>
+  void compute_vorticity_indicator(
+    const Mapping<dim>               &mapping,
+    const DoFHandler<dim>            &dof_handler,
+    const Quadrature<dim>            &cell_quadrature,
+    const VectorType                 &solution,
+    const FEValuesExtractors::Vector &velocity_extractor,
+    Vector<float>                    &indicator);
 
   enum class SliceAxis : unsigned int
   {
@@ -300,9 +321,7 @@ Tensor<1, dim> PostProcessingTools::compute_forces_on_boundary(
   const FEValuesExtractors::Scalar &pressure_extractor,
   const double                      pressure_scale,
   const double                      dynamic_viscosity,
-  std::vector<Tensor<1, dim>>      &force_per_face,
-  std::vector<Tensor<1, dim>>      *pressure_per_face,
-  std::vector<Tensor<1, dim>>      *viscous_per_face)
+  std::vector<Tensor<1, dim>>      &force_per_face)
 {
   Tensor<1, dim> forces, forces_local;
   const double   mu = dynamic_viscosity;
@@ -333,7 +352,6 @@ Tensor<1, dim> PostProcessingTools::compute_forces_on_boundary(
 
           auto &f = force_per_face[face->index()];
           f       = 0;
-          Tensor<1, dim> pressure_force, viscous_force;
           for (unsigned int q = 0; q < n_faces_q_points; ++q)
           {
             const double p          = pressure_values[q];
@@ -349,18 +367,11 @@ Tensor<1, dim> PostProcessingTools::compute_forces_on_boundary(
              */
             const auto &n = -normals[q];
             // Convert stored pressure using the solver's pressure scale.
-            const auto   pressure_traction = -pressure_scale * p * n;
-            const auto   viscous_traction  = 2. * mu * sym_grad_u * n;
-            const double weight            = fe_face_values.JxW(q);
-            f += (pressure_traction + viscous_traction) * weight;
-            pressure_force += pressure_traction * weight;
-            viscous_force += viscous_traction * weight;
+            const auto sigma_dot_n =
+              -pressure_scale * p * n + 2. * mu * sym_grad_u * n;
+            f += sigma_dot_n * fe_face_values.JxW(q);
           }
 
-          if (pressure_per_face)
-            (*pressure_per_face)[face->index()] = pressure_force;
-          if (viscous_per_face)
-            (*viscous_per_face)[face->index()] = viscous_force;
           forces_local += f;
         }
       }
@@ -381,9 +392,7 @@ Tensor<1, dim> PostProcessingTools::compute_forces_on_boundary(
   const FEValuesExtractors::Scalar &pressure_extractor,
   const double                      pressure_scale,
   const double                      dynamic_viscosity,
-  std::vector<Tensor<1, dim>>      &force_per_face,
-  std::vector<Tensor<1, dim>>      *pressure_per_face,
-  std::vector<Tensor<1, dim>>      *viscous_per_face)
+  std::vector<Tensor<1, dim>>      &force_per_face)
 {
   Tensor<1, dim> forces, forces_local;
   const double   mu = dynamic_viscosity;
@@ -421,7 +430,6 @@ Tensor<1, dim> PostProcessingTools::compute_forces_on_boundary(
 
           auto &f = force_per_face[face->index()];
           f       = 0;
-          Tensor<1, dim> pressure_force, viscous_force;
           for (unsigned int q = 0; q < n_faces_q_points; ++q)
           {
             const double p          = pressure_values[q];
@@ -437,18 +445,11 @@ Tensor<1, dim> PostProcessingTools::compute_forces_on_boundary(
              */
             const auto &n = -normals[q];
             // Convert stored pressure using the solver's pressure scale.
-            const auto   pressure_traction = -pressure_scale * p * n;
-            const auto   viscous_traction  = 2. * mu * sym_grad_u * n;
-            const double weight            = fe_face_values.JxW(q);
-            f += (pressure_traction + viscous_traction) * weight;
-            pressure_force += pressure_traction * weight;
-            viscous_force += viscous_traction * weight;
+            const auto sigma_dot_n =
+              -pressure_scale * p * n + 2. * mu * sym_grad_u * n;
+            f += sigma_dot_n * fe_face_values.JxW(q);
           }
 
-          if (pressure_per_face)
-            (*pressure_per_face)[face->index()] = pressure_force;
-          if (viscous_per_face)
-            (*viscous_per_face)[face->index()] = viscous_force;
           forces_local += f;
         }
       }
@@ -763,6 +764,62 @@ double PostProcessingTools::compute_max_cfl(
     hp::QCollection<dim>(cell_quadrature),
     solution,
     velocity_extractor);
+}
+
+template <int dim, typename VectorType>
+void PostProcessingTools::compute_vorticity_indicator(
+  const hp::MappingCollection<dim> &mapping_collection,
+  const DoFHandler<dim>            &dof_handler,
+  const hp::QCollection<dim>       &cell_quadrature_collection,
+  const VectorType                 &solution,
+  const FEValuesExtractors::Vector &velocity_extractor,
+  Vector<float>                    &indicator)
+{
+  AssertDimension(solution.size(), dof_handler.n_dofs());
+  AssertDimension(indicator.size(),
+                  dof_handler.get_triangulation().n_active_cells());
+
+  hp::FEValues<dim> hp_fe_values(mapping_collection,
+                                 dof_handler.get_fe_collection(),
+                                 cell_quadrature_collection,
+                                 update_gradients | update_JxW_values);
+
+  std::vector<typename FEValuesViews::Vector<dim>::curl_type> curls;
+
+  for (const auto &cell : dof_handler.active_cell_iterators() |
+                            IteratorFilters::LocallyOwnedCell())
+  {
+    hp_fe_values.reinit(cell);
+    const FEValues<dim> &fe_values = hp_fe_values.get_present_fe_values();
+
+    curls.resize(fe_values.n_quadrature_points);
+    fe_values[velocity_extractor].get_function_curls(solution, curls);
+
+    double vorticity_squared = 0.;
+    for (const unsigned int q : fe_values.quadrature_point_indices())
+      vorticity_squared += (curls[q] * curls[q]) * fe_values.JxW(q);
+
+    indicator(cell->active_cell_index()) =
+      cell->diameter() * std::sqrt(vorticity_squared);
+  }
+}
+
+template <int dim, typename VectorType>
+void PostProcessingTools::compute_vorticity_indicator(
+  const Mapping<dim>               &mapping,
+  const DoFHandler<dim>            &dof_handler,
+  const Quadrature<dim>            &cell_quadrature,
+  const VectorType                 &solution,
+  const FEValuesExtractors::Vector &velocity_extractor,
+  Vector<float>                    &indicator)
+{
+  PostProcessingTools::compute_vorticity_indicator(
+    hp::MappingCollection<dim>(mapping),
+    dof_handler,
+    hp::QCollection<dim>(cell_quadrature),
+    solution,
+    velocity_extractor,
+    indicator);
 }
 
 template <int dim, int n_phases, typename VectorType>

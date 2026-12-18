@@ -13,7 +13,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     void
     VolumeAssembler<dim, ScratchData, CopyData, assembly_flags>::assemble_rhs(
       const ScratchData &scratch_data,
@@ -141,7 +141,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     void VolumeAssembler<dim, ScratchData, CopyData, assembly_flags>::
       assemble_matrix(const ScratchData &scratch_data,
                       CopyData          &copy_data) const
@@ -473,7 +473,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     void MMSTractionAssembler<dim, ScratchData, CopyData, assembly_flags>::
       assemble_rhs(const ScratchData &scratch_data, CopyData &copy_data) const
     {

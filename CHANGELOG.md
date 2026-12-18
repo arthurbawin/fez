@@ -4,12 +4,108 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
-## [0.0.0] 2026-11-25
+## [0.0.0] 2026-12-12
+
+### Added
+Option `error estimator = kelly|vorticity` (`Mesh/Adaptation/Local refinement`, default `kelly`) for AMR with Navier-Stokes solvers. A vorticity indicator $h_K ||curl(u)||_{L2(K)}$ refines the cells crossed by the vortices of a wake, which the Kelly estimate of the velocity, dominated by the boundary and shear layers, leaves coarse. [#149](https://github.com/arthurbawin/fez/pull/149)
+
+## [0.0.0] 2026-12-07
+
+### Added
+BDF3 time integration (`scheme = BDF3`), with truncation error estimate for time step adaptation. With `bdf start method = BDF1`, the order now ramps up over the starting steps (BDF1, then BDF2 for BDF3). [#146](https://github.com/arthurbawin/fez/pull/146)
+
+Starting method `bdf start method = BDF1 extrapolated` for the NS solvers on fixed meshes: the k - 1 starting steps of BDF of order k have the full time step and are computed by Richardson extrapolation of sequences of 1, 2, ..., 2^L BDF1 sub-steps (`bdf start extrapolation levels` L, default k - 1), which keeps the order of the scheme, unlike the BDF1 start. [#146](https://github.com/arthurbawin/fez/pull/146)
+
+Option `viscous term = laplace|divergence` (in new subsection `Navier Stokes`, default `laplace`) for the incompressible Navier-Stokes solver. Formulation choices for the NS equations are a bit all over the place, and will be moved to this subsection in upcoming changes. [#148](https://github.com/arthurbawin/fez/pull/148)
 
 ### Changed
-**force post processing output modification** - Joan Le Pouhaër
+The step ratio of the variable-step BDF2 and BDF3 schemes is bounded 1% below their zero-stability limits (99% of 1 + sqrt(2) (BDF2) or 1.476 (BDF3, from Calvo, Grande and Grigorieff, 1990)). [#146](https://github.com/arthurbawin/fez/pull/146)
 
-Allow stress-vector forces, Lagrange-multiplier forces, or both to be output, with automatic pressure and viscous contributions for stress-vector forces.
+The BDF starting method `initial condition` is replaced by `exact solution`, only allowed with a manufactured solution or `apply exact solution`, and the default `bdf start method` is now `BDF1`. [#147](https://github.com/arthurbawin/fez/pull/147)
+
+Type safety for the assembly flags (unsigned int changed to AssemblyFlags, with an associated operator|), and removed the default flags. These are now selected in setup_assemblers() of the relevant solvers (NS and CHNS). [#148](https://github.com/arthurbawin/fez/pull/148)
+
+### Fixed
+When restarting an unsteady simulation from a stationary checkpoint, the BDF coefficients are resized like the times and time steps: the checkpoint restored a vector of a single coefficient, which the coefficients of the BDF scheme overflowed. [#146](https://github.com/arthurbawin/fez/pull/146)
+
+## [0.0.0] 2026-12-06
+
+### Added
+Norms for time convergence studies: implement `L2`, and add `final time` (`Manufactured solution/Time convergence/norm`). [#143](https://github.com/arthurbawin/fez/pull/143)
+
+Option `initial guess extrapolation degree` (`Time integration`, default 0) for the Navier-Stokes solvers on fixed meshes: the Newton initial guess of each time step is the polynomial extrapolation of the last k + 1 solutions instead of the previous solution, which typically reduces the number of Newton iterations. Only the previous solutions of the BDF scheme are used, so k is at most the order of the scheme minus 1 (linear extrapolation with BDF2). [#145](https://github.com/arthurbawin/fez/pull/145)
+
+Time step adaptation options (`Time integration/Adaptation`): `safety factor`, and a threshold on increases (`min timestep increase`, `min steps between increases`), since each change of time step usually costs a new matrix assembly and factorization; `error norm = max|weighted rms` for the BDF truncation error, the weighted rms norm being the root mean square of e_i / (`absolute tolerance` + `relative tolerance` |u_i|) over the dofs of the `error variables`, compared with 1 (the absolute tolerance must be positive; both tolerances are halved at each step of a time convergence study, like the target errors). The defaults keep the previous behaviour. [#145](https://github.com/arthurbawin/fez/pull/145)
+
+### Changed
+Time step adaptation parameters are grouped in `Parameters::TimeIntegration::Adaptation::bdf_error` (BDF truncation error: error norm, target errors, tolerances, error variables, rejection) and `cfl` (target CFL, rejection). A time step rejected for a large error now prints the error ratio of the chosen norm, without the variable name. [#145](https://github.com/arthurbawin/fez/pull/145)
+
+### Fixed
+Have `get_matrix_rows()` create the end iterator of the row only once instead of at each entry. PETSc copies the next nonempty row, so the cost was the product of the lengths of the row and of the next row. This only matters for long rows, such as rows into which many constrained dofs are condensed. [#144](https://github.com/arthurbawin/fez/pull/144)
+
+The BDF error estimator used to read ghosted dofs (without consequence), now it only reads the locally owned dofs. [#145](https://github.com/arthurbawin/fez/pull/145)
+
+## [0.0.0] 2026-12-04
+
+### Changed
+The `decrease tolerance` of `Nonlinear solver/reassembly heuristic` must now be in [0, 1), and the reassembly parameters have a dedicated struct. [#141](https://github.com/arthurbawin/fez/pull/141)
+
+Revert 3D jacobian matrix test to forward differences and shorten it, to avoid timeout. [#142](https://github.com/arthurbawin/fez/pull/142)
+
+### Added
+Option `reuse across time steps` in `Nonlinear solver/reassembly heuristic` (limited by `max time steps with same matrix`): allows reusing the matrix across time steps, not only during a single Newton solve. See the heuristic in newton_solver.h for details. Without this option, the matrix is assembled at the first Newton iteration of each time step. Disabled by default. [#141](https://github.com/arthurbawin/fez/pull/141)
+
+## [0.0.0] 2026-12-03
+
+### Changed
+Go back to "flat" FESystems, instead of nested systems where the vector-valued fields are themselves FESystems (e.g., `FESystem(FE_Q(p) ^ dim, FE_Q(q))`, instead of a nested `FESystem(FESystem(FE_Q(p) ^ dim), FE_Q(q))`. This was done to avoid a throw in map_dofs_to_support_points, but this comes with a slight performance decrease: map_dofs_to_support_points_by_component bypasses the problem instead. This will also allow to use MatrixFree tools out of the box. [#140](https://github.com/arthurbawin/fez/pull/140)
+
+## [0.0.0] 2026-12-02
+
+### Fixed
+The monolithic FSI solver prints the number of nonzeros of the matrix only in serial. In parallel, this number depends on the mesh partition, which may differ across platforms, and made the `monolithic_fsi/cylinder_3d.mpirun=6` tests fail. [#138](https://github.com/arthurbawin/fez/pull/138)
+
+Comparing an analytic Jacobian with its finite differences approximation now simply prints a match within the tolerances, instead of the maximum error, which is dominated by round-off and differs between platforms (compiler, FMA instructions, BLAS of the linear solver). The errors are printed if the matrices do not match. [#137](https://github.com/arthurbawin/fez/pull/137)
+
+### Added
+Added a centered scheme for Jacobian evaluation with finite differences.
+The steps are now scaled by the magnitude of each dof, h = sqrt(eps) max(1, |u_j|), instead of a fixed h = 1e-8, and the centered step is h = eps^(1/3) max(1, |u_j|). The `jacobian_*` tests now use centered differences, with stricter tolerances (1e-7/1e-8 instead of 1e-4/1e-5 previously). [#137](https://github.com/arthurbawin/fez/pull/137)
+
+## [0.0.0] 2026-12-01
+
+### Changed
+Faster evaluation of the source terms, with unchanged results [#134](https://github.com/arthurbawin/fez/pull/134):
+- With manufactured solutions, the source terms at the cell quadrature points are cached (new `SourceTermCache`, in `source_terms.h`), and evaluated once per time step on a fixed mesh instead of at each assembly.
+- Source terms given as constants in the parameter file (e.g., the default zero source terms) are replaced by a `Functions::ConstantFunction` in all solvers, instead of being evaluated by the parser at each quadrature point.
+- The manufactured source terms evaluate the derivatives of the exact solution only once: the gradient and Hessian of a `ParsedFunctionSD` are evaluated with a single parser call, the divergence is computed from the gradient, and the vector Laplacian and gradient of the divergence from the same Hessians. The constant components of a `ParsedFunctionSD` (e.g., constant Lamé coefficients) are no longer evaluated by the parser.
+
+## [0.0.0] 2026-11-29
+
+### Changed
+The postprocessing tables of `PostProcessingHandler` are stored in a single map, keyed by the names in the new `PostProcessingTables` namespace. `write_forces()` and `write_structure_mean_position()` are replaced by `PostProcessingHandler::write_table(key, out)` and `NavierStokesSolver::write_postprocessing_table(key, out)`. [#133](https://github.com/arthurbawin/fez/pull/133)
+
+Faster `ScratchData::reinit()` for the Navier-Stokes based solvers, with unchanged results up to round-off [#135](https://github.com/arthurbawin/fez/pull/135):
+- The fields of the current and previous solutions are evaluated from the local dof values of the cell (`get_*_from_local_dof_values`), gathered once per cell, instead of reading the global vectors for each field, on the cells and on their boundary faces (`get_function_values`, etc.).
+- The cell shape functions of each variable are only evaluated at the dofs of this variable (new lists `velocity_dofs`, `pressure_dofs`, etc.), directly through the `FEValues` instead of the `FEValuesViews`. The symmetric gradient and divergence of the velocity are computed from its gradient. This requires primitive finite elements (e.g., Lagrange elements).
+- Data on the boundary faces are only computed if at least one assembler of the solver reads them (with the exception of the compressible solver, which does not yet have assemblers).
+
+The solvers now call `NavierStokesSolver::setup_scratch_data()` with their assemblers in `create_scratch_data()`, which also attaches the source term cache with manufactured solutions. [#135](https://github.com/arthurbawin/fez/pull/135)
+
+### Fixed
+The check that the forces on the slices add up to the force on the boundary uses a relative tolerance, instead of an absolute one that could fail for large forces. A table or .pvd file that cannot be opened now throws, instead of silently skipping the output. Requesting the integral of a variable the solver does not have now throws in release builds too. [#133](https://github.com/arthurbawin/fez/pull/133)
+
+## [0.0.0] 2026-11-17
+
+### Fixed
+In the BDF error estimator, reinitialize the additional BDF history vector after MPI repartitioning, even when the global number of DoFs is unchanged. This prevents incompatible local vector sizes after mesh adaptation when time step adaptation based on BDF truncation error is enabled. The vector is also no longer unnecessarily stored with CFL-based time stepping. [#128](https://github.com/arthurbawin/fez/pull/128)
+
+### Changed
+`TimeHandler::attach_data_to_error_estimator()` renamed `reinit_error_estimator()`, and also takes the locally owned dofs and the MPI communicator. [#128](https://github.com/arthurbawin/fez/pull/128)
+
+Serialize the postprocessing handler, to write full .pvd and postprocessing files after restart.
+The solution restored from a checkpoint is no longer postprocessed a second time, so a restarted simulation writes the same files as an uninterrupted one. Checkpoints written before this change are now invalid, and can no longer be read. [#129](https://github.com/arthurbawin/fez/pull/129)
+
+Each checkpoint is now written to its own directory `<prefix>_<N>.chk` in the output directory, with `N` the time step padded with zeros to 6 digits, instead of overwriting the previous checkpoint. An existing directory for the same time step is renamed to `<prefix>_<N>.bak<k>.chk`. The `Checkpoint Restart` parameter `checkpoint file` is renamed `checkpoint prefix`. The new parameter `restart from` selects the checkpoint directory to restart from (`latest` by default), and `checkpoints to keep` limits the number of kept checkpoint directories (all of them by default). A restart with a different number of MPI processes than the checkpoint now throws an error. The state of the solver is now written to binary instead of text archives, which are about 3 times smaller and faster to write and read, but can only be read on machines with the same byte order and integer sizes, e.g., deal.II built with the same index size. [#129](https://github.com/arthurbawin/fez/pull/129)
 
 ## [0.0.0] 2026-11-16
 

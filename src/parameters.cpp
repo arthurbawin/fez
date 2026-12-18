@@ -528,7 +528,7 @@ namespace Parameters
         prm.declare_entry("computation method",
                           "stress vector",
                           Patterns::Selection(
-                            "stress vector|lagrange multiplier|both"),
+                            "stress vector|lagrange multiplier|nodal reaction|both"),
                           "Method used to evaluate the hydrodynamic forces. "
                           "Both writes separate files for each method.");
       }
@@ -678,6 +678,8 @@ namespace Parameters
           forces.method = Forces::ComputationMethod::stress_vector;
         else if (parsed_method == "lagrange multiplier")
           forces.method = Forces::ComputationMethod::lagrange_multiplier;
+        else if (parsed_method == "nodal reaction")
+          forces.method = Forces::ComputationMethod::nodal_reaction;
         else if (parsed_method == "both")
           forces.method = Forces::ComputationMethod::both;
       }
@@ -1266,7 +1268,7 @@ namespace Parameters
       prm.enter_subsection(solver_type);
       prm.declare_entry("method",
                         "direct_mumps",
-                        Patterns::Selection("direct_mumps|cg|gmres|fgmres"),
+                        Patterns::Selection("direct_mumps|cg|gmres"),
                         "Method");
       prm.declare_entry("preconditioner",
                         "none",
@@ -1328,8 +1330,6 @@ namespace Parameters
           method = Method::cg;
         else if (parsed_method == "gmres")
           method = Method::gmres;
-        else if (parsed_method == "fgmres")
-          method = Method::fgmres;
 
         const std::string parsed_prec = prm.get("preconditioner");
         if (parsed_prec == "none")
@@ -1953,6 +1953,11 @@ namespace Parameters
                         Patterns::Bool(),
                         "Enable coupling between fluid and solid obstacle");
       prm.declare_entry(
+        "motion",
+        "translation and rotation",
+        Patterns::Selection("translation|rotation|translation and rotation"),
+        "Free rigid modes in reaction-coupled FSI. Rotation alone fixes the cylinder center.");
+      prm.declare_entry(
         "use zero mass model",
         "true",
         Patterns::Bool(),
@@ -1975,10 +1980,11 @@ namespace Parameters
                         default_point,
                         Patterns::List(Patterns::Double(), dim, dim, ","),
                         "Center of the cylinder");
-      prm.declare_entry("initial velocity",
-                        default_point,
-                        Patterns::List(Patterns::Double(), dim, dim, ","),
-                        "Center of the cylinder");
+      if (legacy_initial_velocity)
+        prm.declare_entry("initial velocity",
+                          default_point,
+                          Patterns::List(Patterns::Double(), dim, dim, ","),
+                          "Initial velocity of the solid");
       prm.declare_entry("fix z component", "true", Patterns::Bool(), "");
       prm.declare_entry("compute error on forces",
                         "false",
@@ -2018,6 +2024,10 @@ namespace Parameters
     {
       READ_VERBOSITY_PARAM(prm, verbosity)
       enable_coupling  = prm.get_bool("enable coupling");
+      const auto movement = prm.get("motion");
+      motion = movement == "translation" ? Motion::translation :
+               movement == "rotation"    ? Motion::rotation :
+                                           Motion::translation_and_rotation;
       zero_mass_model  = prm.get_bool("use zero mass model");
       spring_constant  = prm.get_double("spring constant");
       damping          = prm.get_double("damping");
@@ -2025,7 +2035,8 @@ namespace Parameters
       cylinder_radius  = prm.get_double("cylinder radius");
       cylinder_length  = prm.get_double("cylinder length");
       cylinder_center  = parse_rank_1_tensor<dim>(prm.get("cylinder center"));
-      initial_velocity = parse_rank_1_tensor<dim>(prm.get("initial velocity"));
+      if (legacy_initial_velocity)
+        initial_velocity = parse_rank_1_tensor<dim>(prm.get("initial velocity"));
       fix_z_component  = prm.get_bool("fix z component");
       compute_error_on_forces = prm.get_bool("compute error on forces");
       const std::string parsed_coupling = prm.get("force-position coupling");

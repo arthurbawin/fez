@@ -33,26 +33,50 @@ namespace Assembly
     template class LinearElasticityAssembler<2,
                                    NavierStokesScratch::ScratchDataFSI<2>,
                                    CopyDataBase<>>;
+    template class LinearElasticityAssembler<2,
+                                   NavierStokesScratch::ScratchData<2, NavierStokesScratch::pseudo_solid>,
+                                   CopyDataBase<>>;
     template class LinearElasticityAssembler<3,
                                    NavierStokesScratch::ScratchDataFSI<3>,
+                                   CopyDataBase<>>;
+    template class LinearElasticityAssembler<3,
+                                   NavierStokesScratch::ScratchData<3, NavierStokesScratch::pseudo_solid>,
                                    CopyDataBase<>>;
     template class NeoHookeanAssembler<2,
                                    NavierStokesScratch::ScratchDataFSI<2>,
                                    CopyDataBase<>>;
+    template class NeoHookeanAssembler<2,
+                                   NavierStokesScratch::ScratchData<2, NavierStokesScratch::pseudo_solid>,
+                                   CopyDataBase<>>;
     template class NeoHookeanAssembler<3,
                                    NavierStokesScratch::ScratchDataFSI<3>,
+                                   CopyDataBase<>>;
+    template class NeoHookeanAssembler<3,
+                                   NavierStokesScratch::ScratchData<3, NavierStokesScratch::pseudo_solid>,
                                    CopyDataBase<>>;
     template class OgdenHyperelasticityAssembler<2,
                                    NavierStokesScratch::ScratchDataFSI<2>,
                                    CopyDataBase<>>;
+    template class OgdenHyperelasticityAssembler<2,
+                                   NavierStokesScratch::ScratchData<2, NavierStokesScratch::pseudo_solid>,
+                                   CopyDataBase<>>;
     template class OgdenHyperelasticityAssembler<3,
                                    NavierStokesScratch::ScratchDataFSI<3>,
+                                   CopyDataBase<>>;
+    template class OgdenHyperelasticityAssembler<3,
+                                   NavierStokesScratch::ScratchData<3, NavierStokesScratch::pseudo_solid>,
                                    CopyDataBase<>>;
     template class CurrentMeshSourceAssembler<2,
                                    NavierStokesScratch::ScratchDataFSI<2>,
                                    CopyDataBase<>>;
+    template class CurrentMeshSourceAssembler<2,
+                                   NavierStokesScratch::ScratchData<2, NavierStokesScratch::pseudo_solid>,
+                                   CopyDataBase<>>;
     template class CurrentMeshSourceAssembler<3,
                                    NavierStokesScratch::ScratchDataFSI<3>,
+                                   CopyDataBase<>>;
+    template class CurrentMeshSourceAssembler<3,
+                                   NavierStokesScratch::ScratchData<3, NavierStokesScratch::pseudo_solid>,
                                    CopyDataBase<>>;
 
     // Instantiation for hp-FSI solver

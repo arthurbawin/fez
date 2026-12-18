@@ -311,7 +311,7 @@ public:
   /**
    * Solve the linear system for a single nonlinear solver iteration.
    */
-  virtual void solve_linear_system() override final;
+  virtual void solve_linear_system() override;
 
   /**
    * Solve the linear system for a single nonlinear solver iteration

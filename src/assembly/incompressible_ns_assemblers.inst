@@ -38,8 +38,16 @@ namespace Assembly
                                    NavierStokesScratch::ScratchDataFSI<2>,
                                    CopyDataBase<>,
                                    divergence_form | pseudo_solid>;
+    template class VolumeAssembler<2,
+                                   NavierStokesScratch::ScratchData<2, NavierStokesScratch::pseudo_solid>,
+                                   CopyDataBase<>,
+                                   divergence_form | pseudo_solid>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchDataFSI<3>,
+                                   CopyDataBase<>,
+                                   divergence_form | pseudo_solid>;
+    template class VolumeAssembler<3,
+                                   NavierStokesScratch::ScratchData<3, NavierStokesScratch::pseudo_solid>,
                                    CopyDataBase<>,
                                    divergence_form | pseudo_solid>;
     template class VolumeAssembler<2,
@@ -80,8 +88,16 @@ namespace Assembly
                                         NavierStokesScratch::ScratchDataFSI<2>,
                                         CopyDataBase<>,
                                         divergence_form | pseudo_solid>;
+    template class MMSTractionAssembler<2,
+                                        NavierStokesScratch::ScratchData<2, NavierStokesScratch::pseudo_solid>,
+                                        CopyDataBase<>,
+                                        divergence_form | pseudo_solid>;
     template class MMSTractionAssembler<3,
                                         NavierStokesScratch::ScratchDataFSI<3>,
+                                        CopyDataBase<>,
+                                        divergence_form | pseudo_solid>;
+    template class MMSTractionAssembler<3,
+                                        NavierStokesScratch::ScratchData<3, NavierStokesScratch::pseudo_solid>,
                                         CopyDataBase<>,
                                         divergence_form | pseudo_solid>;
     template class MMSTractionAssembler<2,

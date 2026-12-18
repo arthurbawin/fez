@@ -1,0 +1,74 @@
+Number of MPI processes: 1
+Mesh info:
+ dimension: 2
+ no. of cells: 1304
+ boundary indicators: 1(10 faces) 2(10 faces) 3(40 faces) 4(40 faces)
+ID 1 -> Outlet
+ID 2 -> Inlet
+ID 3 -> NoFlux
+ID 4 -> InnerBoundary
+ID 5 -> Domain
+Number of degrees of freedom: 7522
+Reaction-coupled FSI: 7042 independent unknowns (7522 FE dofs), direct_mumps, rigid=2 remote_cell_rows=0
+
+Forces on boundary with id 4 computed with method : nodal_reaction
+Fx = +0.000000000000e+00
+Fy = +0.000000000000e+00
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.0000000000e+00
+y = +8.0000000000e+00
+
+Time step 1 - Advancing to t = 0.1.
+
+Forces on boundary with id 4 computed with method : nodal_reaction
+Fx = +0.000000000000e+00
+Fy = +0.000000000000e+00
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.0000000000e+00
+y = +8.0000000000e+00
+Reaction-coupled FSI slip_linf=0.000000000000e+00 balance_linf=0.000000000000e+00 torque_balance_linf=0.000000000000e+00
+Fx_reaction=0.000000000000e+00 q=0.000000000000e+00
+Fy_reaction=0.000000000000e+00 q=0.000000000000e+00
+Tz_reaction=0.000000000000e+00 q=0.000000000000e+00
+
+Time step 2 - Advancing to t = 2.000000000000e-01.
+Newton iter.  0:          nonlinear residual = 8.59223591e-01
+Newton iter.  1:          nonlinear residual = 1.52752486e-01	(M)
+Newton iter.  2:          nonlinear residual = 1.94373075e-03	(M)
+Newton iter.  3:          nonlinear residual = 1.87706110e-06	(M)
+Newton iter.  4:          nonlinear residual = 2.78675484e-12	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Forces on boundary with id 4 computed with method : nodal_reaction
+Fx = +6.397842008347e-02
+Fy = +4.152907349137e-07
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.0639784201e+00
+y = +8.0000004153e+00
+Reaction-coupled FSI slip_linf=0.000000000000e+00 balance_linf=1.247890679679e-13 torque_balance_linf=0.000000000000e+00
+Fx_reaction=6.397842008347e-02 q=9.596763012501e-01
+Fy_reaction=4.152907349137e-07 q=6.229360548056e-06
+Tz_reaction=1.157725732753e-03 q=0.000000000000e+00
+
+Time step 3 - Advancing to t = 3.000000000000e-01.
+Newton iter.  0:          nonlinear residual = 2.23119952e+00
+Newton iter.  1:          nonlinear residual = 2.90542948e-01	(M)
+Newton iter.  2:          nonlinear residual = 5.56405301e-03	(M)
+Newton iter.  3:          nonlinear residual = 1.15440165e-05	(M)
+Newton iter.  4:          nonlinear residual = 8.93340361e-11	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Forces on boundary with id 4 computed with method : nodal_reaction
+Fx = +1.484479145874e-01
+Fy = +3.071678043193e-07
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.1484479146e+00
+y = +8.0000003072e+00
+Reaction-coupled FSI slip_linf=0.000000000000e+00 balance_linf=6.581596379007e-12 torque_balance_linf=0.000000000000e+00
+Fx_reaction=1.484479145874e-01 q=9.471503170453e-01
+Fy_reaction=3.071678043193e-07 q=-3.698318806199e-06
+Tz_reaction=-2.739690085543e-04 q=0.000000000000e+00

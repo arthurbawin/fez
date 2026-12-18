@@ -1,0 +1,42 @@
+Number of MPI processes: 1
+Mesh info:
+ dimension: 2
+ no. of cells: 100
+ boundary indicators: 1(3 faces) 2(3 faces) 3(10 faces) 4(10 faces)
+ID 1 -> Outlet
+ID 2 -> Inlet
+ID 3 -> NoFlux
+ID 4 -> InnerBoundary
+ID 5 -> Domain
+Number of degrees of freedom: 641
+Reaction-coupled FSI: 518 independent unknowns (641 FE dofs), direct_mumps, rigid=3 remote_cell_rows=0
+
+Time step 1 - Advancing to t = 0.1.
+Max absolute error analytical vs fd matrix is 3.95387e-06
+Reduced Jacobian check passed
+Reduced Jacobian check passed
+Reduced Jacobian check passed
+Reaction-coupled FSI slip_linf=1.249000902703e-16 balance_linf=3.066158438259e-13 torque_balance_linf=1.035204907907e-13
+Fx_reaction=8.661442813353e-02 q=8.661442813322e-01
+Fy_reaction=1.697527544898e-02 q=1.697527544924e-01
+Tz_reaction=-1.035204907907e-13 q=-1.000654687382e-01
+
+Time step 2 - Advancing to t = 2.000000000000e-01.
+Max absolute error analytical vs fd matrix is 4.068106914445e-06
+Reduced Jacobian check passed
+Reduced Jacobian check passed
+Reduced Jacobian check passed
+Reaction-coupled FSI slip_linf=1.665334536938e-16 balance_linf=8.082423619271e-12 torque_balance_linf=4.882639431658e-13
+Fx_reaction=1.780761463127e-01 q=9.146171817615e-01
+Fy_reaction=3.299278789095e-02 q=1.601751244979e-01
+Tz_reaction=-4.882639431658e-13 q=-7.193657004466e-02
+
+Time step 3 - Advancing to t = 3.000000000000e-01.
+Max absolute error analytical vs fd matrix is 4.631970860203e-06
+Reduced Jacobian check passed
+Reduced Jacobian check passed
+Reduced Jacobian check passed
+Reaction-coupled FSI slip_linf=2.220446049250e-16 balance_linf=7.582601213585e-12 torque_balance_linf=1.139944041939e-12
+Fx_reaction=2.716390831475e-01 q=9.356293683050e-01
+Fy_reaction=4.861244303120e-02 q=1.561965513921e-01
+Tz_reaction=-1.139944041939e-12 q=-6.101781534763e-02

@@ -1,0 +1,50 @@
+Number of MPI processes: 6
+Mesh info:
+ dimension: 3
+ no. of cells: 396
+ boundary indicators: 1(23 faces) 2(23 faces) 3(8 faces) 4(8 faces) 5(4 faces) 6(4 faces) 7(126 faces)
+ID 1 -> Back
+ID 2 -> Front
+ID 3 -> Bottom
+ID 4 -> Top
+ID 5 -> Inlet
+ID 6 -> Outlet
+ID 7 -> Cylinder
+ID 8 -> Domain
+Number of degrees of freedom: 2672
+Reaction-coupled FSI: 1452 independent unknowns (2672 FE dofs), direct_mumps, rigid=3 remote_cell_rows=780
+
+Forces on boundary with id 7 computed with method : nodal_reaction
+Fx = +0.000000e+00
+Fy = +0.000000e+00
+Fz = +0.000000e+00
+
+Mean position (geometric center) on boundary with id 7:
+x = +7.991935e+00
+y = +8.000069e+00
+z = +3.994095e+00
+
+Time step 1 - Advancing to t = 0.1.
+Newton iter.  0:          nonlinear residual = 1.94167113e+01
+Newton iter.  1:          nonlinear residual = 1.53530598e+00	(M)
+Newton iter.  2:          nonlinear residual = 1.77464993e-03	(M)
+Newton iter.  3:          nonlinear residual = 1.66329050e-08	(M)
+Newton iter.  4:          nonlinear residual = 4.70363736e-13	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Forces on boundary with id 7 computed with method : nodal_reaction
+Fx = +1.014283e+02
+Fy = +3.597793e+01
+Fz = +2.395347e+00
+
+Mean position (geometric center) on boundary with id 7:
+x = +7.991934e+00
+y = +8.000094e+00
+z = +3.994096e+00
+Reaction-coupled FSI slip_linf=9.714451465470e-17 balance_linf=0.000000000000e+00 torque_balance_linf=7.255307465925e-14
+Fx_reaction=1.014282716158e+02 q=0.000000000000e+00
+Fy_reaction=3.597792609226e+01 q=0.000000000000e+00
+Fz_reaction=2.395346938203e+00 q=0.000000000000e+00
+Tx_reaction=-4.635177471462e-01 q=-8.594909307845e-03
+Ty_reaction=6.926650589863e-02 q=1.252413650744e-03
+Tz_reaction=-4.659926518738e-02 q=-3.727881921462e-02

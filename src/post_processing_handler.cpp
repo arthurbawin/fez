@@ -342,7 +342,8 @@ void PostProcessingHandler<dim>::write_forces(std::ostream &out) const
   if (both_methods)
   {
     if (mpi_rank == 0)
-      out << "# lagrange_multiplier\n";
+      out << (interface_reaction ? "# nodal_reaction\n" :
+                                   "# lagrange_multiplier\n");
     write_table(out, forces_table_lagrange, post_proc_param.forces);
   }
 }

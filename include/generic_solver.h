@@ -164,7 +164,7 @@ public:
    * Apply the inhomogeneous boundary conditions and constraints to the
    * local evaluation point.
    */
-  void distribute_nonzero_constraints();
+  virtual void distribute_nonzero_constraints();
 
   /**
    *

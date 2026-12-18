@@ -733,6 +733,8 @@ namespace NavierStokesScratch
   template class ScratchData<3, lagrange_multiplier | with_hp_capabilities>;
 
   // FSI solver with Lagrange multiplier
+  template class ScratchData<2, pseudo_solid>;
+  template class ScratchData<3, pseudo_solid>;
   template class ScratchData<2, pseudo_solid | lagrange_multiplier>;
   template class ScratchData<3, pseudo_solid | lagrange_multiplier>;
 

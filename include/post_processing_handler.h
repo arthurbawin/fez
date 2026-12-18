@@ -361,6 +361,9 @@ public:
    */
   void write_forces(std::ostream &out = std::cout) const;
 
+  // Optional discrete reaction provider for solvers with an eliminated trace.
+  std::function<Tensor<1, dim>(types::boundary_id)> interface_reaction;
+
   /**
    * Write the structure mean position table to stream.
    */
@@ -827,7 +830,7 @@ void PostProcessingHandler<dim>::compute_forces(
 
   const bool both_methods =
     forces_param.method == Forces::ComputationMethod::both;
-  if (both_methods)
+  if (both_methods && !interface_reaction)
     AssertThrow(ordering.l_lower != numbers::invalid_unsigned_int,
                 ExcMessage("Computing both forces requires a Lagrange "
                            "multiplier variable."));
@@ -835,7 +838,8 @@ void PostProcessingHandler<dim>::compute_forces(
   std::vector<Forces::ComputationMethod> methods;
   if (both_methods)
     methods = {Forces::ComputationMethod::stress_vector,
-               Forces::ComputationMethod::lagrange_multiplier};
+               interface_reaction ? Forces::ComputationMethod::nodal_reaction :
+                                    Forces::ComputationMethod::lagrange_multiplier};
   else
     methods = {forces_param.method};
 
@@ -843,7 +847,7 @@ void PostProcessingHandler<dim>::compute_forces(
   {
     const bool second_method =
       both_methods &&
-      computation_method == Forces::ComputationMethod::lagrange_multiplier;
+      computation_method != Forces::ComputationMethod::stress_vector;
     auto &force_table = second_method ? forces_table_lagrange : forces_table;
     auto &slice_table =
       second_method ? forces_table_per_slice_lagrange : forces_table_per_slice;
@@ -909,6 +913,17 @@ void PostProcessingHandler<dim>::compute_forces(
                 "one, and use the density and viscosity of the mixture."));
 
             forces = compute_stress(boundary_id, force_per_face);
+            break;
+          }
+          case Forces::ComputationMethod::nodal_reaction:
+          {
+            AssertThrow(interface_reaction,
+                        ExcMessage("Nodal reactions require reaction-coupled FSI."));
+            AssertThrow(!post_proc_param.slices.enable ||
+                          !post_proc_param.slices.compute_forces_on_slices,
+                        ExcMessage("Nodal reactions do not define face slices."));
+            method = "nodal_reaction";
+            forces = interface_reaction(boundary_id);
             break;
           }
           case Forces::ComputationMethod::lagrange_multiplier:

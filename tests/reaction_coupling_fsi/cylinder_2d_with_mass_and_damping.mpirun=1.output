@@ -1,0 +1,58 @@
+Number of MPI processes: 1
+Mesh info:
+ dimension: 2
+ no. of cells: 100
+ boundary indicators: 1(3 faces) 2(3 faces) 3(10 faces) 4(10 faces)
+ID 1 -> Outlet
+ID 2 -> Inlet
+ID 3 -> NoFlux
+ID 4 -> InnerBoundary
+ID 5 -> Domain
+Number of degrees of freedom: 641
+Reaction-coupled FSI: 517 independent unknowns (641 FE dofs), direct_mumps, rigid=2 remote_cell_rows=0
+
+Forces on boundary with id 4 computed with method : nodal_reaction
+Fx = +0.0000000000e+00
+Fy = +0.0000000000e+00
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.0000000000e+00
+y = +8.0000000000e+00
+
+Time step 1 - Advancing to t = 0.01.
+Newton iter.  0:          nonlinear residual = 9.11458721e-01
+Newton iter.  1:          nonlinear residual = 1.62420960e-01	(M)
+Newton iter.  2:          nonlinear residual = 6.71293969e-06	(M)
+Newton iter.  3:          nonlinear residual = 2.90110212e-13	(M)
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Forces on boundary with id 4 computed with method : nodal_reaction
+Fx = +4.3091509775e+01
+Fy = +1.0285134198e+00
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.0042660637e+00
+y = +8.0001018229e+00
+Reaction-coupled FSI slip_linf=0.000000000000e+00 balance_linf=2.842170943040e-14 torque_balance_linf=0.000000000000e+00
+Fx_reaction=4.309150977499e+01 q=4.266063733787e-01
+Fy_reaction=1.028513419794e+00 q=1.018229303825e-02
+Tz_reaction=9.632451270875e-02 q=0.000000000000e+00
+
+Time step 2 - Advancing to t = 1.000000000000e-01.
+Newton iter.  0:          nonlinear residual = 1.61738742e+02
+Newton iter.  1:          nonlinear residual = 5.47113584e-01	(M)
+Newton iter.  2:          nonlinear residual = 6.62214266e-04	(M)
+Newton iter.  3:          nonlinear residual = 2.82607304e-09	(M)
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Forces on boundary with id 4 computed with method : nodal_reaction
+Fx = -3.8102203105e+01
+Fy = -9.1050896127e-01
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.0422824838e+00
+y = +8.0010068928e+00
+Reaction-coupled FSI slip_linf=0.000000000000e+00 balance_linf=3.873881215810e-10 torque_balance_linf=0.000000000000e+00
+Fx_reaction=-3.810220310473e+01 q=4.186231310578e-01
+Fy_reaction=-9.105089612702e-01 q=9.942966609081e-03
+Tz_reaction=-1.124575981517e-01 q=0.000000000000e+00

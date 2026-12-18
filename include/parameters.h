@@ -359,7 +359,8 @@ namespace Parameters
       {
         stress_vector,
         lagrange_multiplier,
-        both
+        both,
+        nodal_reaction
       } method;
     } forces;
 
@@ -675,8 +676,7 @@ namespace Parameters
     {
       direct_mumps,
       cg,
-      gmres,
-      fgmres
+      gmres
     } method;
 
     enum class PreconditionerType
@@ -966,6 +966,13 @@ namespace Parameters
 
     bool enable_coupling;
 
+    enum class Motion
+    {
+      translation,
+      rotation,
+      translation_and_rotation
+    } motion = Motion::translation_and_rotation;
+
     // True if using a zero mass evolution equation.
     // This avoids using arbitrary threshold on the mass of the solid to
     // determine which model to use.
@@ -980,7 +987,8 @@ namespace Parameters
 
     Point<dim> cylinder_center;
 
-    // Initial velocity of the solid
+    // Legacy LM input only. The reaction-coupled solver always starts at rest.
+    bool legacy_initial_velocity = true;
     Tensor<1, dim> initial_velocity;
 
     /**

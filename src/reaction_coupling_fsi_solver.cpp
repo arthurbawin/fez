@@ -51,11 +51,16 @@ ReactionCouplingFSISolver<dim>::ReactionCouplingFSISolver(
   const ParameterReader<dim> &param)
   : NavierStokesSolver<dim, true>(param)
 {
+  AssertThrow(param.fsi.enable_coupling,
+              ExcMessage("Set FSI / enable coupling = true or use monolithic_fsi "
+                         "for uncoupled problems."));
+  AssertThrow(param.fsi.initial_velocity.norm_square() == 0.,
+              ExcMessage("Reaction-coupled FSI requires the body to start at rest."));
   AssertThrow(param.linear_solver.at(this->solver_type).method ==
                 Parameters::LinearSolver::Method::direct_mumps,
               ExcMessage("Reaction-coupled FSI requires direct_mumps."));
   AssertThrow(!param.mms_param.enable && !param.fsi.rotation.enable,
-              ExcMessage("Use -fsi_legacy_lm for MMS or legacy pivot settings. "
+              ExcMessage("Use monolithic_fsi for MMS or pivot settings. "
                          "Select rigid motion with FSI / motion."));
   AssertThrow(!this->time_handler.is_steady() && !param.checkpoint_restart.restart &&
                 !param.with_tree_based_adaptation(),
@@ -394,7 +399,6 @@ void ReactionCouplingFSISolver<dim>::create_sparsity_pattern()
   DoFTools::make_sparsity_pattern(*this->dof_handler, table, dsp,
                                   this->zero_constraints, false);
   std::vector<Index> ids(fe->n_dofs_per_cell());
-  unsigned int remote = 0;
   for (const auto &cell : this->dof_handler->active_cell_iterators())
     if (cell->is_locally_owned())
     {
@@ -405,8 +409,6 @@ void ReactionCouplingFSISolver<dim>::create_sparsity_pattern()
       const auto reduced = reduced_indices(ids);
       this->zero_constraints.add_entries_local_to_global(slots, reduced, dsp, false);
       this->zero_constraints.add_entries_local_to_global(reduced, slots, dsp, false);
-      for (const auto i : slots)
-        remote += !owned.is_element(i);
     }
   SparsityTools::distribute_sparsity_pattern(dsp, owned, comm, relevant);
   this->system_matrix.reinit(owned, owned, dsp, comm);
@@ -420,10 +422,9 @@ void ReactionCouplingFSISolver<dim>::create_sparsity_pattern()
         (!trace.count(i) || std::find(slots.begin(), slots.end(), i) != slots.end()))
       independent.push_back(i);
   const auto n = Utilities::MPI::sum(independent.size(), comm);
-  const auto off_rank = Utilities::MPI::sum(remote, comm);
   this->pcout << "Reaction-coupled FSI: " << n << " independent unknowns ("
               << owned.size() << " FE dofs), direct_mumps, rigid=" << n_modes()
-              << " remote_cell_rows=" << off_rank << std::endl;
+              << std::endl;
 }
 
 template <int dim>
@@ -563,7 +564,7 @@ void ReactionCouplingFSISolver<dim>::copy_local_to_global_rhs(const Copy &copy_d
       projected[row++] = rhs[i];
     else if (it->second.velocity)
     {
-      // Capture -R_f before the transpose scatter for independent diagnostics.
+      // Keep -R_f for force recovery and the moment-arm derivative.
       reactions[ids[i]] += rhs[i];
       for (unsigned int k = first_mode; k < end_mode; ++k)
         projected[reduced.size() - n_modes() + (k - first_mode)] += it->second.test[k] * rhs[i];
@@ -781,12 +782,6 @@ void ReactionCouplingFSISolver<dim>::solve_linear_system()
   {
     PETScWrappers::SparseDirectMUMPS solver(this->solver_control);
     solver.solve(A, delta, b);
-  }
-  if (linear.verbosity == Parameters::Verbosity::verbose)
-  {
-    LA::ParVectorType residual(owned, comm);
-    const double error = A.residual(residual, delta, b);
-    this->pcout << "MUMPS ||J delta - b|| = " << error << std::endl;
   }
   base = body.q;
   this->newton_update = 0.;

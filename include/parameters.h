@@ -1236,8 +1236,7 @@ namespace Parameters
 
     Point<dim> cylinder_center;
 
-    // Legacy LM input only. The reaction-coupled solver always starts at rest.
-    bool legacy_initial_velocity = true;
+    // Initial velocity of the solid
     Tensor<1, dim> initial_velocity;
 
     /**

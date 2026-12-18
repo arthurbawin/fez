@@ -2214,11 +2214,10 @@ namespace Parameters
                         default_point,
                         Patterns::List(Patterns::Double(), dim, dim, ","),
                         "Center of the cylinder");
-      if (legacy_initial_velocity)
-        prm.declare_entry("initial velocity",
-                          default_point,
-                          Patterns::List(Patterns::Double(), dim, dim, ","),
-                          "Initial velocity of the solid");
+      prm.declare_entry("initial velocity",
+                        default_point,
+                        Patterns::List(Patterns::Double(), dim, dim, ","),
+                        "Initial velocity of the solid");
       prm.declare_entry("fix z component", "true", Patterns::Bool(), "");
       prm.declare_entry("compute error on forces",
                         "false",
@@ -2269,8 +2268,7 @@ namespace Parameters
       cylinder_radius  = prm.get_double("cylinder radius");
       cylinder_length  = prm.get_double("cylinder length");
       cylinder_center  = parse_rank_1_tensor<dim>(prm.get("cylinder center"));
-      if (legacy_initial_velocity)
-        initial_velocity = parse_rank_1_tensor<dim>(prm.get("initial velocity"));
+      initial_velocity = parse_rank_1_tensor<dim>(prm.get("initial velocity"));
       fix_z_component  = prm.get_bool("fix z component");
       compute_error_on_forces = prm.get_bool("compute error on forces");
       const std::string parsed_coupling = prm.get("force-position coupling");

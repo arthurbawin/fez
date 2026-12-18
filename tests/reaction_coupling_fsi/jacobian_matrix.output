@@ -9,7 +9,7 @@ ID 3 -> NoFlux
 ID 4 -> InnerBoundary
 ID 5 -> Domain
 Number of degrees of freedom: 641
-Reaction-coupled FSI: 518 independent unknowns (641 FE dofs), direct_mumps, rigid=3 remote_cell_rows=0
+Reaction-coupled FSI: 518 independent unknowns (641 FE dofs), direct_mumps, rigid=3
 
 Time step 1 - Advancing to t = 0.1.
 Analytical and finite differences matrices match

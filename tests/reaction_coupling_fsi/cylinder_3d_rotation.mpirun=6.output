@@ -12,7 +12,7 @@ ID 6 -> Outlet
 ID 7 -> Cylinder
 ID 8 -> Domain
 Number of degrees of freedom: 2672
-Reaction-coupled FSI: 1452 independent unknowns (2672 FE dofs), direct_mumps, rigid=3 remote_cell_rows=780
+Reaction-coupled FSI: 1452 independent unknowns (2672 FE dofs), direct_mumps, rigid=3
 
 Forces on boundary with id 7 computed with method : nodal_reaction
 Fx = +0.000000e+00

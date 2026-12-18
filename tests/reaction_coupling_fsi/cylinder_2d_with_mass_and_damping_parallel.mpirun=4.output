@@ -9,7 +9,7 @@ ID 3 -> NoFlux
 ID 4 -> InnerBoundary
 ID 5 -> Domain
 Number of degrees of freedom: 641
-Reaction-coupled FSI: 517 independent unknowns (641 FE dofs), direct_mumps, rigid=2 remote_cell_rows=30
+Reaction-coupled FSI: 517 independent unknowns (641 FE dofs), direct_mumps, rigid=2
 
 Forces on boundary with id 4 computed with method : nodal_reaction
 Fx = +0.0000000000e+00

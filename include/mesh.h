@@ -22,6 +22,17 @@ namespace MeshTools
   void read_mesh(
     parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
     ParameterReader<spacedim>                             &param);
+
+  /**
+   * Attach to @p triangulation the manifolds of the mesh set in the parameter
+   * file, without creating its cells. The manifolds are not saved by
+   * Triangulation::save(), so this restores them when the triangulation is
+   * loaded from a checkpoint.
+   */
+  template <int dim, int spacedim = dim>
+  void attach_manifolds(
+    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    ParameterReader<spacedim>                             &param);
 } // namespace MeshTools
 
 #endif

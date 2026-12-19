@@ -9,6 +9,9 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ### Added
 Option `error estimator = kelly|vorticity` (`Mesh/Adaptation/Local refinement`, default `kelly`) for AMR with Navier-Stokes solvers. A vorticity indicator $h_K ||curl(u)||_{L2(K)}$ refines the cells crossed by the vortices of a wake, which the Kelly estimate of the velocity, dominated by the boundary and shear layers, leaves coarse. [#149](https://github.com/arthurbawin/fez/pull/149)
 
+### Fixed
+Attach the manifolds of the deal.II preset meshes when restarting from a checkpoint, as they are not saved with the triangulation. Restarting with a preset mesh with curved boundaries (`uniform channel with cylinder`, `holed plate`, `lgpi`) failed at the first use of a manifold id.
+
 ## [0.0.0] 2026-12-07
 
 ### Added

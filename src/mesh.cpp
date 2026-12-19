@@ -34,6 +34,31 @@ namespace MeshTools
   }
 
   /**
+   * Attach the manifolds of @p source, except the flat ones, to @p target.
+   */
+  template <int dim, int spacedim>
+  void copy_manifolds(const Triangulation<dim>            &source,
+                      Triangulation<dim, spacedim>        &target)
+  {
+    for (const auto id : source.get_manifold_ids())
+      if (id != numbers::flat_manifold_id)
+        target.set_manifold(id, source.get_manifold(id));
+  }
+
+  /**
+   * Return true if the mesh is created with a deal.II preset.
+   */
+  template <int spacedim>
+  bool uses_deal_ii_mesh(const ParameterReader<spacedim> &param)
+  {
+    return param.mesh.deal_ii_preset_mesh != "none" ||
+           param.mesh.use_deal_ii_cube_mesh ||
+           (param.mms_param.enable && param.mms_param.use_deal_ii_cube_mesh) ||
+           (param.mms_param.enable &&
+            param.mms_param.use_deal_ii_holed_plate_mesh);
+  }
+
+  /**
    * FIXME: the whole mesh is first read on all processes, then partitioned
    * and distributed. This won't work for really big meshes.
    */
@@ -56,10 +81,7 @@ namespace MeshTools
       TriangulationDescription::Utilities::
         create_description_from_triangulation(serial_triangulation, comm);
 
-    // Add manifolds
-    for (const auto id : serial_triangulation.get_manifold_ids())
-      if (id != numbers::flat_manifold_id)
-        triangulation.set_manifold(id, serial_triangulation.get_manifold(id));
+    copy_manifolds(serial_triangulation, triangulation);
 
     // Create a fully distributed triangulation
     triangulation.create_triangulation(description);
@@ -1046,13 +1068,7 @@ namespace MeshTools
       tria = &triangulation;
     }
 
-    bool use_deal_ii_mesh =
-      param.mesh.deal_ii_preset_mesh != "none" ||
-      param.mesh.use_deal_ii_cube_mesh ||
-      (param.mms_param.enable && param.mms_param.use_deal_ii_cube_mesh) ||
-      (param.mms_param.enable && param.mms_param.use_deal_ii_holed_plate_mesh);
-
-    if (use_deal_ii_mesh)
+    if (uses_deal_ii_mesh(param))
     {
       create_deal_ii_triangulation(*tria, param);
 
@@ -1117,6 +1133,20 @@ namespace MeshTools
     check_boundary_conditions_compatibility(param);
   }
 
+  template <int dim, int spacedim>
+  void attach_manifolds(
+    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    ParameterReader<spacedim>                             &param)
+  {
+    if (!uses_deal_ii_mesh(param))
+      return;
+
+    // Same mesh as in read_mesh(), only for its manifolds
+    Triangulation<dim> serial_triangulation;
+    create_deal_ii_triangulation(serial_triangulation, param);
+    copy_manifolds(serial_triangulation, triangulation);
+  }
+
   template void
   read_mesh(parallel::DistributedTriangulationBase<2> &triangulation,
             ParameterReader<2>                        &param);
@@ -1124,4 +1154,12 @@ namespace MeshTools
   template void
   read_mesh(parallel::DistributedTriangulationBase<3> &triangulation,
             ParameterReader<3>                        &param);
+
+  template void
+  attach_manifolds(parallel::DistributedTriangulationBase<2> &triangulation,
+                   ParameterReader<2>                        &param);
+
+  template void
+  attach_manifolds(parallel::DistributedTriangulationBase<3> &triangulation,
+                   ParameterReader<3>                        &param);
 } // namespace MeshTools

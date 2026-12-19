@@ -10,36 +10,44 @@
 #include "incompressible_ns_solver.h"
 #include "parameter_reader.h"
 #include "parameters.h"
+#include "utilities.h"
 
 /**
  * Tests the checkpoint/restart functions with the incompressible N-S solver.
- * First, solve a manufactured solution problem from t = 0 to 0.5, checkpointing
- * once at t = 0.3. Then, restart from t = 0.3, finish the computation and
- * compare the errors on velocity and pressure.
+ * First, solve the manufactured solution of incompressible_ns/mms_2d_bdf2.prm
+ * from t = 0 to 0.5, checkpointing once at t = 0.3. Then, restart from t = 0.3,
+ * finish the computation and compare the errors on velocity and pressure.
+ *
+ * With @p curved_mesh, the problem is solved on the uniform channel with
+ * cylinder mesh with its transfinite region, instead of the cube, with a
+ * mapping of degree 2. The support points of the curved cells are computed
+ * from the polar manifold of the cylinder and shells and from the transfinite
+ * manifold around them, on the fully distributed triangulation. These
+ * manifolds are not saved with the triangulation, and are attached again on
+ * restart.
  */
 template <int dim>
-void test_restart()
+void test_restart(const bool curved_mesh)
 {
+  if (curved_mesh)
+    deallog << "Uniform channel with cylinder" << std::endl;
+
   remove_checkpoint_directories("checkpoint", MPI_COMM_WORLD);
 
-  // Manually create the parameters of the MMS file
-  // incompressible_ns/mms_2d_bdf2.prm
+  const std::string parameter_file =
+    std::string(SOURCE_DIR) + "/../incompressible_ns/mms_2d_bdf2.prm";
+
   Parameters::BoundaryConditionsData bc_data;
-  bc_data.n_fluid_bc = 4;
+  read_number_of_boundary_conditions(parameter_file, bc_data);
+
+  // The channel has a fifth boundary, the cylinder
+  if (curved_mesh)
+    bc_data.n_fluid_bc = 5;
 
   ParameterHandler     prm;
   ParameterReader<dim> dummy_param(bc_data);
   dummy_param.declare(prm);
-
-  // Dimension
-  prm.enter_subsection("Dimension");
-  prm.set("dimension", "2");
-  prm.leave_subsection();
-
-  // Timer
-  prm.enter_subsection("Timer");
-  prm.set("enable timer", "false");
-  prm.leave_subsection();
+  prm.parse_input(parameter_file);
 
   // Output
   prm.enter_subsection("Output");
@@ -52,116 +60,47 @@ void test_restart()
    * The checkpoint files will be written in the current test directory
    */
   prm.set("output directory", "./");
-  prm.set("output prefix", "solution");
   prm.leave_subsection();
 
-  // Mesh
-  prm.enter_subsection("Mesh");
-  prm.set("verbosity", "quiet");
-  prm.leave_subsection();
-
-  // Time integration
-  prm.enter_subsection("Time integration");
-  prm.set("verbosity", "verbose");
-  prm.set("dt", "0.1");
-  prm.set("t_initial", "0");
-  prm.set("t_end", "0.5");
-  prm.set("scheme", "BDF2");
-  prm.set("bdf start method", "exact solution");
-  prm.leave_subsection();
-
-  // Nonlinear solver
-  prm.enter_subsection("Nonlinear solver");
-  prm.set("verbosity", "quiet");
-  prm.set("tolerance", "1e-8");
-  prm.set("divergence_tolerance", "1e+4");
-  prm.set("max_iterations", "50");
-  prm.set("analytic_jacobian", "true");
-  prm.leave_subsection();
-
-  // Linear solver
-  prm.enter_subsection("Linear solver");
-  prm.enter_subsection("main physics");
-  prm.set("verbosity", "quiet");
-  prm.set("method", "direct_mumps");
-  prm.leave_subsection();
-  prm.leave_subsection();
-
-  // FiniteElements
-  prm.enter_subsection("FiniteElements");
-  prm.set("Velocity degree", "2");
-  prm.set("Pressure degree", "1");
-  prm.leave_subsection();
-
-  // Physical properties
-  prm.enter_subsection("Physical properties");
-  prm.set("number of fluids", "1");
-  prm.enter_subsection("Fluid 0");
-  prm.set("density", "1.2345");
-  prm.set("kinematic viscosity", "9.8765");
-  prm.leave_subsection();
-  prm.leave_subsection();
-
-  // Initial conditions
-  prm.enter_subsection("Initial conditions");
-  prm.set("to mms", "true");
-  prm.leave_subsection();
-
-  // Fluid boundary conditions
-  prm.enter_subsection("Fluid boundary conditions");
-  prm.set("number", "4");
-  prm.set("fix pressure constant", "true");
-  prm.enter_subsection("boundary 0");
-  prm.set("id", "1");
-  prm.set("name", "x_min");
-  prm.set("type", "velocity_mms");
-  prm.leave_subsection();
-  prm.enter_subsection("boundary 1");
-  prm.set("id", "2");
-  prm.set("name", "x_max");
-  prm.set("type", "velocity_mms");
-  prm.leave_subsection();
-  prm.enter_subsection("boundary 2");
-  prm.set("id", "3");
-  prm.set("name", "y_min");
-  prm.set("type", "velocity_mms");
-  prm.leave_subsection();
-  prm.enter_subsection("boundary 3");
-  prm.set("id", "4");
-  prm.set("name", "y_max");
-  prm.set("type", "velocity_mms");
-  prm.leave_subsection();
-  prm.leave_subsection();
-
-  // Exact solution
-  prm.enter_subsection("Exact solution");
-  prm.enter_subsection("exact velocity");
-  prm.set("Function expression",
-          "(x*y + y^2) * cos(t); (x*y + x^2) * 1/(1 + t^2)");
-  prm.leave_subsection();
-  prm.enter_subsection("exact pressure");
-  prm.set("Function expression", "x + y");
-  prm.leave_subsection();
-  prm.leave_subsection();
-
-  // Manufactured solution
   prm.enter_subsection("Manufactured solution");
-  prm.set("enable", "true");
-  prm.set("type", "time");
   prm.set("convergence steps", "1");
-  // Space convergence
-  prm.enter_subsection("Space convergence");
-  prm.set("use dealii cube mesh", "true");
-  prm.set("norms to compute", "L2_norm, Linfty_norm, H1_seminorm");
   prm.leave_subsection();
-  // Time convergence
-  prm.enter_subsection("Time convergence");
-  prm.set("norm", "Linfty");
-  prm.set("use spatial mesh", "true");
-  prm.set("spatial mesh index", "1");
-  prm.set("time step reduction", "0.5");
-  prm.leave_subsection();
-  prm.leave_subsection();
+
+  if (curved_mesh)
+  {
+    // Channel [-2, 2] x [-2, 2] around the cylinder of diameter 1, with one
+    // shell and the transfinite region
+    prm.enter_subsection("Mesh");
+    prm.set("dealii preset mesh", "uniform channel with cylinder");
+    prm.set("dealii mesh parameters",
+            "2, 2, 2, 2 : 1 : 1 : 0.75 : 1 : 2. : true : true");
+    prm.leave_subsection();
+
+    prm.enter_subsection("Manufactured solution");
+    prm.enter_subsection("Space convergence");
+    prm.set("use dealii cube mesh", "false");
+    prm.leave_subsection();
+    prm.leave_subsection();
+
+    prm.enter_subsection("FiniteElements");
+    prm.set("mapping degree", "2");
+    prm.leave_subsection();
+
+    // Boundary ids of the channel
+    prm.enter_subsection("Fluid boundary conditions");
+    prm.set("number", "5");
+    const std::vector<std::string> names = {
+      "inlet", "outlet", "cylinder", "bottom", "top"};
+    for (unsigned int i = 0; i < names.size(); ++i)
+    {
+      prm.enter_subsection("boundary " + std::to_string(i));
+      prm.set("id", std::to_string(i));
+      prm.set("name", names[i]);
+      prm.set("type", "velocity_mms");
+      prm.leave_subsection();
+    }
+    prm.leave_subsection();
+  }
 
   // Checkpoint Restart
   prm.enter_subsection("Checkpoint Restart");
@@ -277,7 +216,8 @@ int main(int argc, char *argv[])
   {
     Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, 1);
     MPILogInitAll                    log;
-    test_restart<2>();
+    test_restart<2>(false);
+    test_restart<2>(true);
   }
   catch (const std::exception &exc)
   {

@@ -16,6 +16,8 @@
 #include <parameter_reader.h>
 #include <parameters.h>
 
+#include <memory>
+
 namespace MeshTools
 {
   /**
@@ -33,16 +35,93 @@ namespace MeshTools
     grid_in.read_msh(input);
   }
 
+  template <int dim>
+  void create_deal_ii_triangulation(Triangulation<dim>   &tria,
+                                    ParameterReader<dim> &param,
+                                    const bool            coarse_only = false);
+
+  /**
+   * Transfinite interpolation manifold for a triangulation created from a
+   * refined copy of a coarse mesh, such as a p::f triangulation.
+   *
+   * deal.II's TransfiniteInterpolationManifold only works on the unrefined
+   * triangulation it was initialized with, which must outlive it. This class
+   * keeps the coarse mesh alive, shared by its clones, and forwards the new
+   * points to its transfinite manifold, as for a p::d triangulation. It derives
+   * from TransfiniteInterpolationManifold so that MappingQ treats its cells as
+   * transfinite ones.
+   */
+  template <int dim>
+  class CoarseTransfiniteInterpolationManifold
+    : public TransfiniteInterpolationManifold<dim>
+  {
+  public:
+    CoarseTransfiniteInterpolationManifold(
+      const std::shared_ptr<const Triangulation<dim>> &coarse_triangulation,
+      const types::manifold_id                         manifold_id)
+      : coarse_triangulation(coarse_triangulation)
+      , manifold_id(manifold_id)
+    {}
+
+    std::unique_ptr<Manifold<dim>> clone() const override
+    {
+      return std::make_unique<CoarseTransfiniteInterpolationManifold>(
+        coarse_triangulation, manifold_id);
+    }
+
+    Point<dim>
+    get_new_point(const ArrayView<const Point<dim>> &surrounding_points,
+                  const ArrayView<const double>     &weights) const override
+    {
+      return coarse_triangulation->get_manifold(manifold_id)
+        .get_new_point(surrounding_points, weights);
+    }
+
+    void get_new_points(const ArrayView<const Point<dim>> &surrounding_points,
+                        const Table<2, double>            &weights,
+                        ArrayView<Point<dim>> new_points) const override
+    {
+      coarse_triangulation->get_manifold(manifold_id)
+        .get_new_points(surrounding_points, weights, new_points);
+    }
+
+  private:
+    const std::shared_ptr<const Triangulation<dim>> coarse_triangulation;
+    const types::manifold_id                        manifold_id;
+  };
+
   /**
    * Attach the manifolds of @p source, except the flat ones, to @p target.
+   *
+   * A transfinite manifold is replaced by a
+   * CoarseTransfiniteInterpolationManifold, on the coarse mesh of the deal.II
+   * preset set in @p param. @p source must be refined from this preset mesh.
    */
-  template <int dim, int spacedim>
-  void copy_manifolds(const Triangulation<dim>            &source,
-                      Triangulation<dim, spacedim>        &target)
+  template <int dim>
+  void copy_manifolds(const Triangulation<dim> &source,
+                      Triangulation<dim>       &target,
+                      ParameterReader<dim>     &param)
   {
+    std::shared_ptr<Triangulation<dim>> coarse_tria;
+
     for (const auto id : source.get_manifold_ids())
       if (id != numbers::flat_manifold_id)
-        target.set_manifold(id, source.get_manifold(id));
+      {
+        if (dynamic_cast<const TransfiniteInterpolationManifold<dim> *>(
+              &source.get_manifold(id)))
+        {
+          if (!coarse_tria)
+          {
+            coarse_tria = std::make_shared<Triangulation<dim>>();
+            create_deal_ii_triangulation(*coarse_tria, param, true);
+          }
+          target.set_manifold(id,
+                              CoarseTransfiniteInterpolationManifold<dim>(
+                                coarse_tria, id));
+        }
+        else
+          target.set_manifold(id, source.get_manifold(id));
+      }
   }
 
   /**
@@ -65,7 +144,8 @@ namespace MeshTools
   template <int dim, int spacedim>
   void partition_and_create_parallel_mesh(
     Triangulation<dim>                                    &serial_triangulation,
-    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation)
+    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    ParameterReader<spacedim>                             &param)
   {
     MPI_Comm comm = triangulation.get_mpi_communicator();
 
@@ -81,7 +161,7 @@ namespace MeshTools
       TriangulationDescription::Utilities::
         create_description_from_triangulation(serial_triangulation, comm);
 
-    copy_manifolds(serial_triangulation, triangulation);
+    copy_manifolds(serial_triangulation, triangulation, param);
 
     // Create a fully distributed triangulation
     triangulation.create_triangulation(description);
@@ -701,11 +781,25 @@ namespace MeshTools
     DEAL_II_NOT_IMPLEMENTED();
   }
 
+  /**
+   * Create the deal.II preset mesh set in @p param. With @p coarse_only, the
+   * presets built from a coarse mesh (all but the cube and the rectangle,
+   * whose refinement is their number of subdivisions) are not refined, and the
+   * mesh is not converted to simplices.
+   */
   template <int dim>
   void create_deal_ii_triangulation(Triangulation<dim>   &tria,
-                                    ParameterReader<dim> &param)
+                                    ParameterReader<dim> &param,
+                                    const bool            coarse_only)
   {
-    const bool convert_to_simplices = !param.finite_elements.use_quads;
+    const bool convert_to_simplices =
+      !coarse_only && !param.finite_elements.use_quads;
+
+    // Number of global refinements of the presets built from a coarse mesh
+    const unsigned int n_global_refinements =
+      coarse_only ? 0 :
+                    (param.mms_param.enable ? param.mms_param.mesh_suffix :
+                                              param.mesh.refinement_level);
 
     if (param.mesh.deal_ii_preset_mesh == "cube" ||
         param.mesh.use_deal_ii_cube_mesh ||
@@ -745,45 +839,33 @@ namespace MeshTools
     else if (param.mesh.deal_ii_preset_mesh == "holed plate" ||
              param.mms_param.use_deal_ii_holed_plate_mesh)
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
       create_holed_plate(tria,
                          param.mesh,
-                         refinement_level,
+                         n_global_refinements,
                          convert_to_simplices);
     }
     else if (param.mesh.deal_ii_preset_mesh == "uniform channel with cylinder")
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
       create_uniform_channel_with_cylinder(tria,
                                            param.mesh,
                                            param.mesh.deal_ii_mesh_param,
-                                           refinement_level,
+                                           n_global_refinements,
                                            convert_to_simplices);
     }
     else if (param.mesh.deal_ii_preset_mesh == "backward facing step")
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
       create_backward_facing_step(tria,
                                   param.mesh,
                                   param.mesh.deal_ii_mesh_param,
-                                  refinement_level,
+                                  n_global_refinements,
                                   convert_to_simplices);
     }
     else if (param.mesh.deal_ii_preset_mesh == "lgpi")
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
       create_lgpi_geometry(tria,
                            param.mesh,
                            param.mesh.deal_ii_mesh_param,
-                           refinement_level,
+                           n_global_refinements,
                            convert_to_simplices);
     }
     else
@@ -1123,7 +1205,7 @@ namespace MeshTools
           const parallel::fullydistributed::Triangulation<dim, spacedim> *>(
           &triangulation))
     {
-      partition_and_create_parallel_mesh(*tria, triangulation);
+      partition_and_create_parallel_mesh(*tria, triangulation, param);
     }
 
     if (param.debug.write_partition_pos_gmsh)
@@ -1144,7 +1226,7 @@ namespace MeshTools
     // Same mesh as in read_mesh(), only for its manifolds
     Triangulation<dim> serial_triangulation;
     create_deal_ii_triangulation(serial_triangulation, param);
-    copy_manifolds(serial_triangulation, triangulation);
+    copy_manifolds(serial_triangulation, triangulation, param);
   }
 
   template void

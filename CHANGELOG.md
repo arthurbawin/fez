@@ -14,7 +14,7 @@ Attach manifolds to preset meshes when restarting from checkpoint, as they are n
 
 Fix transfinite manifolds on p::f triangulations with deal.II 9.9.0-pre. Attach manifolds when converting to simplices. Fix quadrature rule in `compute_global_mean_value`. [#152](https://github.com/arthurbawin/fez/pull/152)
 
-Attach manifold to deal.II preset meshes with curved boundaries (`uniform channel with cylinder`, `holed plate`, `lgpi`) when converting to simplices. Check for NaNs explicitly when computing Linfty error norms (in time). [#150](https://github.com/arthurbawin/fez/pull/150)
+Check for NaNs explicitly when computing Linfty error norms (in time). [#150](https://github.com/arthurbawin/fez/pull/150)
 
 ### Changed
 `FSI/fix z component` is replaced by `FSI/free directions`. Resolve `include`s in parameter files w.r.t. the directory of the parameter file, instead of working directory, to simplify tests with `*_common.prm`. Other paths remain relative to working directory. [#150](https://github.com/arthurbawin/fez/pull/150)

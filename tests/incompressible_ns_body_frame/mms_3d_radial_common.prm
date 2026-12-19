@@ -30,7 +30,7 @@ subsection Timer
 end
 
 subsection Output
-set write vtu results = false
+  set write vtu results = false
   set output directory  = results/
   set output prefix     = solution
 end

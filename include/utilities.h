@@ -143,10 +143,11 @@ struct PointEquality
  * of the parameter file (mesh file, output directory, ...) are read after
  * parsing, and remain relative to the working directory.
  */
-void parse_parameter_file(ParameterHandler  &prm,
-                          const std::string &parameter_file,
-                          const bool         skip_undefined = false,
-                          const bool assert_mandatory_entries_are_found = false);
+void parse_parameter_file(
+  ParameterHandler  &prm,
+  const std::string &parameter_file,
+  const bool         skip_undefined                     = false,
+  const bool         assert_mandatory_entries_are_found = false);
 
 /**
  * Perform a dry run to read the run-time problem dimension set in the

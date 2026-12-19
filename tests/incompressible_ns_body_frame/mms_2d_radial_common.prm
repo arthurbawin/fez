@@ -39,7 +39,7 @@ subsection Mesh
 
   # No transfinite region: TransfiniteInterpolationManifold does not support
   # the fully distributed triangulation yet
-  set dealii mesh parameters = 2, 3, 2, 2 : 1 : 1 : 0.75 : 2 : 2. : false : true
+  set dealii mesh parameters = 2, 3, 2, 2 : 1 : 1 : 0.5 : 2 : 2. : false : true
 end
 
 subsection Time integration

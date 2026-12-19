@@ -293,7 +293,11 @@ void ErrorHandler::compute_temporal_error()
       case Parameters::MMS::TimeLpNorm::Linfty:
       {
         for (const auto &[time, err] : error_vec)
-          error = std::max(error, err);
+        {
+          // std::max(error, NaN) would return error and hide a NaN
+          if (std::isnan(err) || err > error)
+            error = err;
+        }
         break;
       }
       case Parameters::MMS::TimeLpNorm::final_time:

@@ -6,10 +6,18 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 
 ## [0.0.0] 2026-12-20
 
+### Added
+Incompressible Navier-Stokes solver with a solid body, solve in the frame of the body (`incompressible_ns_body_frame`, `NSSolverBodyFrame`). New `Postprocessing/rigid body motion`, and preset manufactured solution `body frame radial kernel`. [#150](https://github.com/arthurbawin/fez/pull/150)
+
 ### Fixed
 Attach manifolds to preset meshes when restarting from checkpoint, as they are not saved with the triangulation. Fix transfinite manifolds of preset meshes with fully distributed triangulations. [#151](https://github.com/arthurbawin/fez/pull/151)
 
 Fix transfinite manifolds on p::f triangulations with deal.II 9.9.0-pre. Attach manifolds when converting to simplices. Fix quadrature rule in `compute_global_mean_value`. [#152](https://github.com/arthurbawin/fez/pull/152)
+
+Attach manifold to deal.II preset meshes with curved boundaries (`uniform channel with cylinder`, `holed plate`, `lgpi`) when converting to simplices. Check for NaNs explicitly when computing Linfty error norms (in time). [#150](https://github.com/arthurbawin/fez/pull/150)
+
+### Changed
+`FSI/fix z component` is replaced by `FSI/free directions`. Resolve `include`s in parameter files w.r.t. the directory of the parameter file, instead of working directory, to simplify tests with `*_common.prm`. Other paths remain relative to working directory. [#150](https://github.com/arthurbawin/fez/pull/150)
 
 ## [0.0.0] 2026-12-12
 

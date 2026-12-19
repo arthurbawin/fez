@@ -115,9 +115,8 @@ namespace MeshTools
             coarse_tria = std::make_shared<Triangulation<dim>>();
             create_deal_ii_triangulation(*coarse_tria, param, true);
           }
-          target.set_manifold(id,
-                              CoarseTransfiniteInterpolationManifold<dim>(
-                                coarse_tria, id));
+          target.set_manifold(
+            id, CoarseTransfiniteInterpolationManifold<dim>(coarse_tria, id));
         }
         else
           target.set_manifold(id, source.get_manifold(id));

@@ -128,8 +128,8 @@ using namespace dealii;
  *   X^{n+1} = (V^{n+1} - sum_{i>=1} c_i X^{n+1-i}) / c_0.
  *
  * The history of X is the only data stored outside the solution vectors: it
- * is the auxiliary state of the base solver, which rotates it with the
- * solutions and makes it follow the extrapolated BDF start.
+ * is the auxiliary state of the base solver, which rotates and checkpoints it
+ * with the solutions and makes it follow the extrapolated BDF start.
  *
  * Manufactured solutions only add the source terms of the fluid equations:
  * the exact solution must satisfy the boundary conditions (uniform far-field
@@ -154,9 +154,9 @@ using namespace dealii;
  * - Only MUMPS is supported as linear solver for now.
  * - No boundary condition prescribing the pressure or the traction: it would
  *   apply to the modified pressure, not to the physical one.
- * - No checkpoint/restart, and no metric-based mesh adaptation (several time
- *   intervals) yet, as the history of X is neither checkpointed nor transferred
- *   between intervals (must be added in the NS base class).
+ * - No metric-based mesh adaptation (several time intervals) yet, as the
+ *   history of X is not transferred between intervals (must be added in the NS
+ *   base class).
  * - With manufactured solutions, neither the applied exact solution nor the
  *   exact BDF start: the history of X would not follow them.
  */

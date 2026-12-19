@@ -1,6 +1,7 @@
 
 #include <boost/archive/binary_iarchive.hpp>
 #include <boost/archive/binary_oarchive.hpp>
+#include <boost/serialization/vector.hpp>
 #include <checkpoint_tools.h>
 #include <deal.II/numerics/data_out.h>
 #include <deal.II/numerics/error_estimator.h>
@@ -1450,6 +1451,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::save(
   ar                &n_previous_solutions;
   for (const auto &previous_solution : *previous_solutions)
     ar &previous_solution;
+  ar &previous_auxiliary_states;
 }
 
 template <int dim, bool with_moving_mesh>
@@ -1492,6 +1494,14 @@ void NavierStokesSolver<dim, with_moving_mesh>::load(
       previous_solution.update_ghost_values();
     }
   }
+
+  // Empty for a solver without auxiliary state
+  ar &previous_auxiliary_states;
+  AssertThrow(previous_auxiliary_states.empty() ||
+                previous_auxiliary_states.size() == previous_solutions->size(),
+              ExcMessage("The number of previous auxiliary states read from "
+                         "checkpointed data does not match the number of "
+                         "previous solutions."));
 
   local_evaluation_point = *present_solution;
   evaluation_point       = *present_solution;
@@ -1572,6 +1582,22 @@ void NavierStokesSolver<dim, with_moving_mesh>::restart()
   // recreated and attached here
   MeshTools::attach_manifolds(*triangulation, param);
   triangulation->load(directory + "triangulation");
+
+  // FIXME: manifolds are not saved with the triangulation, and are thus not yet
+  // re-attached after restart. This is coming in an upcoming PR. For now,
+  // restart with a linear mesh and flat manifolds.
+  {
+    bool has_curved_manifold_ids = false;
+    for (const auto id : triangulation->get_manifold_ids())
+      if (id != numbers::flat_manifold_id)
+        has_curved_manifold_ids = true;
+    if (Utilities::MPI::max(static_cast<int>(has_curved_manifold_ids),
+                            mpi_communicator) > 0)
+      pcout << "Warning: the manifolds of the mesh are not restored after a "
+               "restart, the restarted mesh is linear."
+            << std::endl;
+    triangulation->set_all_manifold_ids(numbers::flat_manifold_id);
+  }
 
   // Setup up the dof handler and allocate parallel vectors before loading
   // the stored solutions

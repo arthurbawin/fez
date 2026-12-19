@@ -69,11 +69,6 @@ void NSSolverBodyFrame<dim>::check_parameters() const
                          "mesh adaptation and several time intervals yet: the "
                          "displacement history is not transferred between "
                          "intervals."));
-  AssertThrow(!param.checkpoint_restart.enable &&
-                !param.checkpoint_restart.restart,
-              ExcMessage("The body-frame solver does not support checkpoint "
-                         "and restart yet: the displacement history is not "
-                         "checkpointed."));
 
   bool has_far_field = false;
   bool has_body      = false;

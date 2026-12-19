@@ -525,12 +525,11 @@ public:
    * Write the current state of the simulation to binary save files, in
    * the checkpoint directory of the current time step (see CheckpointTools).
    * This method and the restart() are based on deal.II's step 83. The written
-   * data are the mesh, the current and previous solutions, the content of the
-   * time and postprocessing handlers. The checkpoint is written after the
-   * solution of the current time step was postprocessed. All other data
-   * (dof_handler, finite element spaces, constraints, etc.) can be recomputed
-   * when the simulation restarts. See also step 83 for a discussion on this
-   * topic.
+   * data are the mesh, the current and previous solutions, the previous
+   * auxiliary states, the content of the time and postprocessing handlers. All
+   * other data (dof_handler, finite element spaces, constraints, etc.) can be
+   * recomputed when the simulation restarts. The checkpoint is written after
+   * the solution of the current time step was postprocessed.
    */
   void checkpoint();
 
@@ -542,17 +541,16 @@ public:
   void restart();
 
   /**
-   * Save the present and previous solution vectors to an archive. Only the
-   * state owned by this class is serialized here: checkpoint() and restart()
-   * combine it with the triangulation and the time and postprocessing
-   * handlers, which are serialized separately.
+   * Save the present and previous solution vectors, and the previous auxiliary
+   * states to an archive. Only the state owned by this class is serialized
+   * here: checkpoint() and restart() combine it with the triangulation and the
+   * time and postprocessing handlers, which are serialized separately.
    */
   template <class Archive>
   void save(Archive &ar, const unsigned int version) const;
 
   /**
-   * Load the present and previous solution vectors from an archive written by
-   * save().
+   * Load solver data from an archive written by save().
    */
   template <class Archive>
   void load(Archive &ar, const unsigned int version);
@@ -704,7 +702,7 @@ protected:
    * Auxiliary state of the derived solver at the previous time steps, for
    * unknowns stored outside the solution vectors, e.g., the displacement of a
    * rigid body. Empty if the derived solver has no auxiliary state, and rotated
-   * alongside previous_solutions.
+   * and checkpointed alongside previous_solutions.
    */
   std::vector<std::vector<double>> previous_auxiliary_states;
 

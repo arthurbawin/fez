@@ -7,7 +7,7 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ## [0.0.0] 2026-12-20
 
 ### Added
-Incompressible Navier-Stokes solver with a solid body, solve in the frame of the body (`incompressible_ns_body_frame`, `NSSolverBodyFrame`). New `Postprocessing/rigid body motion`, and preset manufactured solution `body frame radial kernel`. [#150](https://github.com/arthurbawin/fez/pull/150)
+Incompressible Navier-Stokes solver with a solid body, solve in the frame of the body (`incompressible_ns_body_frame`, `NSSolverBodyFrame`). New `Postprocessing/rigid body motion`, and preset manufactured solution `body frame radial kernel`. Checkpoint for auxiliary states, which invalidates previous checkpoints. [#150](https://github.com/arthurbawin/fez/pull/150)
 
 ### Fixed
 Attach manifolds to preset meshes when restarting from checkpoint, as they are not saved with the triangulation. Fix transfinite manifolds of preset meshes with fully distributed triangulations. [#151](https://github.com/arthurbawin/fez/pull/151)

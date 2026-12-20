@@ -16,6 +16,7 @@
 #include <parameter_reader.h>
 #include <parameters.h>
 
+#include <map>
 #include <memory>
 
 namespace MeshTools
@@ -47,13 +48,14 @@ namespace MeshTools
    * deal.II's TransfiniteInterpolationManifold only works on the unrefined
    * triangulation it was initialized with, which must outlive it. This class
    * keeps the coarse mesh alive, shared by its clones, and forwards the new
-   * points to its transfinite manifold, as for a p::d triangulation. It derives
-   * from TransfiniteInterpolationManifold so that MappingQ treats its cells as
-   * transfinite ones.
+   * points to its transfinite manifold, as for a p::d triangulation.
+   *
+   * It does not derive from TransfiniteInterpolationManifold, which deal.II
+   * 9.9.0-pre's Triangulation::set_manifold() would replace by its own, whose
+   * cells are all flat on a p::f triangulation.
    */
   template <int dim>
-  class CoarseTransfiniteInterpolationManifold
-    : public TransfiniteInterpolationManifold<dim>
+  class CoarseTransfiniteInterpolationManifold : public Manifold<dim>
   {
   public:
     CoarseTransfiniteInterpolationManifold(
@@ -235,6 +237,39 @@ namespace MeshTools
     }
   }
 
+  /**
+   * Convert @p tria to simplices, keeping its curved boundaries.
+   *
+   * deal.II's GridGenerator::convert_hypercube_to_simplex_mesh() keeps the
+   * manifold ids, but replaces all manifolds by flat ones. This function simply
+   * saves the manifolds before calling deal.II's, then reassigns them.
+   *
+   * Transfinite manifolds are made for quads/hexes and are tied to the coarse
+   * cells of @p tria, which is cleared during the deal.II call, so they are not
+   * saved, and the cells and interior edges/faces with their id become flat.
+   * The vertices they positioned during prior refinements are kept, and a
+   * high-order mapping still curves the boundary edges/faces, which carry their
+   * own manifold, so this is enough for geometry approximation. Later
+   * refinements of the simplex mesh place new interior vertices on straight
+   * edges, however.
+   */
+  template <int dim>
+  void convert_to_simplices_with_manifolds(Triangulation<dim> &tria,
+                                           const unsigned int  n_divisions)
+  {
+    std::map<types::manifold_id, std::unique_ptr<Manifold<dim>>> manifolds;
+    for (const auto id : tria.get_manifold_ids())
+      if (id != numbers::flat_manifold_id &&
+          !dynamic_cast<const TransfiniteInterpolationManifold<dim> *>(
+            &tria.get_manifold(id)))
+        manifolds[id] = tria.get_manifold(id).clone();
+
+    GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
+
+    for (const auto &[id, manifold] : manifolds)
+      tria.set_manifold(id, *manifold);
+  }
+
   template <int dim>
   void create_cube(Triangulation<dim> &tria,
                    Parameters::Mesh   &mesh_param,
@@ -414,7 +449,7 @@ namespace MeshTools
     if (convert_to_tets)
     {
       const unsigned int n_divisions = (dim == 2) ? 2u : 6u;
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
+      convert_to_simplices_with_manifolds(tria, n_divisions);
     }
   }
 
@@ -525,7 +560,7 @@ namespace MeshTools
     if (convert_to_tets)
     {
       const unsigned int n_divisions = (dim == 2) ? 2u : 6u;
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
+      convert_to_simplices_with_manifolds(tria, n_divisions);
     }
   }
 
@@ -767,7 +802,7 @@ namespace MeshTools
     tria.refine_global(refinement);
 
     if (convert_to_tets)
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, 2u);
+      convert_to_simplices_with_manifolds(tria, 2u);
   }
 
   template <>

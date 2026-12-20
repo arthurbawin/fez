@@ -4,13 +4,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-20
+
+### Fixed
+Attach manifolds to preset meshes when restarting from checkpoint, as they are not saved with the triangulation. Fix transfinite manifolds of preset meshes with fully distributed triangulations. [#151](https://github.com/arthurbawin/fez/pull/151)
+
+Fix transfinite manifolds on p::f triangulations with deal.II 9.9.0-pre. Attach manifolds when converting to simplices. Fix quadrature rule in `compute_global_mean_value`. [#152](https://github.com/arthurbawin/fez/pull/152)
+
 ## [0.0.0] 2026-12-12
 
 ### Added
 Option `error estimator = kelly|vorticity` (`Mesh/Adaptation/Local refinement`, default `kelly`) for AMR with Navier-Stokes solvers. A vorticity indicator $h_K ||curl(u)||_{L2(K)}$ refines the cells crossed by the vortices of a wake, which the Kelly estimate of the velocity, dominated by the boundary and shear layers, leaves coarse. [#149](https://github.com/arthurbawin/fez/pull/149)
-
-### Fixed
-Attach manifolds to preset meshes when restarting from checkpoint, as they are not saved with the triangulation. Fix transfinite manifolds of preset meshes with fully distributed triangulations. [#151](https://github.com/arthurbawin/fez/pull/151)
 
 ## [0.0.0] 2026-12-07
 

@@ -19,18 +19,25 @@
  * finish the computation and compare the errors on velocity and pressure.
  *
  * With @p curved_mesh, the problem is solved on the uniform channel with
- * cylinder mesh with its transfinite region, instead of the cube, with a
- * mapping of degree 2. The support points of the curved cells are computed
- * from the polar manifold of the cylinder and shells and from the transfinite
- * manifold around them, on the fully distributed triangulation. These
- * manifolds are not saved with the triangulation, and are attached again on
- * restart.
+ * cylinder mesh instead of the cube, with a mapping of degree 2. The manifolds
+ * curving the cells are not saved with the triangulation, and are attached
+ * again on restart.
+ *
+ * With @p use_quads, the channel has one shell around the cylinder and the
+ * transfinite region. The support points of the curved cells are computed from
+ * the polar manifold of the cylinder and shell and from the transfinite
+ * manifold around them, on the fully distributed triangulation.
+ *
+ * With triangles, the conversion to simplices does not keep the transfinite
+ * manifold, and the channel has no shell, to avoid possibly negative jacobians.
+ * Only the cylinder boundary is curved, by the polar manifold.
  */
 template <int dim>
-void test_restart(const bool curved_mesh)
+void test_restart(const bool curved_mesh, const bool use_quads)
 {
   if (curved_mesh)
-    deallog << "Uniform channel with cylinder" << std::endl;
+    deallog << "Uniform channel with cylinder"
+            << (use_quads ? " (quads)" : " (triangles)") << std::endl;
 
   remove_checkpoint_directories("checkpoint", MPI_COMM_WORLD);
 
@@ -68,12 +75,14 @@ void test_restart(const bool curved_mesh)
 
   if (curved_mesh)
   {
-    // Channel [-2, 2] x [-2, 2] around the cylinder of diameter 1, with one
-    // shell and the transfinite region
+    // Channel [-2, 2] x [-2, 2] around the cylinder of diameter 1, with the
+    // transfinite region, and one shell on quads (shell region radius 0.75)
+    // or none on triangles (shell region radius = cylinder radius 0.5)
     prm.enter_subsection("Mesh");
     prm.set("dealii preset mesh", "uniform channel with cylinder");
     prm.set("dealii mesh parameters",
-            "2, 2, 2, 2 : 1 : 1 : 0.75 : 1 : 2. : true : true");
+            use_quads ? "2, 2, 2, 2 : 1 : 1 : 0.75 : 1 : 2. : true : true" :
+                        "2, 2, 2, 2 : 1 : 1 : 0.5 : 1 : 2. : true : true");
     prm.leave_subsection();
 
     prm.enter_subsection("Manufactured solution");
@@ -83,6 +92,7 @@ void test_restart(const bool curved_mesh)
     prm.leave_subsection();
 
     prm.enter_subsection("FiniteElements");
+    prm.set("use quads", use_quads ? "true" : "false");
     prm.set("mapping degree", "2");
     prm.leave_subsection();
 
@@ -99,6 +109,13 @@ void test_restart(const bool curved_mesh)
       prm.set("type", "velocity_mms");
       prm.leave_subsection();
     }
+    // The pinned pressure dof is the closest to the origin, here the center of
+    // the cylinder, at the same distance from all the pressure dofs on the
+    // cylinder: the pinned one depends on the partition. Enforce a zero mean
+    // pressure instead, which is the mean of the exact pressure x + y on the
+    // channel.
+    prm.set("fix pressure constant", "false");
+    prm.set("enforce zero mean pressure", "true");
     prm.leave_subsection();
   }
 
@@ -216,8 +233,9 @@ int main(int argc, char *argv[])
   {
     Utilities::MPI::MPI_InitFinalize mpi_initialization(argc, argv, 1);
     MPILogInitAll                    log;
-    test_restart<2>(false);
-    test_restart<2>(true);
+    test_restart<2>(false, false);
+    test_restart<2>(true, false);
+    test_restart<2>(true, true);
   }
   catch (const std::exception &exc)
   {

@@ -1583,22 +1583,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::restart()
   MeshTools::attach_manifolds(*triangulation, param);
   triangulation->load(directory + "triangulation");
 
-  // FIXME: manifolds are not saved with the triangulation, and are thus not yet
-  // re-attached after restart. This is coming in an upcoming PR. For now,
-  // restart with a linear mesh and flat manifolds.
-  {
-    bool has_curved_manifold_ids = false;
-    for (const auto id : triangulation->get_manifold_ids())
-      if (id != numbers::flat_manifold_id)
-        has_curved_manifold_ids = true;
-    if (Utilities::MPI::max(static_cast<int>(has_curved_manifold_ids),
-                            mpi_communicator) > 0)
-      pcout << "Warning: the manifolds of the mesh are not restored after a "
-               "restart, the restarted mesh is linear."
-            << std::endl;
-    triangulation->set_all_manifold_ids(numbers::flat_manifold_id);
-  }
-
   // Setup up the dof handler and allocate parallel vectors before loading
   // the stored solutions
   setup_dofs();

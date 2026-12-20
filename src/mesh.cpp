@@ -238,20 +238,16 @@ namespace MeshTools
   }
 
   /**
-   * Convert @p tria to simplices, keeping its curved boundaries.
+   * Convert @p tria to simplices, keeping its manifolds except the transfinite
+   * ones. GridGenerator::convert_hypercube_to_simplex_mesh() keeps the manifold
+   * ids but makes all manifolds flat, so they are saved and attached again.
    *
-   * deal.II's GridGenerator::convert_hypercube_to_simplex_mesh() keeps the
-   * manifold ids, but replaces all manifolds by flat ones. This function simply
-   * saves the manifolds before calling deal.II's, then reassigns them.
-   *
-   * Transfinite manifolds are made for quads/hexes and are tied to the coarse
-   * cells of @p tria, which is cleared during the deal.II call, so they are not
-   * saved, and the cells and interior edges/faces with their id become flat.
-   * The vertices they positioned during prior refinements are kept, and a
-   * high-order mapping still curves the boundary edges/faces, which carry their
-   * own manifold, so this is enough for geometry approximation. Later
-   * refinements of the simplex mesh place new interior vertices on straight
-   * edges, however.
+   * Transfinite manifolds are built on the quad/hex coarse cells of @p tria,
+   * which the conversion replaces by simplices, so their cells stay flat: the
+   * vertices they placed in prior refinements are kept, but later refinements
+   * place new vertices on straight edges. On coarse meshes, a curved edge/face
+   * next to such a flat cell can invert it with a high-order mapping (e.g. the
+   * outer edge of the shell of the uniform channel with cylinder).
    */
   template <int dim>
   void convert_to_simplices_with_manifolds(Triangulation<dim> &tria,

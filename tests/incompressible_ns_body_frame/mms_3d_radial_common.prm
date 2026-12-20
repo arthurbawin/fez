@@ -39,13 +39,13 @@ subsection Mesh
   set dealii preset mesh = uniform channel with cylinder
 
   # Depth 1 with 2 slices along z (a single layer of cells).
-  # No shell around the body (shell region radius = body radius 0.5): the cells
-  # touching the body are those blending into the box around it. With shells
-  # (2 shells with skewness 2, or a single shell of thickness 0.25), the H1
-  # errors on the coarsest tetrahedral mesh are NaN (cause not identified).
-  # No transfinite region: TransfiniteInterpolationManifold does not support
-  # the fully distributed triangulation yet
-  set dealii mesh parameters = 2, 3, 2, 2 : 1 : 2 : 0.5 : 1 : 0. : false : true
+  # No shell around the body (shell region radius = body radius 0.5) to avoid
+  # tets with negative jacobians.
+  # 
+  # Transfinite region: deal.II 9.7 asserts when extruding the 2D
+  # channel without it. It does not change the tetrahedral meshes here, which
+  # are refined at most once before conversion.
+  set dealii mesh parameters = 2, 3, 2, 2 : 1 : 2 : 0.5 : 1 : 0. : true : true
 end
 
 subsection Time integration

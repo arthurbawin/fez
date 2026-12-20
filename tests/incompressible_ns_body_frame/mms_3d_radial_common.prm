@@ -41,7 +41,7 @@ subsection Mesh
   # Depth 1 with 2 slices along z (a single layer of cells).
   # No shell around the body (shell region radius = body radius 0.5) to avoid
   # tets with negative jacobians.
-  # 
+  #
   # Transfinite region: deal.II 9.7 asserts when extruding the 2D
   # channel without it. It does not change the tetrahedral meshes here, which
   # are refined at most once before conversion.

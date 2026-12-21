@@ -104,15 +104,13 @@ void ParameterReader<dim>::check_parameters() const
                 ExcMessage("Periodic boundaries are not supported with a "
                            "moving mesh or for the elasticity solver: the "
                            "mesh position is not periodic."));
-    AssertThrow(finite_elements.use_quads &&
-                  !mesh.adaptation.with_metric_based_adaptation() &&
+    AssertThrow(!mesh.adaptation.with_metric_based_adaptation() &&
                   !checkpoint_restart.restart,
                 ExcMessage(
-                  "Periodic boundaries are not supported yet with simplices "
-                  "(the conversion of the preset meshes creates a new "
-                  "triangulation), with metric-based adaptation (remeshing) or "
-                  "when restarting from a checkpoint, as the periodic faces "
-                  "of the new triangulations are not matched."));
+                  "Periodic boundaries are not supported yet with metric-based "
+                  "adaptation (remeshing) or when restarting from a "
+                  "checkpoint, as the periodic faces of the new "
+                  "triangulations are not matched."));
   }
 
   // Initial conditions

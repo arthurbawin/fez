@@ -892,12 +892,17 @@ namespace MeshTools
     }
 
     // Matched on the coarse mesh, before its refinement
-    add_periodicity(tria, periodic_pairs);
+    if (!convert_to_simplices)
+      add_periodicity(tria, periodic_pairs);
 
     tria.refine_global(n_global_refinements);
 
     if (convert_to_simplices)
+    {
       convert_to_simplices_with_manifolds(tria, (dim == 2) ? 2u : 6u);
+      // Conversion creates a new coarse mesh: rematch periodic faces
+      add_periodicity(tria, periodic_pairs);
+    }
   }
 
 

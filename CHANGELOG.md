@@ -9,6 +9,9 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ### Added
 Test restarting an unsteady simulation from a stationary checkpoint (fixed in #146). [#118](https://github.com/arthurbawin/fez/pull/118)
 
+### Fixed
+Fix the BDF coefficients of the first step after restarting with a different time step, without time step adaptation. [#132](https://github.com/arthurbawin/fez/pull/132)
+
 ## [0.0.0] 2026-12-20
 
 ### Fixed

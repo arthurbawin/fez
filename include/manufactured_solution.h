@@ -33,7 +33,8 @@ namespace ManufacturedSolutions
     moving_radial_kernel,
     normal_radial_kernel,
     vector_radial_kernel,
-    vector_one_minus_radial_kernel
+    vector_one_minus_radial_kernel,
+    body_frame_radial_kernel
   };
 
   // Forward declarations

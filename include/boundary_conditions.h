@@ -47,6 +47,10 @@ namespace BoundaryConditions
     weak_no_slip,       // Check that lagrange mult is defined, couple
     slip,               // Enforce no_flux
 
+    // Velocity equal to the far-field velocity (given constant functions) minus
+    // the rigid-body velocity
+    body_frame_far_field,
+
     // Pressure
     weak_pressure,      // Impose -p*n weakly via surface integral (traction)
     dirichlet_pressure, // Impose p strongly via interpolation constraint
@@ -123,9 +127,10 @@ namespace BoundaryConditions
   public:
     /**
      * The flow components imposed by a user function. Only used for bc of type
-     * input_function. When declaring the possible entries of the parameter
-     * file, we do not know beforehand which bc will be associated to a user
-     * function. For now, *all* boundary conditions have functions.
+     * input_function and body_frame_far_field. When declaring the possible
+     * entries of the parameter file, we do not know beforehand which bc will be
+     * associated to a user function. For now, *all* boundary conditions have
+     * functions.
      */
     std::shared_ptr<Functions::ParsedFunction<dim>> u;
     std::shared_ptr<Functions::ParsedFunction<dim>> v;
@@ -263,6 +268,22 @@ namespace BoundaryConditions
       if (bc.type == type)
         return true;
     return false;
+  }
+
+  /**
+   * Return the ids of the boundaries of @p boundary_conditions with a boundary
+   * condition of the provided @p type.
+   */
+  template <typename BCType>
+  std::set<types::boundary_id> get_boundary_ids(
+    const std::map<types::boundary_id, BCType> &boundary_conditions,
+    const Type                                  type)
+  {
+    std::set<types::boundary_id> ids;
+    for (const auto &[id, bc] : boundary_conditions)
+      if (bc.type == type)
+        ids.insert(id);
+    return ids;
   }
 
   /**

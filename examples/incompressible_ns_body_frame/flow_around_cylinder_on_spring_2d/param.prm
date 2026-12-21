@@ -1,0 +1,168 @@
+#
+# Unsteady flow around a massless circular cylinder mounted on a spring,
+# solved in the frame of the cylinder on a fixed mesh: body-frame counterpart
+# of examples/fsi/flow_around_cylinder_on_spring_2d, with the same mesh.
+#
+# The lateral boundaries are far-field boundaries (uniform velocity U_inf - V
+# in the frame of the cylinder), instead of the slip walls of the FSI example,
+# which move relative to the cylinder: both setups agree for distant
+# boundaries.
+#
+
+subsection Dimension
+  set dimension = 2
+end
+
+subsection Timer
+  set enable timer = true
+end
+
+subsection Output
+  set write vtu results = true
+  set output directory  = results/
+  set output prefix     = flow_cylinder_spring
+end
+
+subsection Postprocessing
+  # Displacement, velocity and acceleration of the cylinder, and force exerted
+  # by the fluid, with the modified pressure (F_tilde) and the physical one (F)
+  subsection rigid body motion
+    set verbosity        = verbose
+    set enable           = true
+    set output prefix    = rigid_body_motion
+    set output frequency = 1
+    set precision        = 10
+  end
+
+  subsection vorticity
+    set enable             = true
+    set output frequency   = 1
+    set computation method = l2 projection
+    set degree             = 1
+  end
+end
+
+subsection Mesh
+  set mesh file = ../../fsi/flow_around_cylinder_on_spring_2d/cylinder.msh
+end
+
+subsection Time integration
+  set verbosity        = verbose
+  set dt               = 0.1
+  set t_initial        = 0
+  set t_end            = 0.5
+  set scheme           = BDF2
+  set bdf start method = BDF1
+
+  #
+  # Time step adaptation based on max CFL number
+  #
+  subsection Adaptation
+    set verbosity                      = verbose
+    set enable                         = true
+    set max timestep                   = 1.
+    set min timestep                   = 1e-3
+    set max timestep increase          = 10
+    set max timestep reduction         = 1e-1
+    set adaptation strategy            = cfl
+    set target cfl number              = 1
+    set reject timestep with large cfl = true
+    set cfl ratio to reject            = 2
+  end
+end
+
+subsection Nonlinear solver
+  set verbosity            = verbose
+  set tolerance            = 1e-10
+  set divergence_tolerance = 1e+4
+  set max_iterations       = 20
+
+  subsection reassembly heuristic
+    set decrease tolerance = 0 #0.1
+  end
+
+  subsection Line search
+    set enable = false
+  end
+end
+
+subsection Linear solver
+  subsection main physics
+    set verbosity = quiet
+    set method    = direct_mumps
+    set reuse     = true
+  end
+end
+
+subsection FiniteElements
+  set use quads       = false
+  set Velocity degree = 2
+  set Pressure degree = 1
+end
+
+subsection Physical properties
+  set number of fluids = 1
+
+  subsection Fluid 0
+    set density             = 1
+    set kinematic viscosity = 0.005
+  end
+end
+
+#
+# Massless and undamped cylinder (k X = F, as in the FSI example), free along
+# x and y, initially at rest. The mass, damping and spring constant are divided
+# by the fluid density.
+#
+subsection FSI
+  set enable coupling = true
+  set cylinder center = 8, 8
+  set mass            = 0
+  set damping         = 0
+  set spring constant = 1
+end
+
+# Relative velocity u_r = u - V, with V = 0 initially
+subsection Initial conditions
+  subsection velocity
+    set Function expression = 1; 0
+  end
+end
+
+subsection Fluid boundary conditions
+  set number = 4
+
+  subsection boundary 0
+    set id   = 1
+    set name = Outlet
+    set type = outflow
+  end
+
+  # Far-field velocity U_inf = (1, 0) in the inertial frame
+  subsection boundary 1
+    set id   = 2
+    set name = Inlet
+    set type = body_frame_far_field
+
+    subsection u
+      set Function expression = 1
+    end
+  end
+
+  subsection boundary 2
+    set id   = 3
+    set name = NoFlux
+    set type = body_frame_far_field
+
+    subsection u
+      set Function expression = 1
+    end
+  end
+
+  # The cylinder
+  subsection boundary 3
+    set id   = 4
+    set name = InnerBoundary
+    set type = no_slip
+  end
+end

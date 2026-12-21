@@ -329,8 +329,10 @@ void TimeHandler::advance(const ConditionalOStream &pcout)
 }
 
 void TimeHandler::rotate_solutions(
-  const LA::ParVectorType        &present_solution,
-  std::vector<LA::ParVectorType> &previous_solutions) const
+  const LA::ParVectorType          &present_solution,
+  std::vector<LA::ParVectorType>   &previous_solutions,
+  const std::vector<double>        &present_auxiliary_state,
+  std::vector<std::vector<double>> *previous_auxiliary_states) const
 {
   if (!this->is_steady())
   {
@@ -339,9 +341,21 @@ void TimeHandler::rotate_solutions(
     if (error_estimator)
       error_estimator->rotate_additional_solution(previous_solutions.back());
 
+    const bool with_auxiliary_states =
+      previous_auxiliary_states && !previous_auxiliary_states->empty();
+    if (with_auxiliary_states)
+      AssertDimension(previous_auxiliary_states->size(),
+                      previous_solutions.size());
+
     for (unsigned int j = previous_solutions.size() - 1; j >= 1; --j)
+    {
       previous_solutions[j] = previous_solutions[j - 1];
+      if (with_auxiliary_states)
+        (*previous_auxiliary_states)[j] = (*previous_auxiliary_states)[j - 1];
+    }
     previous_solutions[0] = present_solution;
+    if (with_auxiliary_states)
+      (*previous_auxiliary_states)[0] = present_auxiliary_state;
   }
 }
 

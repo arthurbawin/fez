@@ -1,0 +1,6 @@
+# Radial kernel manufactured solution for the body-frame solver in 3D, with the
+# body free along x and y, on tetrahedra, with BDF2 and the laplace viscous
+# term: the base parameters of mms_3d_radial_common.prm, unchanged. See
+# mms_3d_radial_free_divergence.prm for the divergence viscous term.
+
+include mms_3d_radial_common.prm

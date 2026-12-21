@@ -217,6 +217,7 @@ void NSSolver<dim>::create_sparsity_pattern()
                                   dsp,
                                   this->nonzero_constraints,
                                   /* keep_constrained_dofs = */ false);
+  add_solver_specific_sparsity_entries(dsp);
   SparsityTools::distribute_sparsity_pattern(dsp,
                                              this->locally_owned_dofs,
                                              this->mpi_communicator,

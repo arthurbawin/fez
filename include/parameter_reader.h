@@ -88,6 +88,20 @@ public:
   void check_parameters() const;
 
   /**
+   * Return the pairs of periodic boundaries, which are the same in the
+   * boundary conditions of all the physics.
+   */
+  std::vector<BoundaryConditions::PeriodicPair>
+  get_periodic_boundary_pairs() const
+  {
+    if (!fluid_bc.empty())
+      return BoundaryConditions::get_periodic_boundary_pairs(fluid_bc);
+    if (!cahn_hilliard_bc.empty())
+      return BoundaryConditions::get_periodic_boundary_pairs(cahn_hilliard_bc);
+    return BoundaryConditions::get_periodic_boundary_pairs(heat_bc);
+  }
+
+  /**
    * Return true if mesh adaptation using a Riemannian metric is enabled.
    */
   bool with_metric_based_adaptation() const

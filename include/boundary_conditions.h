@@ -39,6 +39,7 @@ namespace BoundaryConditions
     none,
     input_function,
     dirichlet_mms,
+    periodic,
 
     // Flow
     outflow,            // Do nothing
@@ -101,6 +102,11 @@ namespace BoundaryConditions
 
     // The Gmsh name of the boundary entity
     std::string gmsh_name;
+
+    // For a periodic boundary: the id of the paired boundary, and the
+    // coordinate direction of the translation between the two
+    types::boundary_id periodic_id;
+    unsigned int       periodic_direction;
 
     /**
      * Declare the parameters common to all boundary conditions
@@ -266,6 +272,67 @@ namespace BoundaryConditions
   }
 
   /**
+   * A pair of periodic boundaries, and their periodic direction.
+   */
+  struct PeriodicPair
+  {
+    types::boundary_id first_id;
+    types::boundary_id second_id;
+    unsigned int       direction;
+
+    bool operator==(const PeriodicPair &other) const
+    {
+      return first_id == other.first_id && second_id == other.second_id &&
+             direction == other.direction;
+    }
+  };
+
+  /**
+   * Return the pairs of periodic boundaries of @p boundary_conditions, once
+   * each, with the smaller id first, or an empty vector if there is none.
+   */
+  template <typename BCType>
+  std::vector<PeriodicPair> get_periodic_boundary_pairs(
+    const std::map<types::boundary_id, BCType> &boundary_conditions)
+  {
+    std::vector<PeriodicPair> pairs;
+    for (const auto &[id, bc] : boundary_conditions)
+      if (bc.type == Type::periodic && id < bc.periodic_id)
+        pairs.push_back({id, bc.periodic_id, bc.periodic_direction});
+    return pairs;
+  }
+
+  /**
+   * Constrain the dofs of the periodic boundaries @p pairs, for all fields, to
+   * their counterpart on the paired boundary.
+   *
+   * This should be called before applying the other boundary conditions, which
+   * skip already constrained dofs: where a periodic boundary meets e.g. a wall,
+   * only the counterpart then receives the wall condition, and both dofs stay
+   * equal. In the reverse order, the periodicity constraint would be skipped.
+   */
+  template <int dim>
+  void
+  apply_periodic_boundary_conditions(const DoFHandler<dim> &dof_handler,
+                                     const std::vector<PeriodicPair> &pairs,
+                                     AffineConstraints<double> &constraints);
+
+  /**
+   * Return the locally relevant dofs of the components of @p component_mask
+   * on the periodic boundaries @p pairs.
+   *
+   * Which dof of a periodic pair is constrained to the other depends on the
+   * dof numbering, thus on the partition. A dof which must not be constrained,
+   * such as the pinned pressure dof, is chosen outside of these boundaries, so
+   * that the choice does not depend on the partition.
+   */
+  template <int dim>
+  IndexSet
+  extract_periodic_boundary_dofs(const DoFHandler<dim> &dof_handler,
+                                 const ComponentMask   &component_mask,
+                                 const std::vector<PeriodicPair> &pairs);
+
+  /**
    *
    *
    */
@@ -323,14 +390,15 @@ namespace BoundaryConditions
    */
   template <int dim>
   void
-  constrain_pressure_point(const DoFHandler<dim>     &dof_handler,
-                           const IndexSet            &locally_relevant_dofs,
-                           const Mapping<dim>        &mapping,
-                           const Function<dim>       &exact_solution,
-                           const unsigned int         p_lower,
-                           const bool                 set_to_zero,
-                           AffineConstraints<double> &constraints,
-                           types::global_dof_index   &constrained_pressure_dof,
+  constrain_pressure_point(const DoFHandler<dim> &dof_handler,
+                           const IndexSet        &locally_relevant_dofs,
+                           const Mapping<dim>    &mapping,
+                           const Function<dim>   &exact_solution,
+                           const unsigned int     p_lower,
+                           const std::vector<PeriodicPair> &periodic_pairs,
+                           const bool                       set_to_zero,
+                           AffineConstraints<double>       &constraints,
+                           types::global_dof_index &constrained_pressure_dof,
                            Point<dim>       &constrained_pressure_support_point,
                            const Point<dim> &reference_point = Point<dim>());
 
@@ -346,7 +414,8 @@ namespace BoundaryConditions
    *
    * This function computes the weights c_j and sets the pressure dof to
    * constrain "constrained_pressure_dof", which is simply the (globally) first
-   * pressure DoF.
+   * pressure DoF, excluding those on the periodic boundaries @p periodic_pairs,
+   * which may be constrained to their periodic counterpart.
    *
    * Important: since this is a global constraint, this pressure dof will be
    * coupled to *all* other pressure dofs (on MPI processes which have this dof
@@ -366,14 +435,15 @@ namespace BoundaryConditions
    */
   template <int dim>
   void create_zero_mean_pressure_constraints_data(
-    const Triangulation<dim>   &tria,
-    const DoFHandler<dim>      &dof_handler,
-    IndexSet                   &locally_relevant_dofs,
-    std::vector<unsigned char> &dofs_to_component,
-    const Mapping<dim>         &mapping,
-    const Quadrature<dim>      &quadrature,
-    const unsigned int          p_lower,
-    types::global_dof_index    &constrained_pressure_dof,
+    const Triangulation<dim>        &tria,
+    const DoFHandler<dim>           &dof_handler,
+    IndexSet                        &locally_relevant_dofs,
+    std::vector<unsigned char>      &dofs_to_component,
+    const Mapping<dim>              &mapping,
+    const Quadrature<dim>           &quadrature,
+    const unsigned int               p_lower,
+    const std::vector<PeriodicPair> &periodic_pairs,
+    types::global_dof_index         &constrained_pressure_dof,
     std::vector<std::pair<types::global_dof_index, double>>
       &constraint_weights);
 

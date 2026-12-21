@@ -5,7 +5,9 @@
 #include <deal.II/fe/mapping.h>
 #include <deal.II/grid/grid_tools_geometry.h>
 
+#include <algorithm>
 #include <limits>
+#include <set>
 
 namespace BoundaryConditions
 {
@@ -21,12 +23,29 @@ namespace BoundaryConditions
       "",
       Patterns::Anything(),
       "Name of the Gmsh physical entity associated to this boundary");
+    prm.declare_entry("periodic id",
+                      "-1",
+                      Patterns::Integer(),
+                      "If periodic, id of the paired periodic boundary.");
+    prm.declare_entry(
+      "periodic direction",
+      "none",
+      Patterns::Selection("none|x|y|z"),
+      "If periodic, coordinate direction of the translation which "
+      "maps it onto the paired boundary");
   }
 
   void BoundaryCondition::read_parameters(ParameterHandler &prm)
   {
     id        = prm.get_integer("id");
     gmsh_name = prm.get("name");
+    periodic_id =
+      static_cast<types::boundary_id>(prm.get_integer("periodic id"));
+    const std::string direction = prm.get("periodic direction");
+    periodic_direction          = (direction == "x") ? 0 :
+                                  (direction == "y") ? 1 :
+                                  (direction == "z") ? 2 :
+                                                       numbers::invalid_unsigned_int;
   }
 
   template <int dim>
@@ -40,7 +59,7 @@ namespace BoundaryConditions
         "none|input_function|outflow|no_slip|weak_no_slip|slip|"
         "weak_pressure|dirichlet_pressure|"
         "velocity_mms|velocity_flux_mms|pressure_mms|open_mms|"
-        "no_tangential_flow|no_tangential_flow_with_weak_pressure"),
+        "no_tangential_flow|no_tangential_flow_with_weak_pressure|periodic"),
       "Type of fluid boundary condition");
 
     // Imposed functions, if any
@@ -118,6 +137,8 @@ namespace BoundaryConditions
       type = Type::dirichlet_pressure;
     else if (parsed_type == "no_tangential_flow_with_weak_pressure")
       type = Type::no_tangential_flow_with_weak_pressure;
+    else if (parsed_type == "periodic")
+      type = Type::periodic;
     else if (parsed_type == "none")
       throw std::runtime_error(
         "Fluid boundary condition for boundary " + std::to_string(this->id) +
@@ -229,7 +250,8 @@ namespace BoundaryConditions
     BoundaryCondition::declare_parameters(prm);
     prm.declare_entry("type",
                       "none",
-                      Patterns::Selection("none|no_flux|dirichlet_mms"),
+                      Patterns::Selection(
+                        "none|no_flux|dirichlet_mms|periodic"),
                       "Type of Cahn-Hilliard boundary condition");
   }
 
@@ -244,6 +266,8 @@ namespace BoundaryConditions
       type = Type::no_flux;
     if (parsed_type == "dirichlet_mms")
       type = Type::dirichlet_mms;
+    if (parsed_type == "periodic")
+      type = Type::periodic;
     if (parsed_type == "none")
       throw std::runtime_error(
         "Cahn-Hilliard boundary condition for boundary " +
@@ -261,7 +285,8 @@ namespace BoundaryConditions
     prm.declare_entry("type",
                       "none",
                       Patterns::Selection(
-                        "none|input_function|dirichlet_mms|no_flux|heat_flux"),
+                        "none|input_function|dirichlet_mms|no_flux|heat_flux|"
+                        "periodic"),
                       "Type of temperature boundary condition");
     prm.enter_subsection("temperature");
     temperature->declare_parameters(prm);
@@ -283,6 +308,8 @@ namespace BoundaryConditions
       type = Type::no_flux;
     if (parsed_type == "heat_flux")
       type = Type::heat_flux;
+    if (parsed_type == "periodic")
+      type = Type::periodic;
     if (parsed_type == "none")
       throw std::runtime_error(
         "Temperature boundary condition for boundary " +
@@ -477,6 +504,38 @@ namespace BoundaryConditions
                                      index,
                                      -coefficient / pivot->second);
     }
+  }
+
+  template <int dim>
+  void
+  apply_periodic_boundary_conditions(const DoFHandler<dim> &dof_handler,
+                                     const std::vector<PeriodicPair> &pairs,
+                                     AffineConstraints<double> &constraints)
+  {
+    for (const auto &pair : pairs)
+      DoFTools::make_periodicity_constraints(dof_handler,
+                                             pair.first_id,
+                                             pair.second_id,
+                                             pair.direction,
+                                             constraints);
+  }
+
+  template <int dim>
+  IndexSet
+  extract_periodic_boundary_dofs(const DoFHandler<dim> &dof_handler,
+                                 const ComponentMask   &component_mask,
+                                 const std::vector<PeriodicPair> &pairs)
+  {
+    std::set<types::boundary_id> periodic_ids;
+    for (const auto &pair : pairs)
+      periodic_ids.insert({pair.first_id, pair.second_id});
+    if (periodic_ids.empty())
+      // Return an empty IndexSet, passing an empty periodic_ids below would
+      // extract *all* boundary dofs
+      return IndexSet(dof_handler.n_dofs());
+    return DoFTools::extract_boundary_dofs(dof_handler,
+                                           component_mask,
+                                           periodic_ids);
   }
 
   template <int dim>
@@ -806,14 +865,15 @@ namespace BoundaryConditions
 
   template <int dim>
   void
-  constrain_pressure_point(const DoFHandler<dim>     &dof_handler,
-                           const IndexSet            &locally_relevant_dofs,
-                           const Mapping<dim>        &mapping,
-                           const Function<dim>       &exact_solution,
-                           const unsigned int         p_lower,
-                           const bool                 set_to_zero,
-                           AffineConstraints<double> &constraints,
-                           types::global_dof_index   &constrained_pressure_dof,
+  constrain_pressure_point(const DoFHandler<dim> &dof_handler,
+                           const IndexSet        &locally_relevant_dofs,
+                           const Mapping<dim>    &mapping,
+                           const Function<dim>   &exact_solution,
+                           const unsigned int     p_lower,
+                           const std::vector<PeriodicPair> &periodic_pairs,
+                           const bool                       set_to_zero,
+                           AffineConstraints<double>       &constraints,
+                           types::global_dof_index &constrained_pressure_dof,
                            Point<dim>       &constrained_pressure_support_point,
                            const Point<dim> &reference_point)
   {
@@ -826,6 +886,10 @@ namespace BoundaryConditions
 
       IndexSet pressure_dofs =
         DoFTools::extract_dofs(dof_handler, pressure_mask);
+      const IndexSet periodic_pressure_dofs =
+        extract_periodic_boundary_dofs(dof_handler,
+                                       pressure_mask,
+                                       periodic_pairs);
 
       // Get support points for locally relevant DoFs
       std::map<types::global_dof_index, Point<dim>> support_points =
@@ -837,6 +901,10 @@ namespace BoundaryConditions
       for (auto idx : pressure_dofs)
       {
         if (!locally_relevant_dofs.is_element(idx))
+          continue;
+
+        // A dof on a periodic boundary may be constrained to its counterpart
+        if (periodic_pressure_dofs.is_element(idx))
           continue;
 
         const double dist = support_points[idx].distance(reference_point);
@@ -893,14 +961,15 @@ namespace BoundaryConditions
 
   template <int dim>
   void create_zero_mean_pressure_constraints_data(
-    const Triangulation<dim>   &tria,
-    const DoFHandler<dim>      &dof_handler,
-    IndexSet                   &locally_relevant_dofs,
-    std::vector<unsigned char> &dofs_to_component,
-    const Mapping<dim>         &mapping,
-    const Quadrature<dim>      &quadrature,
-    const unsigned int          p_lower,
-    types::global_dof_index    &constrained_pressure_dof,
+    const Triangulation<dim>        &tria,
+    const DoFHandler<dim>           &dof_handler,
+    IndexSet                        &locally_relevant_dofs,
+    std::vector<unsigned char>      &dofs_to_component,
+    const Mapping<dim>              &mapping,
+    const Quadrature<dim>           &quadrature,
+    const unsigned int               p_lower,
+    const std::vector<PeriodicPair> &periodic_pairs,
+    types::global_dof_index         &constrained_pressure_dof,
     std::vector<std::pair<types::global_dof_index, double>> &constraint_weights)
   {
     const FEValuesExtractors::Scalar pressure(p_lower);
@@ -1020,14 +1089,32 @@ namespace BoundaryConditions
         "be equal to the domain's volume, but it's not: sum of weights = " +
         std::to_string(sum) + " and domain volume = " + std::to_string(vol)));
 
-    // First global pressure dof will be constrained, on the procs
-    // for which it is owned or ghosted
+    // The pressure dofs on the periodic boundaries, gathered from all processes
+    std::set<types::global_dof_index> periodic_pressure_dofs;
+    for (const auto &dofs : Utilities::MPI::all_gather(
+           dof_handler.get_mpi_communicator(),
+           extract_periodic_boundary_dofs(dof_handler,
+                                          pressure_mask,
+                                          periodic_pairs)
+             .get_index_vector()))
+      periodic_pressure_dofs.insert(dofs.begin(), dofs.end());
+
+    // First global pressure dof which is not on a periodic boundary will be
+    // constrained, on the procs for which it is owned or ghosted
     std::vector<std::pair<types::global_dof_index, double>> coeffs_vec(
       coeffs.begin(), coeffs.end());
-    constrained_pressure_dof = coeffs_vec[0].first;
-    const double a_0         = coeffs_vec[0].second;
+    const auto constrained = std::find_if(
+      coeffs_vec.begin(), coeffs_vec.end(), [&](const auto &dof_and_weight) {
+        return periodic_pressure_dofs.count(dof_and_weight.first) == 0;
+      });
+    AssertThrow(constrained != coeffs_vec.end(),
+                ExcMessage("All the pressure dofs are on periodic boundaries: "
+                           "the zero-mean pressure constraint cannot be "
+                           "enforced."));
+    constrained_pressure_dof = constrained->first;
+    const double a_0         = constrained->second;
 
-    coeffs_vec.erase(coeffs_vec.begin());
+    coeffs_vec.erase(constrained);
 
     for (auto &[p_dof, val] : coeffs_vec)
       val /= -a_0;

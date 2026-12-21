@@ -252,6 +252,18 @@ public:
                                        AffineConstraints<double> &constraints);
 
   /**
+   * Close @p constraints.
+   *
+   * The zero-mean pressure constraint involves all the pressure dofs, which are
+   * added to the locally relevant dofs, but the constraints of a pressure dof
+   * (e.g., periodicity or hanging nodes) are only created on the processes
+   * owning or ghosting it. This function calls make_consistent_in_parallel() to
+   * exchange constraints between the processes, so that close() resolves its
+   * chains as in serial.
+   */
+  void close_constraints(AffineConstraints<double> &constraints) const;
+
+  /**
    * Create the homogeneous boundary conditions.
    */
   virtual void create_zero_constraints();

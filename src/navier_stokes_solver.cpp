@@ -619,6 +619,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::
     *moving_mapping,
     *quadrature,
     ordering->p_lower,
+    param.get_periodic_boundary_pairs(),
     constrained_pressure_dof,
     zero_mean_pressure_weights);
 
@@ -637,6 +638,15 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
 
   if (param.with_tree_based_adaptation())
     DoFTools::make_hanging_node_constraints(*dof_handler, constraints);
+
+  // Apply periodicity constraints before other boundary conditions
+  const auto periodic_pairs = param.get_periodic_boundary_pairs();
+  AssertThrow(!with_moving_mesh || periodic_pairs.empty(),
+              ExcMessage("Periodic boundaries are not supported with a "
+                         "moving mesh, whose position is not periodic."));
+  BoundaryConditions::apply_periodic_boundary_conditions(*dof_handler,
+                                                         periodic_pairs,
+                                                         constraints);
 
   /**
    * Set whole field from exact solution if required, and add the associated
@@ -728,6 +738,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
       *moving_mapping,
       *exact_solution,
       ordering->p_lower,
+      param.get_periodic_boundary_pairs(),
       set_to_zero,
       constraints,
       constrained_pressure_dof,
@@ -762,7 +773,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_zero_constraints()
 {
   create_base_constraints(true, zero_constraints);
   create_solver_specific_zero_constraints();
-  zero_constraints.close();
+  close_constraints(zero_constraints);
 }
 
 template <int dim, bool with_moving_mesh>
@@ -770,7 +781,19 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_nonzero_constraints()
 {
   create_base_constraints(false, nonzero_constraints);
   create_solver_specific_nonzero_constraints();
-  nonzero_constraints.close();
+  close_constraints(nonzero_constraints);
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::close_constraints(
+  AffineConstraints<double> &constraints) const
+{
+  if (param.bc_data.enforce_zero_mean_pressure)
+    constraints.make_consistent_in_parallel(locally_owned_dofs,
+                                            locally_relevant_dofs,
+                                            mpi_communicator);
+  else
+    constraints.close();
 }
 
 template <int dim, bool with_moving_mesh>

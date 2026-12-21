@@ -4,12 +4,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-21
+
+### Added
+Test restarting an unsteady simulation from a stationary checkpoint (fixed in #146). [#118](https://github.com/arthurbawin/fez/pull/118)
+
+### Fixed
+Fix the BDF coefficients of the first step after restarting with a different time step, without time step adaptation. [#132](https://github.com/arthurbawin/fez/pull/132)
+
+### Fixed
+Fix SUPG/PSPG parameter computation for CHNS in 2D. [#131](https://github.com/arthurbawin/fez/pull/131)
+
 ## [0.0.0] 2026-12-20
 
 ### Added
 Incompressible Navier-Stokes solver with a solid body, solve in the frame of the body (`incompressible_ns_body_frame`, `NSSolverBodyFrame`). New `Postprocessing/rigid body motion`, and preset manufactured solution `body frame radial kernel`. Checkpoint for auxiliary states, which invalidates previous checkpoints. [#150](https://github.com/arthurbawin/fez/pull/150)
 
-Semi-implicit time integration schemes `SBDFk` for k = 1, 2, 3. Only applied in IncompressibleNSAssemblers for now (NSSolver, NSSolverLambda). [#NNN](https://github.com/arthurbawin/fez/pull/NNN)
+Semi-implicit time integration schemes `SBDFk` for k = 1, 2, 3. Only applied in IncompressibleNSAssemblers for now (NSSolver, NSSolverLambda). [#153](https://github.com/arthurbawin/fez/pull/153)
 
 ### Fixed
 Attach manifolds to preset meshes when restarting from checkpoint, as they are not saved with the triangulation. Fix transfinite manifolds of preset meshes with fully distributed triangulations. [#151](https://github.com/arthurbawin/fez/pull/151)

@@ -9,39 +9,32 @@
 
 #include "../tests.h"
 
+/**
+ * Restart an unsteady simulation from a stationary checkpoint: serialize a
+ * stationary TimeHandler, load it into an unsteady one and check the size and
+ * values of the BDF coefficients, for BDF1 and for BDF2 with the exact solution
+ * and the BDF1 starting methods. The stationary checkpoint stores a single BDF
+ * coefficient, which must be resized for the unsteady scheme.
+ */
+
 namespace
 {
-  using Scheme   = Parameters::TimeIntegration::Scheme;
-  using BDFStart = Parameters::TimeIntegration::BDFStart;
-
-  Parameters::TimeIntegration make_time_parameters(const Scheme   scheme,
-                                                   const BDFStart bdfstart)
+  Parameters::TimeIntegration
+  make_time_parameters(const std::string &scheme,
+                       const std::string &bdf_start_method)
   {
-    Parameters::TimeIntegration parameters;
-
-    parameters.verbosity               = Parameters::Verbosity::quiet;
-    parameters.dt                      = 0.2;
-    parameters.t_initial               = 0.;
-    parameters.t_end                   = 1.;
-    parameters.scheme                  = scheme;
-    parameters.bdfstart                = bdfstart;
-    parameters.bdf_starting_step_ratio = 0.25;
-
-    parameters.adaptation.verbosity = Parameters::Verbosity::quiet;
-    parameters.adaptation.enable    = false;
-    parameters.adaptation.strategy  = Parameters::TimeIntegration::Adaptation::
-      AdaptationStrategy::BDFTruncationError;
-    parameters.adaptation.max_timestep                     = 1.;
-    parameters.adaptation.min_timestep                     = 1e-6;
-    parameters.adaptation.max_timestep_increase            = 10.;
-    parameters.adaptation.max_timestep_reduction           = 0.1;
-    parameters.adaptation.reject_timestep_with_large_error = false;
-    parameters.adaptation.reject_error_factor              = 2.;
-    parameters.adaptation.target_cfl                       = 1.;
-    parameters.adaptation.reject_timestep_with_large_cfl   = false;
-    parameters.adaptation.reject_cfl_factor                = 2.;
-    parameters.adaptation.compute_error_on_estimator       = false;
-
+    Parameters::TimeIntegration parameters{};
+    ParameterHandler            prm;
+    parameters.declare_parameters(prm);
+    prm.enter_subsection("Time integration");
+    prm.set("dt", "0.2");
+    prm.set("t_initial", "0");
+    prm.set("t_end", "1");
+    prm.set("scheme", scheme);
+    prm.set("bdf start method", bdf_start_method);
+    prm.set("bdf start step ratio", "0.25");
+    prm.leave_subsection();
+    parameters.read_parameters(prm);
     parameters.n_time_intervals = 1;
 
     return parameters;
@@ -51,7 +44,7 @@ namespace
     const Parameters::TimeIntegration &unsteady_parameters)
   {
     auto steady_parameters   = unsteady_parameters;
-    steady_parameters.scheme = Scheme::stationary;
+    steady_parameters.scheme = Parameters::TimeIntegration::Scheme::stationary;
     steady_parameters.t_end  = steady_parameters.t_initial;
     TimeHandler steady_handler(steady_parameters);
 
@@ -115,9 +108,8 @@ namespace
 
   void test_restart_from_steady_to_bdf1()
   {
-    const auto parameters =
-      make_time_parameters(Scheme::BDF1, BDFStart::initial_condition);
-    auto time_handler = reload_steady_checkpoint_as_unsteady(parameters);
+    const auto parameters   = make_time_parameters("BDF1", "BDF1");
+    auto       time_handler = reload_steady_checkpoint_as_unsteady(parameters);
 
     AssertThrow(!time_handler.is_steady(), ExcInternalError());
     AssertThrow(time_handler.n_previous_solutions == 1, ExcInternalError());
@@ -131,11 +123,10 @@ namespace
     deallog << "steady_to_bdf1 OK" << std::endl;
   }
 
-  void test_restart_from_steady_to_bdf2_initial_condition()
+  void test_restart_from_steady_to_bdf2_exact_solution_start()
   {
-    const auto parameters =
-      make_time_parameters(Scheme::BDF2, BDFStart::initial_condition);
-    auto time_handler = reload_steady_checkpoint_as_unsteady(parameters);
+    const auto parameters   = make_time_parameters("BDF2", "exact solution");
+    auto       time_handler = reload_steady_checkpoint_as_unsteady(parameters);
 
     AssertThrow(!time_handler.is_steady(), ExcInternalError());
     AssertThrow(time_handler.n_previous_solutions == 2, ExcInternalError());
@@ -146,12 +137,12 @@ namespace
     assert_coefficients_are(time_handler, {1.5 / dt, -2. / dt, 0.5 / dt});
     assert_constant_solution_has_zero_time_derivative(time_handler);
 
-    deallog << "steady_to_bdf2_initial_condition OK" << std::endl;
+    deallog << "steady_to_bdf2_exact_solution_start OK" << std::endl;
   }
 
   void test_restart_from_steady_to_bdf2_bdf1_start()
   {
-    const auto parameters = make_time_parameters(Scheme::BDF2, BDFStart::BDF1);
+    const auto parameters   = make_time_parameters("BDF2", "BDF1");
     auto       time_handler = reload_steady_checkpoint_as_unsteady(parameters);
 
     AssertThrow(!time_handler.is_steady(), ExcInternalError());
@@ -195,7 +186,7 @@ int main(int argc, char *argv[])
   initlog();
 
   test_restart_from_steady_to_bdf1();
-  test_restart_from_steady_to_bdf2_initial_condition();
+  test_restart_from_steady_to_bdf2_exact_solution_start();
   test_restart_from_steady_to_bdf2_bdf1_start();
 
   deallog << "OK" << std::endl;

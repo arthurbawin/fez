@@ -9,6 +9,11 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ### Added
 Test restarting an unsteady simulation from a stationary checkpoint (fixed in #146). [#118](https://github.com/arthurbawin/fez/pull/118)
 
+Periodic boundary conditions on fixed meshes. [#154](https://github.com/arthurbawin/fez/pull/154)
+
+### Fixed
+Boundary conditions of boundary 0 no longer constrain the outer faces of the ghost layer on fully distributed triangulations. [#154](https://github.com/arthurbawin/fez/pull/154)
+
 ## [0.0.0] 2026-12-20
 
 ### Fixed

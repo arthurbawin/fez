@@ -1,0 +1,136 @@
+#
+# Semi-implicit SBDF2 scheme with time step adaptation based on the CFL number
+# and matrix reuse across time steps. Steps 1 (BDF1 start) and 2 (BDF2) treat
+# the convection implicitly, and the next ones are semi-implicit: one Newton
+# iteration each, with the matrix assembled at step 3 (change of type of step),
+# then at the two steps following each change of time step (the leading BDF
+# coefficient depends on the ratio of the last two time steps), and reused
+# otherwise. The initial time step is reduced at the first adaptation, and the
+# time step is then increased at most every 4 steps, as the flow slows down.
+#
+
+subsection Dimension
+  set dimension = 2
+end
+
+subsection Timer
+  set enable timer = false
+end
+
+subsection Output
+  set write vtu results = false
+end
+
+subsection Mesh
+  set dealii preset mesh     = uniform channel with cylinder
+  set dealii mesh parameters = 5, 15, 5, 5 : 1 : 1 : 0.75 : 2 : 2. : true : true
+  set refinement level       = 0
+end
+
+subsection Time integration
+  set dt               = 0.13
+  set t_initial        = 0
+  set t_end            = 1
+  set scheme           = SBDF2
+  set bdf start method = BDF1
+
+  subsection Adaptation
+    set verbosity                      = verbose
+    set enable                         = true
+    set max timestep                   = 100.
+    set min timestep                   = 1e-6
+    set max timestep increase          = 1.2
+    set max timestep reduction         = 1e-6
+    set safety factor                  = 0.9
+    set min timestep increase          = 1.1
+    set min steps between increases   = 4
+    set adaptation strategy            = cfl
+    set target cfl number              = 0.25
+    set reject timestep with large cfl = true
+    set cfl ratio to reject            = 2
+  end
+end
+
+subsection Nonlinear solver
+  set tolerance            = 1e-10
+  set divergence_tolerance = 1e+4
+  set max_iterations       = 50
+  set analytic_jacobian    = true
+
+  subsection reassembly heuristic
+    set decrease tolerance      = 0.1
+    set reuse across time steps = true
+  end
+end
+
+subsection Linear solver
+  subsection main physics
+    set verbosity = quiet
+    set method    = direct_mumps
+    set reuse     = true
+  end
+end
+
+subsection FiniteElements
+  set use quads       = true
+  set Velocity degree = 2
+  set Pressure degree = 1
+  set mapping degree  = 2
+end
+
+subsection Physical properties
+  set number of fluids = 1
+
+  subsection Fluid 0
+    set density             = 1
+    set kinematic viscosity = 0.1
+  end
+end
+
+subsection Initial conditions
+  subsection velocity
+    set Function expression = 1; 0
+  end
+end
+
+subsection Fluid boundary conditions
+  set number = 5
+
+  subsection boundary 0
+    set id   = 0
+    set name = inlet
+    set type = input_function
+
+    subsection u
+      set Function expression = 1
+    end
+
+    subsection v
+      set Function expression = 0
+    end
+  end
+
+  subsection boundary 1
+    set id   = 1
+    set name = outlet
+    set type = outflow
+  end
+
+  subsection boundary 2
+    set id   = 2
+    set name = cylinder
+    set type = no_slip
+  end
+
+  subsection boundary 3
+    set id   = 3
+    set name = bottom
+    set type = slip
+  end
+
+  subsection boundary 4
+    set id   = 4
+    set name = top
+    set type = slip
+  end
+end

@@ -26,6 +26,10 @@ namespace Assembly
             "The assemblers for the incompressible Navier-Stokes equations are "
             "set to assemble SUPG-PSPG stabilization terms, but computation of "
             "the required data was not enabled in the provided ScratchData."));
+      if constexpr (BaseType::with_stabilization || BaseType::with_pseudo_solid)
+        Assert(!scratch_data.explicit_convection_step,
+               ExcMessage("Explicit convection is not implemented with "
+                          "stabilization or on moving meshes."));
 
       auto &sd        = scratch_data;
       auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
@@ -58,7 +62,14 @@ namespace Assembly
           const auto &dxdt = sd.present_mesh_velocity_values[q];
           u_conv -= dxdt;
         }
-        const auto u_dot_grad_u_ale = grad_u * u_conv;
+
+        // Convective term: implicit or explicit (extrapolated)
+        const auto u_dot_grad_u_ale =
+          sd.explicit_convection_step ?
+            sd.extrapolated_velocity_gradients[q] *
+              sd.extrapolated_velocity_values[q] :
+            grad_u * u_conv;
+            
         const auto to_multiply_by_phi_u_i =
           (dudt + u_dot_grad_u_ale + source_u);
 
@@ -146,6 +157,11 @@ namespace Assembly
       assemble_matrix(const ScratchData &scratch_data,
                       CopyData          &copy_data) const
     {
+      if constexpr (BaseType::with_stabilization || BaseType::with_pseudo_solid)
+        Assert(!scratch_data.explicit_convection_step,
+               ExcMessage("Explicit convection is not implemented with "
+                          "stabilization or on moving meshes."));
+
       auto &sd           = scratch_data;
       auto &local_matrix = copy_data.local_matrix(sd.active_fe_index);
 
@@ -257,7 +273,9 @@ namespace Assembly
           const auto &grad_phi_u_j = grad_phi_u[j];
 
           to_multiply_by_phi_u_i_momentum[j] =
-            bdf_c0 * phi_u_j + grad_phi_u_j * u_conv + grad_u * phi_u_j;
+            sd.explicit_convection_step ?
+              bdf_c0 * phi_u_j :
+              bdf_c0 * phi_u_j + grad_phi_u_j * u_conv + grad_u * phi_u_j;
 
           if constexpr (BaseType::with_stabilization)
           {

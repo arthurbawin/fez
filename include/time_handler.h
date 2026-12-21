@@ -154,6 +154,28 @@ public:
   const std::vector<double> &get_bdf_coefficients() const;
 
   /**
+   * Return the coefficients e_i of the extrapolation of the k previous
+   * solutions to the current time, u* = sum_{i=0}^{k-1} e_i u^{n-i}, with k the
+   * order of the current step, for the explicit terms of the SBDFk schemes,
+   * e.g., u* = (1 + r) u^n - r u^{n-1} for k = 2, with r the step ratio.
+   */
+  std::vector<double> get_extrapolation_coefficients() const;
+
+  /**
+   * Return true if the current step of an SBDFk scheme is semi-implicit, i.e.,
+   * after the first k steps following the start or the last call to
+   * reset_semi_implicit_history().
+   */
+  bool is_semi_implicit_step() const;
+
+  /**
+   * Make the next k steps of an SBDFk scheme BDFk steps.
+   * 
+   * Used after transferring solutions to another mesh.
+   */
+  void reset_semi_implicit_history();
+
+  /**
    * Set the fully distributed vector @p extrapolated_solution to the
    * polynomial extrapolation of degree k to the current time t_{n+1} of the
    * previous solutions u^{n-i}, i = 0, ..., k:
@@ -317,6 +339,13 @@ private:
   void set_bdf_coefficients();
 
   /**
+   * Return the Lagrange weights of the extrapolation to the current time of
+   * values at the @p n_points previous times t_n, t_{n-1}, ..., computed from
+   * sums of time steps, as the BDF coefficients.
+   */
+  std::vector<double> get_extrapolation_weights(const unsigned int n_points) const;
+
+  /**
    * Determine and apply the next time step.
    */
   void set_next_timestep(const bool step_was_accepted);
@@ -445,6 +474,9 @@ public:
   // The maximum CFL number computed for the current mesh and solution
   double max_cfl_number;
 
+  // Time step counter at the last call to reset_semi_implicit_history()
+  unsigned int semi_implicit_reset_iteration;
+
   // True between begin_starting_substep() and end_starting_substeps(), and the
   // state of the current step saved during its sub-steps
   bool                in_starting_substeps;
@@ -471,13 +503,15 @@ compute_extrapolation_weights(const double t, const std::vector<double> &nodes);
 
 /**
  * Return the largest ratio r = h_{n+1} / h_n between consecutive time steps
- * for which the variable-step BDF scheme @p scheme is zero-stable (no bound if
- * stationary or BDF1):
+ * for which the variable-step BDF scheme of order @p bdf_order is zero-stable
+ * (no bound if stationary or BDF1):
  * - BDF2: r < 1 + sqrt(2);
  * - BDF3: r < 1.476, combined with BDF2 steps of ratio r < 2.391 (Calvo,
  *   Grande and Grigorieff, Numer. Math. 57, 1990).
+ * 
+ * Semi-implicit schemes SBDFk have the same bounds.
  */
-double get_max_timestep_ratio(const Parameters::TimeIntegration::Scheme scheme);
+double get_max_timestep_ratio(const unsigned int bdf_order);
 
 /* ---------------- Template functions ----------------- */
 
@@ -489,16 +523,10 @@ double TimeHandler::compute_time_derivative(
 {
   if (scheme == Parameters::TimeIntegration::Scheme::stationary)
     return 0.;
-  if (scheme == Parameters::TimeIntegration::Scheme::BDF1 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF2 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF3)
-  {
-    double value_dot = bdf_coefficients[0] * present_solution[index];
-    for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
-      value_dot += bdf_coefficients[i] * previous_solutions[i - 1][index];
-    return value_dot;
-  }
-  DEAL_II_ASSERT_UNREACHABLE();
+  double value_dot = bdf_coefficients[0] * present_solution[index];
+  for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
+    value_dot += bdf_coefficients[i] * previous_solutions[i - 1][index];
+  return value_dot;
 }
 
 template <int dim>
@@ -509,17 +537,11 @@ Tensor<1, dim> TimeHandler::compute_time_derivative_at_quadrature_node(
 {
   if (scheme == Parameters::TimeIntegration::Scheme::stationary)
     return Tensor<1, dim>();
-  if (scheme == Parameters::TimeIntegration::Scheme::BDF1 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF2 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF3)
-  {
-    Tensor<1, dim> value_dot = bdf_coefficients[0] * present_solution;
-    for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
-      value_dot +=
-        bdf_coefficients[i] * previous_solutions[i - 1][quadrature_node_index];
-    return value_dot;
-  }
-  DEAL_II_ASSERT_UNREACHABLE();
+  Tensor<1, dim> value_dot = bdf_coefficients[0] * present_solution;
+  for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
+    value_dot +=
+      bdf_coefficients[i] * previous_solutions[i - 1][quadrature_node_index];
+  return value_dot;
 }
 
 template <class Archive>

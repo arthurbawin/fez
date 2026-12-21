@@ -179,7 +179,8 @@ public:
         solver->assemble_matrix();
         solver->matrix_is_up_to_date = true;
         bdf_c0_at_last_assembly      = time_handler.get_bdf_coefficients()[0];
-        n_time_steps_since_assembly  = 0;
+        semi_implicit_at_last_assembly = time_handler.is_semi_implicit_step();
+        n_time_steps_since_assembly    = 0;
       }
       solver->solve_linear_system();
       preconditioner_rebuilt = solver->preconditioner_rebuilt_at_last_solve;
@@ -347,6 +348,15 @@ private:
    * factorization), enabling "reuse across time steps" thus assembles and
    * factorizes the matrix only once per mesh and BDF order.
    *
+   * <h3>Semi-implicit steps</h3>
+   *
+   * At the semi-implicit steps of the SBDFk schemes, the problem is affine and
+   * its matrix only depends on c0, so one iteration converges with the matrix
+   * of the current c0. The predicted contraction would keep a matrix with a
+   * slightly different c0, and several iterations per step. Instead, the
+   * matrix is reassembled exactly when c0 changes, and when the type of step
+   * (fully implicit or semi-implicit) differs from that of the last assembly.
+   *
    * The parameter "max time steps with same matrix" limits the number of time
    * steps solved with the same matrix (0: no limit).
    *
@@ -381,12 +391,20 @@ private:
       if (max_time_steps > 0 && n_time_steps_since_assembly >= max_time_steps)
         return true;
 
-      // Predicted contraction: that of the last step solved with this matrix,
-      // plus the relative change of the leading BDF coefficient.
       const double bdf_c0 = time_handler.get_bdf_coefficients()[0];
       Assert(bdf_c0_at_last_assembly > 0., ExcInternalError());
       const double c0_relative_change =
         std::abs(bdf_c0 / bdf_c0_at_last_assembly - 1.);
+
+      // Semi-implicit steps
+      const bool semi_implicit = time_handler.is_semi_implicit_step();
+      if (semi_implicit != semi_implicit_at_last_assembly)
+        return true;
+      if (semi_implicit)
+        return c0_relative_change > 1e-12;
+
+      // Predicted contraction: that of the last step solved with this matrix,
+      // plus the relative change of the leading BDF coefficient.
       return !(contraction_with_current_matrix + c0_relative_change <=
                reassembly_param.decrease_tolerance);
     }
@@ -404,6 +422,11 @@ private:
    * Leading BDF coefficient used for the last matrix assembly.
    */
   double bdf_c0_at_last_assembly = 0.;
+
+  /**
+   * Whether the last matrix assembly was at a semi-implicit step.
+   */
+  bool semi_implicit_at_last_assembly = false;
 
   /**
    * Ratio of residual norms after and before the last Newton step solved

@@ -94,6 +94,24 @@ void ParameterReader<dim>::check_parameters() const
                   "manufactured solution (or \"apply exact solution\"). Use "
                   "\"bdf start method = BDF1\" or \"BDF1 extrapolated\"."));
 
+  // SUPG/PSPG terms depend on the velocity, which would change the matrix
+  // of the semi-implicit steps at each time step
+  AssertThrow(!(time_integration.is_semi_implicit() &&
+                stabilization.enable_supg),
+              ExcMessage("Semi-implicit schemes (SBDFk) are not "
+                         "implemented with SUPG/PSPG stabilization."));
+
+  // The time step of the semi-implicit schemes is limited by a CFL condition,
+  // which the truncation error estimate of the BDF scheme ignores
+  AssertThrow(
+    !(time_integration.is_semi_implicit() &&
+      time_integration.adaptation.enable &&
+      time_integration.adaptation.strategy ==
+        Parameters::TimeIntegration::Adaptation::AdaptationStrategy::
+          BDFTruncationError),
+    ExcMessage("Semi-implicit schemes (SBDFk) only support the \"cfl\" "
+               "time step adaptation strategy."));
+
   // Postprocessing
   if (postprocessing.slices.enable)
   {

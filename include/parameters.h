@@ -794,7 +794,24 @@ namespace Parameters
       stationary,
       BDF1,
       BDF2,
-      BDF3
+      BDF3,
+
+      /**
+       * Semi-implicit (IMEX) variants of BDFk. The terms that the solver
+       * treats explicitly are evaluated with the extrapolation of order k of
+       * the previous solutions to t_{n+1}, and the others with BDFk. For the
+       * incompressible NS solvers (NSSolver and derived), this is the
+       * convective term (u* . grad) u*, with u* = sum_i e_i u^{n-i}. Each time
+       * step is a linear problem whose matrix only depends on the leading BDF
+       * coefficient, so that a constant time step needs a single assembly and
+       * factorization. The time step is limited by a CFL condition.
+       *
+       * The first k steps after the start and after each transfer of the
+       * solutions to another mesh are BDFk steps.
+       */
+      SBDF1,
+      SBDF2,
+      SBDF3
     } scheme;
 
     // Starting method of the BDF schemes of order k > 1
@@ -1002,13 +1019,22 @@ namespace Parameters
         case Scheme::stationary:
           return 0;
         case Scheme::BDF1:
+        case Scheme::SBDF1:
           return 1;
         case Scheme::BDF2:
+        case Scheme::SBDF2:
           return 2;
         case Scheme::BDF3:
+        case Scheme::SBDF3:
           return 3;
       }
       DEAL_II_ASSERT_UNREACHABLE();
+    }
+
+    bool is_semi_implicit() const
+    {
+      return scheme == Scheme::SBDF1 || scheme == Scheme::SBDF2 ||
+             scheme == Scheme::SBDF3;
     }
   };
 

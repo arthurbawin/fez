@@ -1,0 +1,71 @@
+Number of MPI processes: 1
+Mesh info:
+ dimension: 2
+ no. of cells: 220
+ boundary indicators: 0(10 faces) 1(10 faces) 2(8 faces) 3(20 faces) 4(20 faces) 
+ID 0 -> inlet
+ID 1 -> outlet
+ID 2 -> cylinder
+ID 3 -> bottom
+ID 4 -> top
+Number of degrees of freedom: 2150
+
+Time step 1 - Advancing to t = 0.0125.
+Newton iter.  0:          nonlinear residual = 4.39208926e+00
+Newton iter.  1:          nonlinear residual = 3.67199121e-01	(M)
+Newton iter.  2:          nonlinear residual = 1.61457744e-02
+Newton iter.  3:          nonlinear residual = 7.51522877e-04
+Newton iter.  4:          nonlinear residual = 6.79709845e-05
+Newton iter.  5:          nonlinear residual = 4.39274078e-06
+Newton iter.  6:          nonlinear residual = 3.85049531e-07
+Newton iter.  7:          nonlinear residual = 2.90853158e-08
+Newton iter.  8:          nonlinear residual = 2.32459587e-09
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Time step 2 - Advancing to t = 2.50e-02.
+Newton iter.  0:          nonlinear residual = 3.52058088e+01
+Newton iter.  1:          nonlinear residual = 9.81283880e-03	(M)
+Newton iter.  2:          nonlinear residual = 5.87851864e-05
+Newton iter.  3:          nonlinear residual = 3.05581442e-07
+Newton iter.  4:          nonlinear residual = 4.13313549e-09
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Time step 3 - Advancing to t = 5.00e-02.
+Newton iter.  0:          nonlinear residual = 8.88230341e+00
+Newton iter.  1:          nonlinear residual = 3.36290208e-14	(M)
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Time step 4 - Advancing to t = 7.50e-02.
+Newton iter.  0:          nonlinear residual = 1.65185922e+00
+Newton iter.  1:          nonlinear residual = 2.68420812e-14	(M)
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Time step 5 - Advancing to t = 1.00e-01.
+Newton iter.  0:          nonlinear residual = 1.30528810e+00
+Newton iter.  1:          nonlinear residual = 2.62841919e-14
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+-- Adapting tree-based mesh
+-- 	Number of cells after adaptation: 304
+Number of degrees of freedom: 3014
+
+Time step 6 - Advancing to t = 1.25e-01.
+Newton iter.  0:          nonlinear residual = 7.28500849e-01
+Newton iter.  1:          nonlinear residual = 3.72236550e-03	(M)
+Newton iter.  2:          nonlinear residual = 1.98519981e-05
+Newton iter.  3:          nonlinear residual = 1.33480341e-07
+Newton iter.  4:          nonlinear residual = 1.36689867e-09
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Time step 7 - Advancing to t = 1.50e-01.
+Newton iter.  0:          nonlinear residual = 2.32530298e+00
+Newton iter.  1:          nonlinear residual = 2.63602827e-03
+Newton iter.  2:          nonlinear residual = 1.87680682e-05
+Newton iter.  3:          nonlinear residual = 1.58759803e-07
+Newton iter.  4:          nonlinear residual = 2.06859527e-09
+Stopping because residual is below prescribed tolerance (1.00e-08)
+
+Time step 8 - Advancing to t = 1.75e-01.
+Newton iter.  0:          nonlinear residual = 7.47598534e-01
+Newton iter.  1:          nonlinear residual = 2.81096808e-14	(M)
+Stopping because residual is below prescribed tolerance (1.00e-08)

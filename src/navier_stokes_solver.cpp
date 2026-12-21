@@ -1558,10 +1558,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::restart()
 
   CheckpointTools::check_checkpoint_info(directory, mpi_communicator);
 
-  // Manifolds are not saved with the triangulation, so they need to be
-  // recreated and attached here
-  MeshTools::attach_manifolds(*triangulation, param);
-  triangulation->load(directory + "triangulation");
+  MeshTools::load_mesh(*triangulation, directory + "triangulation", param);
 
   // Setup up the dof handler and allocate parallel vectors before loading
   // the stored solutions

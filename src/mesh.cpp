@@ -194,7 +194,7 @@ namespace MeshTools
    * refinement. A parallel::fullydistributed::Triangulation requires it on the
    * serial triangulation it is created from, so that the cells across the
    * periodic boundaries are in the ghost layer, and again on itself once
-   * created.
+   * created or loaded.
    */
   template <int dim, int spacedim>
   void
@@ -1250,17 +1250,24 @@ namespace MeshTools
   }
 
   template <int dim, int spacedim>
-  void attach_manifolds(
+  void load_mesh(
     parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    const std::string                                     &filename,
     ParameterReader<spacedim>                             &param)
   {
-    if (!uses_deal_ii_mesh(param))
-      return;
+    if (uses_deal_ii_mesh(param))
+    {
+      // Same mesh as in read_mesh(), only for its manifolds
+      Triangulation<dim> serial_triangulation;
+      create_deal_ii_triangulation(serial_triangulation, param);
+      copy_manifolds(serial_triangulation, triangulation, param);
+    }
 
-    // Same mesh as in read_mesh(), only for its manifolds
-    Triangulation<dim> serial_triangulation;
-    create_deal_ii_triangulation(serial_triangulation, param);
-    copy_manifolds(serial_triangulation, triangulation, param);
+    triangulation.load(filename);
+
+    // As in read_mesh(), so that the next checkpoint also keeps the cells
+    // across the periodic boundaries in the ghost layers
+    add_periodicity(triangulation, param.get_periodic_boundary_pairs());
   }
 
   template void
@@ -1272,10 +1279,12 @@ namespace MeshTools
             ParameterReader<3>                        &param);
 
   template void
-  attach_manifolds(parallel::DistributedTriangulationBase<2> &triangulation,
-                   ParameterReader<2>                        &param);
+  load_mesh(parallel::DistributedTriangulationBase<2> &triangulation,
+            const std::string                         &filename,
+            ParameterReader<2>                        &param);
 
   template void
-  attach_manifolds(parallel::DistributedTriangulationBase<3> &triangulation,
-                   ParameterReader<3>                        &param);
+  load_mesh(parallel::DistributedTriangulationBase<3> &triangulation,
+            const std::string                         &filename,
+            ParameterReader<3>                        &param);
 } // namespace MeshTools

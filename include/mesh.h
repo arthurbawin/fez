@@ -24,14 +24,14 @@ namespace MeshTools
     ParameterReader<spacedim>                             &param);
 
   /**
-   * Attach to @p triangulation the manifolds of the mesh set in the parameter
-   * file, without creating its cells. The manifolds are not saved by
-   * Triangulation::save(), so this restores them when the triangulation is
-   * loaded from a checkpoint.
+   * Load @p triangulation from the checkpoint file @p filename, written by
+   * Triangulation::save(). The manifolds and the periodic faces of the mesh
+   * set in the parameter file are not saved, so they are restored here.
    */
   template <int dim, int spacedim = dim>
-  void attach_manifolds(
+  void load_mesh(
     parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    const std::string                                     &filename,
     ParameterReader<spacedim>                             &param);
 } // namespace MeshTools
 

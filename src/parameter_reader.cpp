@@ -104,13 +104,10 @@ void ParameterReader<dim>::check_parameters() const
                 ExcMessage("Periodic boundaries are not supported with a "
                            "moving mesh or for the elasticity solver: the "
                            "mesh position is not periodic."));
-    AssertThrow(!mesh.adaptation.with_metric_based_adaptation() &&
-                  !checkpoint_restart.restart,
+    AssertThrow(!mesh.adaptation.with_metric_based_adaptation(),
                 ExcMessage(
                   "Periodic boundaries are not supported yet with metric-based "
-                  "adaptation (remeshing) or when restarting from a "
-                  "checkpoint, as the periodic faces of the new "
-                  "triangulations are not matched."));
+                  "adaptation (MMG does not enforce periodicity)."));
   }
 
   // Initial conditions

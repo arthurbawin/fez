@@ -10,6 +10,9 @@ DEAL:0::Error with restart
 DEAL:0::t = 0.400000 : e_u = 5.52869e-06 - e_p = 0.00303730
 DEAL:0::t = 0.500000 : e_u = 4.98425e-06 - e_p = 0.00284139
 DEAL:0::t = 0.500000 : e_u = 4.98425e-06 - e_p = 0.00284139
+DEAL:0::Error with second restart
+DEAL:0::t = 0.500000 : e_u = 4.98425e-06 - e_p = 0.00284139
+DEAL:0::t = 0.500000 : e_u = 4.98425e-06 - e_p = 0.00284139
 DEAL:0::OK
 DEAL:0::Uniform channel with cylinder (triangles)
 DEAL:0::Error without restart
@@ -21,6 +24,9 @@ DEAL:0::t = 0.500000 : e_u = 0.00342524 - e_p = 0.175457
 DEAL:0::t = 0.500000 : e_u = 0.00342524 - e_p = 0.175457
 DEAL:0::Error with restart
 DEAL:0::t = 0.400000 : e_u = 0.00364099 - e_p = 0.186883
+DEAL:0::t = 0.500000 : e_u = 0.00342524 - e_p = 0.175457
+DEAL:0::t = 0.500000 : e_u = 0.00342524 - e_p = 0.175457
+DEAL:0::Error with second restart
 DEAL:0::t = 0.500000 : e_u = 0.00342524 - e_p = 0.175457
 DEAL:0::t = 0.500000 : e_u = 0.00342524 - e_p = 0.175457
 DEAL:0::OK
@@ -36,4 +42,23 @@ DEAL:0::Error with restart
 DEAL:0::t = 0.400000 : e_u = 0.00646382 - e_p = 0.220535
 DEAL:0::t = 0.500000 : e_u = 0.00608430 - e_p = 0.206824
 DEAL:0::t = 0.500000 : e_u = 0.00608430 - e_p = 0.206824
+DEAL:0::Error with second restart
+DEAL:0::t = 0.500000 : e_u = 0.00608430 - e_p = 0.206824
+DEAL:0::t = 0.500000 : e_u = 0.00608430 - e_p = 0.206824
+DEAL:0::OK
+DEAL:0::Cube with periodic x_min and x_max
+DEAL:0::Error without restart
+DEAL:0::t = 0.100000 : e_u = 0.0719512 - e_p = 0.216506
+DEAL:0::t = 0.200000 : e_u = 0.0898773 - e_p = 5.83858
+DEAL:0::t = 0.300000 : e_u = 0.0870277 - e_p = 5.79569
+DEAL:0::t = 0.400000 : e_u = 0.0826996 - e_p = 5.63480
+DEAL:0::t = 0.500000 : e_u = 0.0777460 - e_p = 5.43036
+DEAL:0::t = 0.500000 : e_u = 0.0777460 - e_p = 5.43036
+DEAL:0::Error with restart
+DEAL:0::t = 0.400000 : e_u = 0.0826996 - e_p = 5.63480
+DEAL:0::t = 0.500000 : e_u = 0.0777460 - e_p = 5.43036
+DEAL:0::t = 0.500000 : e_u = 0.0777460 - e_p = 5.43036
+DEAL:0::Error with second restart
+DEAL:0::t = 0.500000 : e_u = 0.0777460 - e_p = 5.43036
+DEAL:0::t = 0.500000 : e_u = 0.0777460 - e_p = 5.43036
 DEAL:0::OK

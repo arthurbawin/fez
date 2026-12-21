@@ -1,6 +1,6 @@
 Number of MPI processes: 1
 Number of degrees of freedom: 27
-Max absolute error analytical vs fd matrix is 2.73349e-07
+Analytical and finite differences matrices match
 
 L2_norm
 n_elm n_dof      u            p       

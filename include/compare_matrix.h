@@ -11,7 +11,10 @@
 #include <types.h>
 #include <utilities.h>
 
+#include <algorithm>
+#include <cmath>
 #include <fstream>
+#include <limits>
 #include <memory>
 
 using namespace dealii;
@@ -20,10 +23,11 @@ namespace Verification
 {
   /**
    * Compute the local matrix (stored in @p copy_data) on the given @p cell,
-   * using first-order forward finite differences. This function evaluates
-   * n_dofs_per_cell + 1 Newton residuals to compute the system matrix, and is
-   * thus typically slower than a direct matrix computation. It is intended for
-   * prototyping.
+   * using first-order forward or second-order centered finite differences,
+   * depending on @p scheme. This function evaluates n_dofs_per_cell + 1
+   * (forward) or 2 n_dofs_per_cell + 1 (centered) Newton residuals to compute
+   * the system matrix, and is thus typically slower than a direct matrix
+   * computation. It is intended for prototyping.
    *
    * Because the modifications of the solution vector are only applied locally,
    * this function is allowed to modify both owned and ghosted dof
@@ -47,7 +51,8 @@ namespace Verification
     VectorType             &evaluation_point,
     const LocalRhsFunction &assemble_local_rhs,
     ScratchData            &scratch_data,
-    CopyData               &copy_data);
+    CopyData               &copy_data,
+    const Parameters::NonLinearSolver::FiniteDifferenceScheme scheme);
 
   /**
    * Compute the analytic Jacobian matrix on each mesh element
@@ -124,7 +129,8 @@ namespace Verification
     VectorType             &evaluation_point,
     const LocalRhsFunction &assemble_local_rhs,
     ScratchData            &scratch_data,
-    CopyData               &copy_data)
+    CopyData               &copy_data,
+    const Parameters::NonLinearSolver::FiniteDifferenceScheme scheme)
   {
     copy_data.cell_is_locally_owned = cell->is_locally_owned();
     if (!cell->is_locally_owned())
@@ -138,29 +144,49 @@ namespace Verification
     const unsigned int n = local_matrix.m();
     local_matrix         = 0;
 
-    const double h = 1e-8;
+    const bool centered =
+      scheme == Parameters::NonLinearSolver::FiniteDifferenceScheme::centered;
 
     // Compute non-perturbed RHS
     assemble_local_rhs(cell, scratch_data, copy_data);
 
     const Vector<double> ref_local_rhs = copy_data.local_rhs(fe_index);
+    Vector<double>       plus_local_rhs(ref_local_rhs.size());
 
     // Now perturb each dof one at a time and recompute residual
     for (unsigned int j = 0; j < n; ++j)
     {
       const auto   gj  = local_dof_indices[j];
       const double u_0 = evaluation_point[gj]; // reading ghosts is fine
+
+      // Optimal steps for each scheme
+      const double eps = std::numeric_limits<double>::epsilon();
+      const double h   = (centered ? std::cbrt(eps) : std::sqrt(eps)) *
+                       std::max(1., std::abs(u_0));
       const double u_p = u_0 + h;
+      const double u_m = centered ? u_0 - h : u_0;
 
       set_local_entry(evaluation_point, gj, u_p);
-
       assemble_local_rhs(cell, scratch_data, copy_data);
-      const auto &perturbed_local_rhs = copy_data.local_rhs(fe_index);
+      plus_local_rhs = copy_data.local_rhs(fe_index);
 
+      // The residual at u_m (the unperturbed one for forward differences)
+      const Vector<double> *minus_local_rhs = &ref_local_rhs;
+      if (centered)
+      {
+        set_local_entry(evaluation_point, gj, u_m);
+        assemble_local_rhs(cell, scratch_data, copy_data);
+        minus_local_rhs = &copy_data.local_rhs(fe_index);
+      }
+
+      // Divide by the step actually taken, u_p - u_m, which can differ from
+      // the nominal one h by the rounding of u_p and u_m
       for (unsigned int i = 0; i < n; ++i)
-        local_matrix(i, j) = -(perturbed_local_rhs(i) - ref_local_rhs(i)) / h;
+        local_matrix(i, j) =
+          -(plus_local_rhs(i) - (*minus_local_rhs)(i)) / (u_p - u_m);
 
-      set_local_entry(evaluation_point, gj, u_0); // exact restore
+      // Restore OG value
+      set_local_entry(evaluation_point, gj, u_0);
     }
 
     copy_data.local_rhs(fe_index) = ref_local_rhs;
@@ -198,6 +224,9 @@ namespace Verification
     double max_absolute_error_over_all_elements = 0.;
     double max_relative_error_over_all_elements = 0.;
 
+    // Whether no entry exceeds both tolerances
+    bool matrices_match = true;
+
     // Loop over mesh elements
     for (const auto &cell : dof_handler.active_cell_iterators())
     {
@@ -233,11 +262,13 @@ namespace Verification
         // Compute matrix with finite differences
         // Keep tau constant during the finite-difference comparison.
         scratch_data.set_keep_tau_constant(true);
-        compute_local_matrix_finite_differences(cell,
-                                                solver.get_evaluation_point(),
-                                                assemble_local_rhs,
-                                                scratch_data,
-                                                copy_data);
+        compute_local_matrix_finite_differences(
+          cell,
+          solver.get_evaluation_point(),
+          assemble_local_rhs,
+          scratch_data,
+          copy_data,
+          param.nonlinear_solver.finite_difference_scheme);
         scratch_data.set_keep_tau_constant(false);
         local_matrix_fd = copy_data.local_matrix(fe_index);
         error_matrix.add(-1.0, local_matrix_fd);
@@ -259,6 +290,7 @@ namespace Verification
           // Show the problematic components of the FESystem
           if (abs_err > abs_tol && rel_err > rel_tol)
           {
+            matrices_match        = false;
             const unsigned int ci = fe.system_to_component_index(i).first;
             const unsigned int cj = fe.system_to_component_index(j).first;
             std::cout << "Entry (" << i << ", " << j << ") - components (" << ci
@@ -319,6 +351,8 @@ namespace Verification
     max_relative_error_over_all_elements =
       Utilities::MPI::max(max_relative_error_over_all_elements,
                           solver.mpi_communicator);
+    matrices_match = Utilities::MPI::min(matrices_match ? 1u : 0u,
+                                         solver.mpi_communicator) == 1u;
 
     if (print_problematic_elements)
     {
@@ -326,15 +360,26 @@ namespace Verification
       outfile->close();
     }
 
+    // The errors are dominated by the round-off of the finite differences,
+    // whose digits depend on the platform (compiler, FMA, BLAS of the linear
+    // solver), so they are only printed if the matrices do not match.
     if (solver.mpi_rank == 0)
     {
-      std::cout << "Max absolute error analytical vs fd matrix is "
-                << max_absolute_error_over_all_elements << std::endl;
+      if (matrices_match)
+        std::cout << "Analytical and finite differences matrices match"
+                  << std::endl;
+      else
+      {
+        std::cout << "Analytical and finite differences matrices do not match"
+                  << std::endl
+                  << "Max absolute error analytical vs fd matrix is "
+                  << max_absolute_error_over_all_elements << std::endl;
 
-      // Only print relative error if absolute is too large
-      if (max_absolute_error_over_all_elements > abs_tol)
-        std::cout << "Max relative error analytical vs fd matrix is "
-                  << max_relative_error_over_all_elements << std::endl;
+        // Only print relative error if absolute is too large
+        if (max_absolute_error_over_all_elements > abs_tol)
+          std::cout << "Max relative error analytical vs fd matrix is "
+                    << max_relative_error_over_all_elements << std::endl;
+      }
     }
   }
 } // namespace Verification

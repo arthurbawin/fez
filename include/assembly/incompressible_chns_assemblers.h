@@ -42,6 +42,9 @@ namespace Assembly
       moving_mesh = 1 << 2
     };
 
+    // Combine flags as AssemblyFlags
+    using internal::operator|;
+
     /**
      * Create the volume and relevant boundary assemblers, and store them as
      * unique pointers in @p assemblers.
@@ -49,7 +52,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              bool with_moving_mesh>
+              AssemblyFlags assembly_flags>
     void setup_assemblers(
       const ParameterReader<dim>         &param,
       const ComponentOrdering            &ordering,
@@ -62,7 +65,7 @@ namespace Assembly
      */
     template <typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     class Base : public AssemblerBase<ScratchData, CopyData>
     {
     public:
@@ -94,7 +97,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags = chns>
+              AssemblyFlags assembly_flags>
     class VolumeAssembler : public Base<ScratchData, CopyData, assembly_flags>
     {
       using BaseType = Base<ScratchData, CopyData, assembly_flags>;
@@ -133,7 +136,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              bool with_moving_mesh>
+              AssemblyFlags assembly_flags>
     void setup_assemblers(
       const ParameterReader<dim>         &param,
       const ComponentOrdering            &ordering,
@@ -142,7 +145,8 @@ namespace Assembly
         &assemblers)
     {
       // Perform some static checks where possible:
-      static_assert(with_moving_mesh == ScratchData::enable_pseudo_solid,
+      static_assert(((assembly_flags & moving_mesh) != 0) ==
+                      ScratchData::enable_pseudo_solid,
                     "To enable moving_mesh computations in the CHNS "
                     "assemblers, the provided ScratchData should be "
                     "initialized with a pseudo-solid update flag.");
@@ -155,48 +159,11 @@ namespace Assembly
                     "The open_mms boundary condition is not implemented for "
                     "the Cahn-Hilliard Navier-Stokes solver."));
 
-      const bool supg        = param.stabilization.enable_supg;
-      const bool tracer_supg = param.stabilization.enable_tracer_supg;
-      constexpr unsigned int moving_mesh_flag =
-        with_moving_mesh ? moving_mesh : chns;
-
       // Assign the volume assembler
-      if (supg)
-      {
-        if (tracer_supg)
-          assemblers.emplace_back(
-            std::make_unique<VolumeAssembler<
-              dim,
-              ScratchData,
-              CopyData,
-              stabilization | tracer_stabilization | moving_mesh_flag>>(
-              ordering, coupling_table));
-        else
-          assemblers.emplace_back(
-            std::make_unique<VolumeAssembler<dim,
-                                             ScratchData,
-                                             CopyData,
-                                             stabilization | moving_mesh_flag>>(
-              ordering, coupling_table));
-      }
-      else
-      {
-        if (tracer_supg)
-        {
-          assemblers.emplace_back(
-            std::make_unique<
-              VolumeAssembler<dim,
-                              ScratchData,
-                              CopyData,
-                              tracer_stabilization | moving_mesh_flag>>(
-              ordering, coupling_table));
-        }
-        else
-          assemblers.emplace_back(
-            std::make_unique<
-              VolumeAssembler<dim, ScratchData, CopyData, moving_mesh_flag>>(
-              ordering, coupling_table));
-      }
+      assemblers.emplace_back(
+        std::make_unique<
+          VolumeAssembler<dim, ScratchData, CopyData, assembly_flags>>(
+          ordering, coupling_table));
 
       // Assign the relevant boundary assemblers
       // ...

@@ -36,25 +36,19 @@ FSISolver<dim>::FSISolver(const ParameterReader<dim> &param)
 {
   if (param.finite_elements.use_quads)
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                               // Velocity
-      FE_Q<dim>(param.finite_elements.pressure_degree), // Pressure
-      FESystem<dim>(FE_Q<dim>(param.finite_elements.mesh_position_degree) ^
-                    dim), // Position
-      FESystem<dim>(
-        FE_Q<dim>(param.finite_elements.no_slip_lagrange_mult_degree) ^
-        dim)); // Lagrange multiplier
+      FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim,      // Velocity
+      FE_Q<dim>(param.finite_elements.pressure_degree),            // Pressure
+      FE_Q<dim>(param.finite_elements.mesh_position_degree) ^ dim, // Position
+      FE_Q<dim>(param.finite_elements.no_slip_lagrange_mult_degree) ^
+        dim); // Lagrange multiplier
   else
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                                      // Velocity
-      FE_SimplexP<dim>(param.finite_elements.pressure_degree), // Pressure
-      FESystem<dim>(
-        FE_SimplexP<dim>(param.finite_elements.mesh_position_degree) ^
-        dim), // Position
-      FESystem<dim>(
-        FE_SimplexP<dim>(param.finite_elements.no_slip_lagrange_mult_degree) ^
-        dim)); // Lagrange multiplier
+      FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^ dim, // Velocity
+      FE_SimplexP<dim>(param.finite_elements.pressure_degree),       // Pressure
+      FE_SimplexP<dim>(param.finite_elements.mesh_position_degree) ^
+        dim, // Position
+      FE_SimplexP<dim>(param.finite_elements.no_slip_lagrange_mult_degree) ^
+        dim); // Lagrange multiplier
 
   this->ordering = std::make_unique<ComponentOrderingFSI<dim>>();
 
@@ -190,8 +184,11 @@ FSISolver<dim>::FSISolver(const ParameterReader<dim> &param)
   }
   else
   {
-    this->source_terms = std::make_shared<FSISolver<dim>::SourceTerm>(
-      this->time_handler.current_time, *this->ordering, param.source_terms);
+    this->source_terms = as_constant_function_if(
+      param.source_terms.fluid_source_is_constant &&
+        param.source_terms.pseudosolid_source_is_constant,
+      std::make_shared<FSISolver<dim>::SourceTerm>(
+        this->time_handler.current_time, *this->ordering, param.source_terms));
     this->exact_solution = std::make_shared<Functions::ZeroFunction<dim>>(
       this->ordering->n_components);
   }
@@ -211,6 +208,7 @@ void FSISolver<dim>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
+  this->setup_scratch_data(*scratch_data, assemblers);
 }
 
 template <int dim>
@@ -249,11 +247,11 @@ void FSISolver<dim>::MMSSourceTerm::vector_value(const Point<dim> &p,
   }
 
   // Use convention (grad_u)_ij := dvj/dxi
-  Tensor<2, dim> grad_u     = mms.exact_velocity->gradient_vj_xi(p);
-  Tensor<1, dim> lap_u      = mms.exact_velocity->vector_laplacian(p);
-  Tensor<1, dim> grad_div_u = mms.exact_velocity->grad_div(p);
-  Tensor<1, dim> grad_p     = mms.exact_pressure->gradient(p);
-  Tensor<1, dim> uDotGradu  = u * grad_u;
+  Tensor<2, dim> grad_u = mms.exact_velocity->gradient_vj_xi(p);
+  Tensor<1, dim> lap_u, grad_div_u;
+  mms.exact_velocity->vector_laplacian_and_grad_div(p, lap_u, grad_div_u);
+  Tensor<1, dim> grad_p    = mms.exact_pressure->gradient(p);
+  Tensor<1, dim> uDotGradu = u * grad_u;
 
   // Velocity source term
   Tensor<1, dim> f =
@@ -262,7 +260,7 @@ void FSISolver<dim>::MMSSourceTerm::vector_value(const Point<dim> &p,
     values[ordering.u_lower + d] = f[d];
 
   // Mass conservation (pressure) source term
-  values[ordering.p_lower] = mms.exact_velocity->divergence(p);
+  values[ordering.p_lower] = trace(grad_u);
 
   // Pseudosolid (mesh position) source term
   // We solve -div(sigma) + f = 0, so no need to put a -1 in front of f
@@ -2022,8 +2020,14 @@ void FSISolver<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 
-  if (this->param.debug.verbosity == Parameters::Verbosity::verbose)
+  // In parallel, the number of nonzeros depends on the mesh partition, as each
+  // rank couples its relevant position dofs on the cylinder to its own local
+  // position master. Since the partition computed by METIS may differ across
+  // platforms, the number of nonzeros is only printed in serial.
+  if (this->param.debug.verbosity == Parameters::Verbosity::verbose &&
+      Utilities::MPI::n_mpi_processes(this->mpi_communicator) == 1)
     this->pcout << "Matrix has " << this->system_matrix.n_nonzero_elements()
                 << " nnz and size " << this->system_matrix.m() << " x "
                 << this->system_matrix.n() << std::endl;

@@ -115,8 +115,8 @@ void test_boundaries()
     if (Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0)
     {
       std::ostringstream forces, positions;
-      handler.write_forces(forces);
-      handler.write_structure_mean_position(positions);
+      handler.write_table(PostProcessingTables::forces, forces);
+      handler.write_table(PostProcessingTables::structure_position, positions);
 
       const double area    = std::pow(2., dim - 1);
       const double density = param.physical_properties.fluids[0].density;

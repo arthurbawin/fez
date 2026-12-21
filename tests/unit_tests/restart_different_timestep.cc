@@ -16,10 +16,16 @@
  *
  * FIXME: this does not yet compare errors, as it is less straightforward
  * than in the constant time step setting.
+ *
+ * The first step after restarting (t = 0.35) uses the variable-step BDF2 with
+ * the new dt = 0.05 and the last accepted dt = 0.1, so its error checks that
+ * the restart keeps the history of accepted time steps.
  */
 template <int dim>
 void test_restart()
 {
+  remove_checkpoint_directories("checkpoint", MPI_COMM_WORLD);
+
   // Manually create the parameters of the MMS file
   // incompressible_ns/mms_2d_bdf2.prm
   Parameters::BoundaryConditionsData bc_data;
@@ -61,6 +67,7 @@ void test_restart()
   prm.set("t_initial", "0");
   prm.set("t_end", "0.5");
   prm.set("scheme", "BDF2");
+  prm.set("bdf start method", "exact solution");
   prm.leave_subsection();
 
   // Nonlinear solver
@@ -160,7 +167,7 @@ void test_restart()
   prm.enter_subsection("Checkpoint Restart");
   prm.set("enable checkpoint", "true");
   prm.set("restart", "false");
-  prm.set("checkpoint file", "checkpoint");
+  prm.set("checkpoint prefix", "checkpoint");
   prm.set("checkpoint frequency", "3");
   prm.leave_subsection();
 
@@ -199,6 +206,7 @@ void test_restart()
     prm.set("t_initial", "0");
     prm.set("t_end", "1"); // <======================
     prm.set("scheme", "BDF2");
+    prm.set("bdf start method", "exact solution");
     prm.leave_subsection();
 
     prm.enter_subsection("Checkpoint Restart");

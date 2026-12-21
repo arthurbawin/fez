@@ -12,6 +12,9 @@ Test restarting an unsteady simulation from a stationary checkpoint (fixed in #1
 ### Fixed
 Fix the BDF coefficients of the first step after restarting with a different time step, without time step adaptation. [#132](https://github.com/arthurbawin/fez/pull/132)
 
+### Fixed
+Fix SUPG/PSPG parameter computation for CHNS in 2D. [#131](https://github.com/arthurbawin/fez/pull/131)
+
 ## [0.0.0] 2026-12-20
 
 ### Fixed

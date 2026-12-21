@@ -165,8 +165,11 @@ void NavierStokesSolver<dim, with_moving_mesh>::initialize()
 
   // Check here, constructor can't call derived supports_semi_implicit_schemes()
   if (param.time_integration.is_semi_implicit())
-    AssertThrow(supports_semi_implicit_schemes() && !with_moving_mesh,
-                ExcMessage("This solver does not have a specific treatment for semi-implicit schemes (SBDFk). Use an implicit BDFk instead."));
+    AssertThrow(
+      supports_semi_implicit_schemes() && !with_moving_mesh,
+      ExcMessage(
+        "This solver does not have a specific treatment for semi-implicit "
+        "schemes (SBDFk). Use an implicit BDFk instead."));
 
   // Create the post-processing handler once the full list of variables is known
   const auto description = get_variables_description();
@@ -1410,7 +1413,9 @@ void NavierStokesSolver<dim, with_moving_mesh>::adapt_mesh()
     transient_fixed_point_data.transfer_solution_between_refinements(
       locally_relevant_dofs, nonzero_constraints);
 
-    // The transferred solutions are not discretely divergence-free: do not extrapolate them with a semi-implicit scheme, run a few BDFk steps instead
+    // The transferred solutions are not discretely divergence-free: do not
+    // extrapolate them with a semi-implicit scheme, run a few BDFk steps
+    // instead
     time_handler.reset_semi_implicit_history();
   }
 

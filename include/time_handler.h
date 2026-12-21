@@ -170,7 +170,7 @@ public:
 
   /**
    * Make the next k steps of an SBDFk scheme BDFk steps.
-   * 
+   *
    * Used after transferring solutions to another mesh.
    */
   void reset_semi_implicit_history();
@@ -343,7 +343,8 @@ private:
    * values at the @p n_points previous times t_n, t_{n-1}, ..., computed from
    * sums of time steps, as the BDF coefficients.
    */
-  std::vector<double> get_extrapolation_weights(const unsigned int n_points) const;
+  std::vector<double>
+  get_extrapolation_weights(const unsigned int n_points) const;
 
   /**
    * Determine and apply the next time step.
@@ -508,7 +509,7 @@ compute_extrapolation_weights(const double t, const std::vector<double> &nodes);
  * - BDF2: r < 1 + sqrt(2);
  * - BDF3: r < 1.476, combined with BDF2 steps of ratio r < 2.391 (Calvo,
  *   Grande and Grigorieff, Numer. Math. 57, 1990).
- * 
+ *
  * Semi-implicit schemes SBDFk have the same bounds.
  */
 double get_max_timestep_ratio(const unsigned int bdf_order);

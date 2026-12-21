@@ -64,12 +64,11 @@ namespace Assembly
         }
 
         // Convective term: implicit or explicit (extrapolated)
-        const auto u_dot_grad_u_ale =
-          sd.explicit_convection_step ?
-            sd.extrapolated_velocity_gradients[q] *
-              sd.extrapolated_velocity_values[q] :
-            grad_u * u_conv;
-            
+        const auto u_dot_grad_u_ale = sd.explicit_convection_step ?
+                                        sd.extrapolated_velocity_gradients[q] *
+                                          sd.extrapolated_velocity_values[q] :
+                                        grad_u * u_conv;
+
         const auto to_multiply_by_phi_u_i =
           (dudt + u_dot_grad_u_ale + source_u);
 

@@ -177,8 +177,8 @@ public:
       if (assemble)
       {
         solver->assemble_matrix();
-        solver->matrix_is_up_to_date = true;
-        bdf_c0_at_last_assembly      = time_handler.get_bdf_coefficients()[0];
+        solver->matrix_is_up_to_date   = true;
+        bdf_c0_at_last_assembly        = time_handler.get_bdf_coefficients()[0];
         semi_implicit_at_last_assembly = time_handler.is_semi_implicit_step();
         n_time_steps_since_assembly    = 0;
       }

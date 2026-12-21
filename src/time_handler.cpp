@@ -642,8 +642,9 @@ double clamp_timestep(const double                       current_timestep,
 
   // Bound by the stability limit of the variable-step BDF scheme
   // For BDF2, this bound is strict, so apply a small margin
-  ratio = std::min(
-    0.99 * get_max_timestep_ratio(time_parameters.get_bdf_order()), ratio);
+  ratio =
+    std::min(0.99 * get_max_timestep_ratio(time_parameters.get_bdf_order()),
+             ratio);
   clamped_timestep = ratio * current_timestep;
 
   // Bound the absolute time step

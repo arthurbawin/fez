@@ -823,7 +823,8 @@ ComponentMask NavierStokesSolver<dim, with_moving_mesh>::get_component_mask(
 }
 
 template <int dim, bool with_moving_mesh>
-bool NavierStokesSolver<dim, with_moving_mesh>::supports_semi_implicit_schemes() const
+bool NavierStokesSolver<dim, with_moving_mesh>::supports_semi_implicit_schemes()
+  const
 {
   return false;
 }

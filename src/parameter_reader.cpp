@@ -103,14 +103,14 @@ void ParameterReader<dim>::check_parameters() const
 
   // The time step of the semi-implicit schemes is limited by a CFL condition,
   // which the truncation error estimate of the BDF scheme ignores
-  AssertThrow(
-    !(time_integration.is_semi_implicit() &&
-      time_integration.adaptation.enable &&
-      time_integration.adaptation.strategy ==
-        Parameters::TimeIntegration::Adaptation::AdaptationStrategy::
-          BDFTruncationError),
-    ExcMessage("Semi-implicit schemes (SBDFk) only support the \"cfl\" "
-               "time step adaptation strategy."));
+  AssertThrow(!(time_integration.is_semi_implicit() &&
+                time_integration.adaptation.enable &&
+                time_integration.adaptation.strategy ==
+                  Parameters::TimeIntegration::Adaptation::AdaptationStrategy::
+                    BDFTruncationError),
+              ExcMessage(
+                "Semi-implicit schemes (SBDFk) only support the \"cfl\" "
+                "time step adaptation strategy."));
 
   // Postprocessing
   if (postprocessing.slices.enable)

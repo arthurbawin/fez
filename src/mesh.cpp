@@ -166,6 +166,24 @@ namespace MeshTools
 
     // Create a fully distributed triangulation
     triangulation.create_triangulation(description);
+
+    /**
+     * Faces between ghost cells and the cells not stored on this process are at
+     * the boundary of the local triangulation, where deal.II gives them the
+     * default boundary id 0. Functions looping over the ghost cells, such as
+     * VectorTools::interpolate_boundary_values(), would treat them as the
+     * boundary 0 of the domain. Give them an id matching no boundary instead.
+     */
+    const types::boundary_id partition_boundary_id =
+      numbers::internal_face_boundary_id - 1;
+    for (const auto &cell : triangulation.active_cell_iterators())
+      if (!cell->is_artificial())
+        for (const auto f : cell->face_indices())
+          if (cell->face(f)->at_boundary() &&
+              !serial_triangulation.create_cell_iterator(cell->id())
+                 ->face(f)
+                 ->at_boundary())
+            cell->face(f)->set_boundary_id(partition_boundary_id);
   }
 
   /**

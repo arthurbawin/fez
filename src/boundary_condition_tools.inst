@@ -85,6 +85,48 @@ namespace BoundaryConditions
     const Function<3> &,
     AffineConstraints<double> &);
 
+  template void apply_temperature_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<2> &,
+    const Mapping<2> &,
+    const std::map<types::boundary_id, HeatBC<2>> &,
+    const Function<2> &,
+    AffineConstraints<double> &);
+
+  template void apply_temperature_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<3> &,
+    const Mapping<3> &,
+    const std::map<types::boundary_id, HeatBC<3>> &,
+    const Function<3> &,
+    AffineConstraints<double> &);
+
+  template void apply_cahn_hilliard_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<2> &,
+    const Mapping<2> &,
+    const std::map<types::boundary_id, CahnHilliardBC<2>> &,
+    const Function<2> &,
+    AffineConstraints<double> &);
+
+  template void apply_cahn_hilliard_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<3> &,
+    const Mapping<3> &,
+    const std::map<types::boundary_id, CahnHilliardBC<3>> &,
+    const Function<3> &,
+    AffineConstraints<double> &);
+
   template void constrain_pressure_point(const DoFHandler<2> &,
                                          const IndexSet &,
                                          const Mapping<2> &,

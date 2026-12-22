@@ -545,6 +545,84 @@ namespace BoundaryConditions
   }
 
   template <int dim>
+  void apply_temperature_boundary_conditions(
+    const bool             homogeneous,
+    const unsigned int     t_lower,
+    const unsigned int     n_components,
+    const DoFHandler<dim> &dof_handler,
+    const Mapping<dim>    &mapping,
+    const std::map<types::boundary_id, BoundaryConditions::HeatBC<dim>>
+                              &heat_bc,
+    const Function<dim>       &exact_solution,
+    AffineConstraints<double> &constraints)
+  {
+    const FEValuesExtractors::Scalar temperature(t_lower);
+    const ComponentMask              temperature_mask =
+      dof_handler.get_fe().component_mask(temperature);
+    const Functions::ZeroFunction<dim> zero_fun(n_components);
+    const Function<dim>               &exact_fun =
+      homogeneous ? static_cast<const Function<dim> &>(zero_fun) :
+                                  exact_solution;
+
+    for (const auto &[id, bc] : heat_bc)
+    {
+      if (bc.type == BoundaryConditions::HeatBCType::input_function)
+      {
+        if (homogeneous)
+          VectorTools::interpolate_boundary_values(
+            mapping, dof_handler, id, zero_fun, constraints, temperature_mask);
+        else
+          VectorTools::interpolate_boundary_values(
+            mapping,
+            dof_handler,
+            id,
+            ScalarFunctionFromComponents<dim>(t_lower,
+                                              n_components,
+                                              *bc.temperature),
+            constraints,
+            temperature_mask);
+      }
+      if (bc.type == BoundaryConditions::HeatBCType::exact_solution)
+        VectorTools::interpolate_boundary_values(
+          mapping, dof_handler, id, exact_fun, constraints, temperature_mask);
+    }
+  }
+
+  template <int dim>
+  void apply_cahn_hilliard_boundary_conditions(
+    const bool             homogeneous,
+    const unsigned int     phi_lower,
+    const unsigned int     mu_lower,
+    const unsigned int     n_components,
+    const DoFHandler<dim> &dof_handler,
+    const Mapping<dim>    &mapping,
+    const std::map<types::boundary_id, BoundaryConditions::CahnHilliardBC<dim>>
+                              &cahn_hilliard_bc,
+    const Function<dim>       &exact_solution,
+    AffineConstraints<double> &constraints)
+  {
+    const FEValuesExtractors::Scalar tracer(phi_lower);
+    const FEValuesExtractors::Scalar potential(mu_lower);
+    const ComponentMask              tracer_mask =
+      dof_handler.get_fe().component_mask(tracer);
+    const ComponentMask potential_mask =
+      dof_handler.get_fe().component_mask(potential);
+    const Functions::ZeroFunction<dim> zero_fun(n_components);
+    const Function<dim>               &exact_fun =
+      homogeneous ? static_cast<const Function<dim> &>(zero_fun) :
+                                  exact_solution;
+
+    for (const auto &[id, bc] : cahn_hilliard_bc)
+      if (bc.type == BoundaryConditions::CahnHilliardBCType::exact_solution)
+      {
+        VectorTools::interpolate_boundary_values(
+          mapping, dof_handler, id, exact_fun, constraints, tracer_mask);
+        VectorTools::interpolate_boundary_values(
+          mapping, dof_handler, id, exact_fun, constraints, potential_mask);
+      }
+  }
+
+  template <int dim>
   void
   constrain_pressure_point(const DoFHandler<dim> &dof_handler,
                            const IndexSet        &locally_relevant_dofs,

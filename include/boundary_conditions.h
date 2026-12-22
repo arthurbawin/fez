@@ -356,11 +356,9 @@ namespace BoundaryConditions
 } // namespace BoundaryConditions
 
 /**
- * A function with @p n_components, but whose goal is only to be called for
- * the component @p field_component, for which it returns the value return by
- * the given callback @p field_fun.
- *
- * It returns 0 for all other vector components.
+ * A function with @p n_components, which returns for the component
+ * @p field_component the value returned by the given callback @p field_fun
+ * (0 for the other components).
  */
 template <int dim>
 class ScalarFunctionFromComponents : public Function<dim>
@@ -568,7 +566,6 @@ ScalarFunctionFromComponents<dim>::value(const Point<dim>  &p,
 {
   if (component == field_component)
     return field_fun.value(p);
-  DEAL_II_ASSERT_UNREACHABLE();
   return 0.;
 }
 

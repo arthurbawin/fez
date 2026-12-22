@@ -168,6 +168,17 @@ namespace BoundaryConditions
   }
 
   template <int dim>
+  FluidBC<dim>::FluidBC()
+  {
+    u = std::make_shared<Functions::ParsedFunction<dim>>();
+    v = std::make_shared<Functions::ParsedFunction<dim>>();
+    w = std::make_shared<Functions::ParsedFunction<dim>>();
+    p = std::make_shared<Functions::ParsedFunction<dim>>();
+    angular_velocity =
+      std::make_shared<Functions::ParsedFunction<dim>>((dim == 2) ? 1 : dim);
+  }
+
+  template <int dim>
   void FluidBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
@@ -250,6 +261,24 @@ namespace BoundaryConditions
   }
 
   template <int dim>
+  void FluidBC<dim>::set_time(const double new_time)
+  {
+    u->set_time(new_time);
+    v->set_time(new_time);
+    w->set_time(new_time);
+    p->set_time(new_time);
+    angular_velocity->set_time(new_time);
+  }
+
+  template <int dim>
+  PseudosolidBC<dim>::PseudosolidBC()
+  {
+    x = std::make_shared<Functions::ParsedFunction<dim>>();
+    y = std::make_shared<Functions::ParsedFunction<dim>>();
+    z = std::make_shared<Functions::ParsedFunction<dim>>();
+  }
+
+  template <int dim>
   void PseudosolidBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
@@ -287,6 +316,23 @@ namespace BoundaryConditions
   }
 
   template <int dim>
+  void PseudosolidBC<dim>::set_time(const double new_time)
+  {
+    x->set_time(new_time);
+    y->set_time(new_time);
+    z->set_time(new_time);
+  }
+
+  template <int dim>
+  void CahnHilliardBC<dim>::set_time(const double)
+  {}
+
+  template <int dim>
+  HeatBC<dim>::HeatBC()
+    : temperature(std::make_shared<Functions::ParsedFunction<dim>>())
+  {}
+
+  template <int dim>
   void HeatBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
@@ -302,6 +348,12 @@ namespace BoundaryConditions
     prm.enter_subsection("temperature");
     temperature->parse_parameters(prm);
     prm.leave_subsection();
+  }
+
+  template <int dim>
+  void HeatBC<dim>::set_time(const double new_time)
+  {
+    temperature->set_time(new_time);
   }
 
   // Explicit instantiations

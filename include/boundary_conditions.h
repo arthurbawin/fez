@@ -143,21 +143,7 @@ namespace BoundaryConditions
    * values of @p BCEnumType.
    */
   template <typename BCEnumType>
-  constexpr const char *get_physics_name()
-  {
-    if constexpr (std::is_same_v<BCEnumType, FluidBCType>)
-      return "fluid";
-    else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
-      return "pseudosolid";
-    else if constexpr (std::is_same_v<BCEnumType, CahnHilliardBCType>)
-      return "cahn_hilliard";
-    else if constexpr (std::is_same_v<BCEnumType, HeatBCType>)
-      return "heat";
-    else
-      // Always false, but depends on BCEnumType to be portable
-      static_assert(!std::is_same_v<BCEnumType, BCEnumType>,
-                    "No physics name for this boundary condition type enum.");
-  }
+  constexpr const char *get_physics_name();
 
   /**
    * Base class for the boundary conditions of a physics, whose types are the
@@ -173,6 +159,23 @@ namespace BoundaryConditions
      * Virtual destructor.
      */
     virtual ~BoundaryCondition() = default;
+
+    /**
+     * Declare the parameters of this boundary condition. The base class
+     * declares those common to all physics (id, name, type, periodic pairing),
+     * and the derived classes add those of their physics.
+     */
+    virtual void declare_parameters(ParameterHandler &prm);
+
+    /**
+     * Read the parameters declared by declare_parameters().
+     */
+    virtual void read_parameters(ParameterHandler &prm);
+
+    /**
+     * Update the time in the underlying functions, if applicable.
+     */
+    virtual void set_time(const double new_time) = 0;
 
     // Type of boundary condition
     Type type = Type::none;
@@ -191,21 +194,6 @@ namespace BoundaryConditions
     // coordinate direction of the translation between the two
     types::boundary_id periodic_id;
     unsigned int       periodic_direction;
-
-    /**
-     * Declare the parameters common to all boundary conditions
-     */
-    virtual void declare_parameters(ParameterHandler &prm);
-
-    /**
-     * Read the parameters common to all boundary conditions
-     */
-    virtual void read_parameters(ParameterHandler &prm);
-
-    /**
-     * Update the time in the underlying functions, if applicable.
-     */
-    virtual void set_time(const double new_time) = 0;
   };
 
   /**
@@ -215,6 +203,11 @@ namespace BoundaryConditions
   class FluidBC : public BoundaryCondition<FluidBCType>
   {
   public:
+    FluidBC();
+    virtual void declare_parameters(ParameterHandler &prm) override;
+    virtual void read_parameters(ParameterHandler &prm) override;
+    virtual void set_time(const double new_time) override;
+
     /**
      * The flow components imposed by a user function. Only used for bc of type
      * input_function and body_frame_far_field. When declaring the possible
@@ -234,31 +227,6 @@ namespace BoundaryConditions
     bool                                            enable_rigid_body_rotation;
     Point<dim>                                      center_of_rotation;
     std::shared_ptr<Functions::ParsedFunction<dim>> angular_velocity;
-
-  public:
-    // Constructor. Allocates the pointers to the user functions.
-    FluidBC()
-    {
-      u = std::make_shared<Functions::ParsedFunction<dim>>();
-      v = std::make_shared<Functions::ParsedFunction<dim>>();
-      w = std::make_shared<Functions::ParsedFunction<dim>>();
-      p = std::make_shared<Functions::ParsedFunction<dim>>();
-      angular_velocity =
-        std::make_shared<Functions::ParsedFunction<dim>>((dim == 2) ? 1 : dim);
-    };
-
-    virtual void set_time(const double new_time) override
-    {
-      u->set_time(new_time);
-      v->set_time(new_time);
-      w->set_time(new_time);
-      p->set_time(new_time);
-      angular_velocity->set_time(new_time);
-    }
-
-  public:
-    virtual void declare_parameters(ParameterHandler &prm) override;
-    virtual void read_parameters(ParameterHandler &prm) override;
   };
 
   /**
@@ -269,38 +237,26 @@ namespace BoundaryConditions
   class PseudosolidBC : public BoundaryCondition<PseudosolidBCType>
   {
   public:
+    PseudosolidBC();
+    virtual void declare_parameters(ParameterHandler &prm) override;
+    virtual void read_parameters(ParameterHandler &prm) override;
+    virtual void set_time(const double new_time) override;
+
     /// Prescribed mesh position (used only for input_function)
     std::shared_ptr<Functions::ParsedFunction<dim>> x;
     std::shared_ptr<Functions::ParsedFunction<dim>> y;
     std::shared_ptr<Functions::ParsedFunction<dim>> z;
-
-  public:
-    PseudosolidBC()
-    {
-      x = std::make_shared<Functions::ParsedFunction<dim>>();
-      y = std::make_shared<Functions::ParsedFunction<dim>>();
-      z = std::make_shared<Functions::ParsedFunction<dim>>();
-    }
-
-    virtual void set_time(const double new_time) override
-    {
-      x->set_time(new_time);
-      y->set_time(new_time);
-      z->set_time(new_time);
-    }
-
-    virtual void declare_parameters(ParameterHandler &prm) override;
-    virtual void read_parameters(ParameterHandler &prm) override;
   };
 
   /**
    * A boundary condition for the Cahn-Hilliard tracer and potential.
+   * This class does not need additional declare/read_parameters() for now.
    */
   template <int dim>
   class CahnHilliardBC : public BoundaryCondition<CahnHilliardBCType>
   {
   public:
-    virtual void set_time(const double) override {}
+    virtual void set_time(const double new_time) override;
   };
 
   /**
@@ -310,20 +266,13 @@ namespace BoundaryConditions
   class HeatBC : public BoundaryCondition<HeatBCType>
   {
   public:
-    // User-defined temperature function for input_function boundary
-    std::shared_ptr<Functions::ParsedFunction<dim>> temperature;
-
-  public:
-    HeatBC()
-      : temperature(std::make_shared<Functions::ParsedFunction<dim>>())
-    {}
-
+    HeatBC();
     virtual void declare_parameters(ParameterHandler &prm) override;
     virtual void read_parameters(ParameterHandler &prm) override;
-    virtual void set_time(const double new_time) override
-    {
-      temperature->set_time(new_time);
-    }
+    virtual void set_time(const double new_time) override;
+
+    // User-defined temperature function for input_function boundary
+    std::shared_ptr<Functions::ParsedFunction<dim>> temperature;
   };
 
   /**
@@ -350,13 +299,7 @@ namespace BoundaryConditions
   template <typename BCType>
   bool has_boundary_condition(
     const std::map<types::boundary_id, BCType> &boundary_conditions,
-    const typename BCType::Type                 type)
-  {
-    for (const auto &[id, bc] : boundary_conditions)
-      if (bc.type == type)
-        return true;
-    return false;
-  }
+    const typename BCType::Type                 type);
 
   /**
    * Return the ids of the boundaries of @p boundary_conditions with a boundary
@@ -365,14 +308,7 @@ namespace BoundaryConditions
   template <typename BCType>
   std::set<types::boundary_id> get_boundary_ids(
     const std::map<types::boundary_id, BCType> &boundary_conditions,
-    const typename BCType::Type                 type)
-  {
-    std::set<types::boundary_id> ids;
-    for (const auto &[id, bc] : boundary_conditions)
-      if (bc.type == type)
-        ids.insert(id);
-    return ids;
-  }
+    const typename BCType::Type                 type);
 
   /**
    * Return true if a fluid boundary condition of type @p type prescribes the
@@ -385,7 +321,7 @@ namespace BoundaryConditions
   /**
    * Return true if the fluid boundary conditions @p fluid_bc leave the pressure
    * of an incompressible flow defined up to a constant.
-   * 
+   *
    * A constant pressure c enters the weak form as c times the boundary integral
    * of v \cdot n. If all non-periodic boundaries prescribe the normal velocity,
    * then the normal component of the test functions v vanishes, and pressure is
@@ -396,29 +332,18 @@ namespace BoundaryConditions
    */
   template <int dim>
   bool pressure_is_defined_up_to_a_constant(
-    const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc)
-  {
-    for (const auto &[id, bc] : fluid_bc)
-      if (bc.type != FluidBCType::periodic &&
-          !constrains_normal_velocity(bc.type))
-        return false;
-    return true;
-  }
+    const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc);
 
   /**
    * A pair of periodic boundaries, and their periodic direction.
    */
   struct PeriodicPair
   {
+    bool operator==(const PeriodicPair &other) const;
+
     types::boundary_id first_id;
     types::boundary_id second_id;
     unsigned int       direction;
-
-    bool operator==(const PeriodicPair &other) const
-    {
-      return first_id == other.first_id && second_id == other.second_id &&
-             direction == other.direction;
-    }
   };
 
   /**
@@ -427,14 +352,7 @@ namespace BoundaryConditions
    */
   template <typename BCType>
   std::vector<PeriodicPair> get_periodic_boundary_pairs(
-    const std::map<types::boundary_id, BCType> &boundary_conditions)
-  {
-    std::vector<PeriodicPair> pairs;
-    for (const auto &[id, bc] : boundary_conditions)
-      if (bc.type == BCType::Type::periodic && id < bc.periodic_id)
-        pairs.push_back({id, bc.periodic_id, bc.periodic_direction});
-    return pairs;
-  }
+    const std::map<types::boundary_id, BCType> &boundary_conditions);
 } // namespace BoundaryConditions
 
 /**
@@ -448,25 +366,15 @@ template <int dim>
 class ScalarFunctionFromComponents : public Function<dim>
 {
 public:
-  const unsigned int                    field_component;
-  const Functions::ParsedFunction<dim> &field_fun;
-
   ScalarFunctionFromComponents(const unsigned int field_component,
                                const unsigned int n_components,
-                               const Functions::ParsedFunction<dim> &field_fun)
-    : Function<dim>(n_components)
-    , field_component(field_component)
-    , field_fun(field_fun)
-  {}
+                               const Functions::ParsedFunction<dim> &field_fun);
 
   virtual double value(const Point<dim>  &p,
-                       const unsigned int component = 0) const override
-  {
-    if (component == field_component)
-      return field_fun.value(p);
-    DEAL_II_ASSERT_UNREACHABLE();
-    return 0.;
-  }
+                       const unsigned int component = 0) const override;
+
+  const unsigned int                    field_component;
+  const Functions::ParsedFunction<dim> &field_fun;
 };
 
 /**
@@ -480,114 +388,216 @@ template <int dim>
 class VectorFunctionFromComponents : public Function<dim>
 {
 public:
-  const unsigned int                    lower;
-  const Functions::ParsedFunction<dim> &x_component;
-  const Functions::ParsedFunction<dim> &y_component;
-  const Functions::ParsedFunction<dim> &z_component;
-
-public:
   VectorFunctionFromComponents(
     const unsigned int                    lower,
     const unsigned int                    n_components,
     const Functions::ParsedFunction<dim> &x_component,
     const Functions::ParsedFunction<dim> &y_component,
-    const Functions::ParsedFunction<dim> &z_component)
-    : Function<dim>(n_components)
-    , lower(lower)
-    , x_component(x_component)
-    , y_component(y_component)
-    , z_component(z_component)
-  {}
+    const Functions::ParsedFunction<dim> &z_component);
 
   virtual double value(const Point<dim> &p,
-                       unsigned int      component) const override
-  {
-    if (component == lower + 0)
-      return x_component.value(p);
-    if (component == lower + 1)
-      return y_component.value(p);
-    if (component == lower + 2)
-      return z_component.value(p);
-    return 0.;
-  }
+                       unsigned int      component) const override;
+
+  const unsigned int                    lower;
+  const Functions::ParsedFunction<dim> &x_component;
+  const Functions::ParsedFunction<dim> &y_component;
+  const Functions::ParsedFunction<dim> &z_component;
 };
 
 /* ---------------- template and inline functions ----------------- */
 
-template <typename BCType>
-void BoundaryConditions::declare_boundary_conditions(
-  ParameterHandler  &prm,
-  const unsigned int n_bc,
-  const std::string &bc_type_name)
+namespace BoundaryConditions
 {
-  // These boundary conditions are used to declare the generic parameters
-  // (problem is that map keys are immutable after they are created, although
-  // we could alternatively move or swap the map entries).
-  std::vector<BCType> tmp_bc(n_bc);
-
-  prm.enter_subsection(bc_type_name + " boundary conditions");
+  template <typename BCEnumType>
+  constexpr const char *get_physics_name()
   {
-    // The number was already parsed in a first dry run
-    prm.declare_entry("number",
-                      "0",
-                      Patterns::Integer(),
-                      "Number of " + bc_type_name + " boundary conditions");
-
-    for (unsigned int i = 0; i < n_bc; ++i)
-    {
-      prm.enter_subsection("boundary " + std::to_string(i));
-      {
-        tmp_bc[i].declare_parameters(prm);
-      }
-      prm.leave_subsection();
-    }
+    if constexpr (std::is_same_v<BCEnumType, FluidBCType>)
+      return "fluid";
+    else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
+      return "pseudosolid";
+    else if constexpr (std::is_same_v<BCEnumType, CahnHilliardBCType>)
+      return "cahn_hilliard";
+    else if constexpr (std::is_same_v<BCEnumType, HeatBCType>)
+      return "heat";
+    else
+      // Always false, but depends on BCEnumType to be portable
+      static_assert(!std::is_same_v<BCEnumType, BCEnumType>,
+                    "No physics name for this boundary condition type enum.");
   }
-  prm.leave_subsection();
+
+  template <typename BCType>
+  inline void declare_boundary_conditions(ParameterHandler  &prm,
+                                          const unsigned int n_bc,
+                                          const std::string &bc_type_name)
+  {
+    // These boundary conditions are used to declare the generic parameters
+    // (problem is that map keys are immutable after they are created, although
+    // we could alternatively move or swap the map entries).
+    std::vector<BCType> tmp_bc(n_bc);
+
+    prm.enter_subsection(bc_type_name + " boundary conditions");
+    {
+      // The number was already parsed in a first dry run
+      prm.declare_entry("number",
+                        "0",
+                        Patterns::Integer(),
+                        "Number of " + bc_type_name + " boundary conditions");
+
+      for (unsigned int i = 0; i < n_bc; ++i)
+      {
+        prm.enter_subsection("boundary " + std::to_string(i));
+        {
+          tmp_bc[i].declare_parameters(prm);
+        }
+        prm.leave_subsection();
+      }
+    }
+    prm.leave_subsection();
+  }
+
+  template <typename BCType>
+  inline void read_boundary_conditions(
+    ParameterHandler                     &prm,
+    const unsigned int                    n_bc,
+    const std::string                    &bc_type_name,
+    std::map<types::boundary_id, BCType> &boundary_conditions)
+  {
+    /**
+     * FIXME: If the number of bc actually added in the parameter file is
+     * greater than the specified number, deal.ii throws a parse error.
+     * Ideally, we should be able to return an error here if the user specified
+     * too few boundary conditions.
+     */
+    prm.enter_subsection(bc_type_name + " boundary conditions");
+    {
+      for (unsigned int i = 0; i < n_bc; ++i)
+      {
+        prm.enter_subsection("boundary " + std::to_string(i));
+        {
+          unsigned int id = prm.get_integer("id");
+          AssertThrow(
+            id != numbers::invalid_unsigned_int,
+            ExcMessage(
+              bc_type_name + " boundary condition " + std::to_string(i) +
+              " could not be read, possibly because a boundary condition "
+              "sequential number (not the id) is repeated, for instance:\n\n"
+              "subsection boundary 1\n"
+              "  set id   = 2\n"
+              "  set name = boundary_2\n"
+              "  set type = type\n"
+              "  end\n"
+              "subsection boundary 1 <====== 1 is repeated\n"
+              "  set id   = 3\n"
+              "  set name = boundary_3\n"
+              "  set type = type\n"
+              "end"));
+          boundary_conditions[id].read_parameters(prm);
+        }
+        prm.leave_subsection();
+      }
+    }
+    prm.leave_subsection();
+  }
+
+  template <typename BCType>
+  inline bool has_boundary_condition(
+    const std::map<types::boundary_id, BCType> &boundary_conditions,
+    const typename BCType::Type                 type)
+  {
+    for (const auto &[id, bc] : boundary_conditions)
+      if (bc.type == type)
+        return true;
+    return false;
+  }
+
+  template <typename BCType>
+  inline std::set<types::boundary_id> get_boundary_ids(
+    const std::map<types::boundary_id, BCType> &boundary_conditions,
+    const typename BCType::Type                 type)
+  {
+    std::set<types::boundary_id> ids;
+    for (const auto &[id, bc] : boundary_conditions)
+      if (bc.type == type)
+        ids.insert(id);
+    return ids;
+  }
+
+  template <int dim>
+  inline bool pressure_is_defined_up_to_a_constant(
+    const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc)
+  {
+    for (const auto &[id, bc] : fluid_bc)
+      if (bc.type != FluidBCType::periodic &&
+          !constrains_normal_velocity(bc.type))
+        return false;
+    return true;
+  }
+
+  inline bool PeriodicPair::operator==(const PeriodicPair &other) const
+  {
+    return first_id == other.first_id && second_id == other.second_id &&
+           direction == other.direction;
+  }
+
+  template <typename BCType>
+  inline std::vector<PeriodicPair> get_periodic_boundary_pairs(
+    const std::map<types::boundary_id, BCType> &boundary_conditions)
+  {
+    std::vector<PeriodicPair> pairs;
+    for (const auto &[id, bc] : boundary_conditions)
+      if (bc.type == BCType::Type::periodic && id < bc.periodic_id)
+        pairs.push_back({id, bc.periodic_id, bc.periodic_direction});
+    return pairs;
+  }
+} // namespace BoundaryConditions
+
+template <int dim>
+inline ScalarFunctionFromComponents<dim>::ScalarFunctionFromComponents(
+  const unsigned int                    field_component,
+  const unsigned int                    n_components,
+  const Functions::ParsedFunction<dim> &field_fun)
+  : Function<dim>(n_components)
+  , field_component(field_component)
+  , field_fun(field_fun)
+{}
+
+template <int dim>
+inline double
+ScalarFunctionFromComponents<dim>::value(const Point<dim>  &p,
+                                         const unsigned int component) const
+{
+  if (component == field_component)
+    return field_fun.value(p);
+  DEAL_II_ASSERT_UNREACHABLE();
+  return 0.;
 }
 
-template <typename BCType>
-void BoundaryConditions::read_boundary_conditions(
-  ParameterHandler                     &prm,
-  const unsigned int                    n_bc,
-  const std::string                    &bc_type_name,
-  std::map<types::boundary_id, BCType> &boundary_conditions)
-{
-  /**
-   * FIXME: If the number of bc actually added in the parameter file is
-   * greater than the specified number, deal.ii throws a parse error.
-   * Ideally, we should be able to return an error here if the user specified
-   * too few boundary conditions.
-   */
-  prm.enter_subsection(bc_type_name + " boundary conditions");
-  {
-    for (unsigned int i = 0; i < n_bc; ++i)
-    {
-      prm.enter_subsection("boundary " + std::to_string(i));
-      {
-        unsigned int id = prm.get_integer("id");
-        AssertThrow(
-          id != numbers::invalid_unsigned_int,
-          ExcMessage(
-            bc_type_name + " boundary condition " + std::to_string(i) +
-            " could not be read, possibly because a boundary condition "
-            "sequential number (not the id) is repeated, for instance:\n\n"
-            "subsection boundary 1\n"
-            "  set id   = 2\n"
-            "  set name = boundary_2\n"
-            "  set type = type\n"
-            "  end\n"
-            "subsection boundary 1 <====== 1 is repeated\n"
-            "  set id   = 3\n"
-            "  set name = boundary_3\n"
-            "  set type = type\n"
-            "end"));
-        boundary_conditions[id].read_parameters(prm);
-      }
-      prm.leave_subsection();
-    }
-  }
-  prm.leave_subsection();
-}
+template <int dim>
+inline VectorFunctionFromComponents<dim>::VectorFunctionFromComponents(
+  const unsigned int                    lower,
+  const unsigned int                    n_components,
+  const Functions::ParsedFunction<dim> &x_component,
+  const Functions::ParsedFunction<dim> &y_component,
+  const Functions::ParsedFunction<dim> &z_component)
+  : Function<dim>(n_components)
+  , lower(lower)
+  , x_component(x_component)
+  , y_component(y_component)
+  , z_component(z_component)
+{}
 
+template <int dim>
+inline double
+VectorFunctionFromComponents<dim>::value(const Point<dim> &p,
+                                         unsigned int      component) const
+{
+  if (component == lower + 0)
+    return x_component.value(p);
+  if (component == lower + 1)
+    return y_component.value(p);
+  if (component == lower + 2)
+    return z_component.value(p);
+  return 0.;
+}
 
 #endif

@@ -160,17 +160,47 @@ void NavierStokesSolver<dim, with_moving_mesh>::set_time()
 }
 
 template <int dim, bool with_moving_mesh>
-void NavierStokesSolver<dim, with_moving_mesh>::initialize()
+void NavierStokesSolver<dim, with_moving_mesh>::check_solver_parameters() const
 {
-  time_handler.validate_parameters(*ordering);
-
-  // Check here, constructor can't call derived supports_semi_implicit_schemes()
+  // Semi-implicit schemes
   if (param.time_integration.is_semi_implicit())
     AssertThrow(
       supports_semi_implicit_schemes() && !with_moving_mesh,
       ExcMessage(
         "This solver does not have a specific treatment for semi-implicit "
         "schemes (SBDFk). Use an implicit BDFk instead."));
+
+  // Pressure nullspace
+  if (is_incompressible())
+  {
+    const bool has_nullspace =
+      BoundaryConditions::pressure_is_defined_up_to_a_constant(
+        param.fluid_bc) &&
+      !param.mms.set_field_as_solution.at("pressure");
+    const bool fixes_nullspace = param.bc_data.fix_pressure_constant ||
+                                 param.bc_data.enforce_zero_mean_pressure;
+    AssertThrow(
+      !has_nullspace || fixes_nullspace,
+      ExcMessage(
+        "The fluid boundary conditions prescribe the normal velocity on "
+        "every non-periodic boundary, so the pressure is only defined up to "
+        "a constant. Set \"fix pressure constant\" or \"enforce zero mean "
+        "pressure\" in the fluid boundary conditions."));
+    AssertThrow(
+      has_nullspace || !fixes_nullspace,
+      ExcMessage(
+        "\"fix pressure constant\" or \"enforce zero mean pressure\" is set, "
+        "but the pressure level is already determined, by a fluid boundary "
+        "condition which does not prescribe the normal velocity (outflow, "
+        "pressure or traction condition) or by the exact pressure set as "
+        "solution. Disable both options."));
+  }
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::initialize()
+{
+  time_handler.validate_parameters(*ordering);
 
   // Create the post-processing handler once the full list of variables is known
   const auto description = get_variables_description();
@@ -471,6 +501,7 @@ template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::run()
 {
   reset();
+  check_solver_parameters();
   initialize();
 
   for (unsigned int i = 0; i < param.time_integration.n_time_intervals; ++i)

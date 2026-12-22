@@ -73,6 +73,33 @@ namespace BoundaryConditions
     }
   } // namespace
 
+  bool constrains_normal_velocity(const FluidBCType type)
+  {
+    switch (type)
+    {
+      case FluidBCType::input_function:
+      case FluidBCType::exact_solution:
+      case FluidBCType::no_slip:
+      case FluidBCType::slip:
+      case FluidBCType::body_frame_far_field:
+      case FluidBCType::exact_normal_tangential:
+      case FluidBCType::weak_no_slip:
+        return true;
+      case FluidBCType::periodic:
+      case FluidBCType::no_tangential_flow:
+      case FluidBCType::dirichlet_pressure:
+      case FluidBCType::no_tangential_flow_with_weak_pressure:
+      case FluidBCType::outflow:
+      case FluidBCType::weak_pressure:
+      case FluidBCType::exact_neumann:
+        return false;
+      case FluidBCType::none:
+        break;
+    }
+    DEAL_II_ASSERT_UNREACHABLE();
+    return false;
+  }
+
   template <typename BCEnumType>
   void BoundaryCondition<BCEnumType>::declare_parameters(ParameterHandler &prm)
   {

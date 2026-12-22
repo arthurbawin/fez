@@ -109,6 +109,13 @@ public:
   virtual void reset_solver_specific_data() {}
 
   /**
+   * Check the parameters whose validity depends on the derived solver. These
+   * checks call virtual functions of the derived solver, so they cannot be done
+   * in the base class constructor.
+   */
+  void check_solver_parameters() const;
+
+  /**
    * Initialize data requiring information from the derived solver, such as the
    * names of the model variables in addition to velocity, pressure and mesh
    * position. These data cannot be initialized in the base class constructor,
@@ -630,6 +637,11 @@ protected:
   virtual bool supports_semi_implicit_schemes() const;
 
   /**
+   * Return true if this solver models an incompressible flow, true by default.
+   */
+  virtual bool is_incompressible() const;
+
+  /**
    * Return the finite element collection used by this solver.
    *
    * This function, as well as the get_*_collection functions below, is not pure
@@ -840,6 +852,12 @@ bool NavierStokesSolver<dim, with_moving_mesh>::supports_semi_implicit_schemes()
   const
 {
   return false;
+}
+
+template <int dim, bool with_moving_mesh>
+bool NavierStokesSolver<dim, with_moving_mesh>::is_incompressible() const
+{
+  return true;
 }
 
 template <int dim, bool with_moving_mesh>

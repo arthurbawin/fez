@@ -375,6 +375,37 @@ namespace BoundaryConditions
   }
 
   /**
+   * Return true if a fluid boundary condition of type @p type prescribes the
+   * normal velocity, strongly or weakly. The types which do not prescribe it,
+   * except periodic, set the pressure level through a natural traction term
+   * or a Dirichlet pressure.
+   */
+  bool constrains_normal_velocity(const FluidBCType type);
+
+  /**
+   * Return true if the fluid boundary conditions @p fluid_bc leave the pressure
+   * of an incompressible flow defined up to a constant.
+   * 
+   * A constant pressure c enters the weak form as c times the boundary integral
+   * of v \cdot n. If all non-periodic boundaries prescribe the normal velocity,
+   * then the normal component of the test functions v vanishes, and pressure is
+   * thus defined up to a constant. Otherwise, some test function has a nonzero
+   * integral of v \cdot n, and the boundary conditions set the pressure level.
+   * The contributions of int v \cdot n over periodic faces cancel, so a fully
+   * periodic domain leaves the pressure undetermined as well.
+   */
+  template <int dim>
+  bool pressure_is_defined_up_to_a_constant(
+    const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc)
+  {
+    for (const auto &[id, bc] : fluid_bc)
+      if (bc.type != FluidBCType::periodic &&
+          !constrains_normal_velocity(bc.type))
+        return false;
+    return true;
+  }
+
+  /**
    * A pair of periodic boundaries, and their periodic direction.
    */
   struct PeriodicPair

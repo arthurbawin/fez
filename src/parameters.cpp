@@ -1431,7 +1431,8 @@ namespace Parameters
                         "End of the simulation time interval");
       prm.declare_entry("scheme",
                         "stationary",
-                        Patterns::Selection("stationary|BDF1|BDF2|BDF3"),
+                        Patterns::Selection(
+                          "stationary|BDF1|BDF2|BDF3|SBDF1|SBDF2|SBDF3"),
                         "Time stepping scheme (default is stationary)");
       prm.declare_entry("bdf start method",
                         "BDF1",
@@ -1615,8 +1616,14 @@ namespace Parameters
         scheme = Scheme::BDF2;
       else if (parsed_scheme == "BDF3")
         scheme = Scheme::BDF3;
+      else if (parsed_scheme == "SBDF1")
+        scheme = Scheme::SBDF1;
+      else if (parsed_scheme == "SBDF2")
+        scheme = Scheme::SBDF2;
+      else if (parsed_scheme == "SBDF3")
+        scheme = Scheme::SBDF3;
       else
-        throw std::runtime_error("Unknown time intergation scheme : " +
+        throw std::runtime_error("Unknown time integration scheme : " +
                                  parsed_scheme);
       const std::string parsed_startup = prm.get("bdf start method");
       if (parsed_startup == "BDF1")

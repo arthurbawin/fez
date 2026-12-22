@@ -1,0 +1,18 @@
+Number of MPI processes: 1
+Number of degrees of freedom: 187
+Number of degrees of freedom: 187
+
+L2_norm
+n_elm n_dof   dt          u                p         
+   32   187 0.1000 6.9564e-06     - 1.7717e-02     - 
+   32   187 0.0500 1.9261e-06 -1.85 5.5920e-03 -1.66 
+
+Linfty_norm
+n_elm n_dof   dt          u                p         
+   32   187 0.1000 1.2088e-05     - 8.2054e-02     - 
+   32   187 0.0500 3.3514e-06 -1.85 2.5670e-02 -1.68 
+
+H1_seminorm
+n_elm n_dof   dt          u                p         
+   32   187 0.1000 5.3767e-05     - 6.5383e-02     - 
+   32   187 0.0500 1.4909e-05 -1.85 2.0396e-02 -1.68 

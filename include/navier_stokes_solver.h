@@ -611,6 +611,12 @@ protected:
   virtual bool uses_hp_capabilities() const = 0;
 
   /**
+   * Return true if this solver implements the semi-implicit schemes SBDFk,
+   * i.e., if it defines terms that it treats explicitly.
+   */
+  virtual bool supports_semi_implicit_schemes() const;
+
+  /**
    * Return the finite element collection used by this solver.
    *
    * This function, as well as the get_*_collection functions below, is not pure
@@ -814,6 +820,13 @@ ComponentMask NavierStokesSolver<dim, with_moving_mesh>::get_component_mask(
       ordering->get_vector_extractor(variable));
   else
     DEAL_II_NOT_IMPLEMENTED();
+}
+
+template <int dim, bool with_moving_mesh>
+bool NavierStokesSolver<dim, with_moving_mesh>::supports_semi_implicit_schemes()
+  const
+{
+  return false;
 }
 
 template <int dim, bool with_moving_mesh>

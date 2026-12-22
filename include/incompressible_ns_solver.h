@@ -184,6 +184,8 @@ protected:
    */
   virtual bool uses_hp_capabilities() const override { return false; };
 
+  virtual bool supports_semi_implicit_schemes() const override { return true; }
+
 protected:
   std::unique_ptr<FESystem<dim>> fe;
 

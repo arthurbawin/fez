@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [Unreleased]
+
+### Changed
+Refactor the handling of boundary conditions, part 1: split boundary_conditions.h into boundary_condition_tools.h, use one BC type enumeration per physics type, rename and group the MMS BC types. [#155](https://github.com/arthurbawin/fez/pull/155)
+
 ## [0.0.0] 2026-12-22
 
 ### Added

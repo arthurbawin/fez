@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-22
+
+### Added
+Periodic boundary conditions on fixed meshes. [#154](https://github.com/arthurbawin/fez/pull/154)
+
+### Fixed
+Boundary conditions of boundary 0 no longer constrain the outer faces of the ghost layer on fully distributed triangulations. [#154](https://github.com/arthurbawin/fez/pull/154)
+
 ## [0.0.0] 2026-12-21
 
 ### Added

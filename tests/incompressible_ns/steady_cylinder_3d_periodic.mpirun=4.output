@@ -1,0 +1,19 @@
+Number of MPI processes: 4
+Mesh info:
+ dimension: 3
+ no. of cells: 80
+ boundary indicators: 0(4 faces) 1(4 faces) 2(8 faces) 3(15 faces) 4(15 faces) 5(80 faces) 6(80 faces) 
+ID 0 -> inlet
+ID 1 -> outlet
+ID 2 -> cylinder
+ID 3 -> bottom
+ID 4 -> top
+ID 5 -> front
+ID 6 -> back
+Number of degrees of freedom: 3500
+Newton iter.  0:          nonlinear residual = 1.75357151e+00
+Newton iter.  1:          nonlinear residual = 2.98631563e-01	(M)
+Newton iter.  2:          nonlinear residual = 8.87596185e-03	(M)
+Newton iter.  3:          nonlinear residual = 1.95585094e-05	(M)
+Newton iter.  4:          nonlinear residual = 1.00495281e-10	(M)
+Stopping because residual is below prescribed tolerance (1.00e-06)

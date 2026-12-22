@@ -451,6 +451,10 @@ void HeatSolver<dim>::create_base_constraints(
   if (param.with_tree_based_adaptation())
     DoFTools::make_hanging_node_constraints(*dof_handler, constraints);
 
+  // Apply periodicity constraints before other boundary conditions
+  BoundaryConditions::apply_periodic_boundary_conditions(
+    *dof_handler, param.get_periodic_boundary_pairs(), constraints);
+
   Functions::ZeroFunction<dim> zero_fun(1);
   const Function<dim>         *fun_ptr;
 

@@ -263,7 +263,8 @@ end
     param.pseudosolid_bc[id].id = id;
     param.pseudosolid_bc[id].gmsh_name =
       std::string(1, "xy"[id / 2]) + (id % 2 == 0 ? "_min" : "_max");
-    param.pseudosolid_bc[id].type = BoundaryConditions::PseudosolidBCType::fixed;
+    param.pseudosolid_bc[id].type =
+      BoundaryConditions::PseudosolidBCType::fixed;
   }
   CompressionProblem solver(param);
   solver.pcout.set_condition(false);

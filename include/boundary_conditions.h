@@ -88,8 +88,9 @@ namespace BoundaryConditions
     slip,
     // Normal position set to that of the exact position
     exact_slip,
-    // Position set to the initial position displaced by the fluid force, through
-    // constraints on the Lagrange multiplier of the weak_no_slip fluid boundary
+    // Position set to the initial position displaced by the fluid force,
+    // through constraints on the Lagrange multiplier of the weak_no_slip fluid
+    // boundary
     coupled_to_fluid
   };
 
@@ -177,7 +178,8 @@ namespace BoundaryConditions
     Type type = Type::none;
 
     // Name of the physics, for the parameter documentation and error messages
-    static inline const std::string physics_str = get_physics_name<BCEnumType>();
+    static inline const std::string physics_str =
+      get_physics_name<BCEnumType>();
 
     // Id of the associated boundary
     types::boundary_id id;

@@ -13,178 +13,178 @@ namespace BoundaryConditions
 {
   namespace
   {
-  // Wrapper around a Function that evaluates the wrapped function and records
-  // the maximum L1 norm of the evaluated values.
-  template <int dim>
-  class FunctionWithMagnitude : public Function<dim>
-  {
-  public:
-    FunctionWithMagnitude(const Function<dim> &function)
-      : Function<dim>(function.n_components)
-      , function(function)
-    {}
-
-    void vector_value(const Point<dim> &point,
-                      Vector<double>   &values) const override
+    // Wrapper around a Function that evaluates the wrapped function and records
+    // the maximum L1 norm of the evaluated values.
+    template <int dim>
+    class FunctionWithMagnitude : public Function<dim>
     {
-      function.vector_value(point, values);
-      magnitude = std::max(magnitude, values.l1_norm());
-    }
+    public:
+      FunctionWithMagnitude(const Function<dim> &function)
+        : Function<dim>(function.n_components)
+        , function(function)
+      {}
 
-    double get_magnitude() const { return magnitude; }
-
-  private:
-    const Function<dim> &function;
-    mutable double       magnitude = 0.;
-  };
-
-  /**
-   * Adds the flux constraints stored in @p boundary_constraints to
-   * @p flux_constraints, an existing set of constraints. This set may already
-   * store flux constraints involving the same vector components, in which case
-   * the new constraints are inserted into the existing ones, resolving chains
-   * of constraints if needed.
-   *
-   * By default, the behavior of deal.II's
-   * VectorTools::compute_*_normal_flux_constraints is as follows:
-   * - when providing the full list of boundaries with flux BC, the normal
-   * vectors at corners are averaged if these corners lie on different cells
-   * (they are not if the corner lies in a single cell).
-   * - when providing individual boundaries one at a time, already constrained
-   * vector components ("pivots") are skipped, and the subsequent flux
-   * constraints are silently ignored.
-   *
-   * None of these are satisfactory when enforcing e.g. two zero flux conditions
-   * on touching boundaries, which should yield a fully constrained vector at
-   * the corner, which motivates the use of this function.
-   *
-   * Each deal.II affine constraint is written as
-   *
-   *     x_i = b + sum_j a_j x_j.
-   *
-   * Before combining boundary conditions, rewrite it as
-   *
-   *     x_i - sum_j a_j x_j = b.
-   *
-   * If one of these DoFs is already constrained by a previously processed
-   * boundary, substitute its existing affine relation into the new equation.
-   * This eliminates previously constrained pivots and leaves an equation
-   * involving the remaining DoFs. If no independent equation remains, check
-   * that the right-hand side is compatible with the existing constraints.
-   */
-  void add_independent_flux_constraints(
-    AffineConstraints<double> &boundary_constraints,
-    AffineConstraints<double> &flux_constraints,
-    const double               prescribed_value_scale = 0.)
-  {
-    boundary_constraints.close();
-
-    constexpr double epsilon = std::numeric_limits<double>::epsilon();
-    // As in deal.II, break near-ties consistently between MPI ranks.
-    // Compare relative to the largest remaining coefficient below.
-    constexpr double pivot_tolerance = 1e-10;
-
-    std::vector<std::pair<types::global_dof_index, double>> coefficients,
-      pending;
-    for (const auto &line : boundary_constraints.get_lines())
-    {
-      coefficients.clear();
-      pending.clear();
-      pending.emplace_back(line.index, 1.);
-      for (const auto &[index, weight] : line.entries)
-        pending.emplace_back(index, -weight);
-      double       rhs               = line.inhomogeneity;
-      double       rhs_scale         = std::abs(rhs);
-      double       coefficient_scale = 0.;
-      unsigned int n_operations      = 1;
-      while (!pending.empty())
+      void vector_value(const Point<dim> &point,
+                        Vector<double>   &values) const override
       {
-        // Not a structured binding: index is captured by a lambda below.
-        const types::global_dof_index index  = pending.back().first;
-        const double                  weight = pending.back().second;
-        pending.pop_back();
-        coefficient_scale += std::abs(weight);
-        if (flux_constraints.is_constrained(index))
+        function.vector_value(point, values);
+        magnitude = std::max(magnitude, values.l1_norm());
+      }
+
+      double get_magnitude() const { return magnitude; }
+
+    private:
+      const Function<dim> &function;
+      mutable double       magnitude = 0.;
+    };
+
+    /**
+     * Adds the flux constraints stored in @p boundary_constraints to
+     * @p flux_constraints, an existing set of constraints. This set may already
+     * store flux constraints involving the same vector components, in which
+     * case the new constraints are inserted into the existing ones, resolving
+     * chains of constraints if needed.
+     *
+     * By default, the behavior of deal.II's
+     * VectorTools::compute_*_normal_flux_constraints is as follows:
+     * - when providing the full list of boundaries with flux BC, the normal
+     * vectors at corners are averaged if these corners lie on different cells
+     * (they are not if the corner lies in a single cell).
+     * - when providing individual boundaries one at a time, already constrained
+     * vector components ("pivots") are skipped, and the subsequent flux
+     * constraints are silently ignored.
+     *
+     * None of these are satisfactory when enforcing e.g. two zero flux
+     * conditions on touching boundaries, which should yield a fully constrained
+     * vector at the corner, which motivates the use of this function.
+     *
+     * Each deal.II affine constraint is written as
+     *
+     *     x_i = b + sum_j a_j x_j.
+     *
+     * Before combining boundary conditions, rewrite it as
+     *
+     *     x_i - sum_j a_j x_j = b.
+     *
+     * If one of these DoFs is already constrained by a previously processed
+     * boundary, substitute its existing affine relation into the new equation.
+     * This eliminates previously constrained pivots and leaves an equation
+     * involving the remaining DoFs. If no independent equation remains, check
+     * that the right-hand side is compatible with the existing constraints.
+     */
+    void add_independent_flux_constraints(
+      AffineConstraints<double> &boundary_constraints,
+      AffineConstraints<double> &flux_constraints,
+      const double               prescribed_value_scale = 0.)
+    {
+      boundary_constraints.close();
+
+      constexpr double epsilon = std::numeric_limits<double>::epsilon();
+      // As in deal.II, break near-ties consistently between MPI ranks.
+      // Compare relative to the largest remaining coefficient below.
+      constexpr double pivot_tolerance = 1e-10;
+
+      std::vector<std::pair<types::global_dof_index, double>> coefficients,
+        pending;
+      for (const auto &line : boundary_constraints.get_lines())
+      {
+        coefficients.clear();
+        pending.clear();
+        pending.emplace_back(line.index, 1.);
+        for (const auto &[index, weight] : line.entries)
+          pending.emplace_back(index, -weight);
+        double       rhs               = line.inhomogeneity;
+        double       rhs_scale         = std::abs(rhs);
+        double       coefficient_scale = 0.;
+        unsigned int n_operations      = 1;
+        while (!pending.empty())
         {
-          const double shift =
-            weight * flux_constraints.get_inhomogeneity(index);
-          rhs -= shift;
-          rhs_scale += std::abs(shift);
-          n_operations += 2;
-          for (const auto &[other, coefficient] :
-               *flux_constraints.get_constraint_entries(index))
+          // Not a structured binding: index is captured by a lambda below.
+          const types::global_dof_index index  = pending.back().first;
+          const double                  weight = pending.back().second;
+          pending.pop_back();
+          coefficient_scale += std::abs(weight);
+          if (flux_constraints.is_constrained(index))
           {
-            pending.emplace_back(other, weight * coefficient);
-            ++n_operations;
+            const double shift =
+              weight * flux_constraints.get_inhomogeneity(index);
+            rhs -= shift;
+            rhs_scale += std::abs(shift);
+            n_operations += 2;
+            for (const auto &[other, coefficient] :
+                 *flux_constraints.get_constraint_entries(index))
+            {
+              pending.emplace_back(other, weight * coefficient);
+              ++n_operations;
+            }
           }
-        }
-        else
-        {
-          const auto existing = std::find_if(coefficients.begin(),
-                                             coefficients.end(),
-                                             [index](const auto &entry) {
-                                               return entry.first == index;
-                                             });
-          if (existing == coefficients.end())
-            coefficients.emplace_back(index, weight);
           else
           {
-            existing->second += weight;
-            ++n_operations;
+            const auto existing = std::find_if(coefficients.begin(),
+                                               coefficients.end(),
+                                               [index](const auto &entry) {
+                                                 return entry.first == index;
+                                               });
+            if (existing == coefficients.end())
+              coefficients.emplace_back(index, weight);
+            else
+            {
+              existing->second += weight;
+              ++n_operations;
+            }
           }
         }
+        // Estimate cancellation roundoff from the number of operations and
+        // the sizes of their terms. For prescribed positions, also account
+        // for cancellation in deal.II's projection onto the normal.
+        // A redundant equation must have a compatible right-hand side.
+        const double roundoff =
+          n_operations * epsilon / (1. - n_operations * epsilon);
+        double largest_coefficient = 0.;
+        for (const auto &[index, coefficient] : coefficients)
+          largest_coefficient =
+            std::max(largest_coefficient, std::abs(coefficient));
+        if (largest_coefficient <= roundoff * coefficient_scale)
+        {
+          AssertThrow(
+            std::abs(rhs) <= roundoff * (rhs_scale + coefficient_scale *
+                                                       prescribed_value_scale),
+            ExcMessage(
+              "Incompatible flux conditions at a boundary intersection."));
+          continue;
+        }
+        // Scaling the comparison keeps a small but independent equation from
+        // selecting a much smaller pivot just because both coefficients are
+        // tiny.
+        std::sort(coefficients.begin(), coefficients.end());
+        auto pivot =
+          std::find_if(coefficients.begin(),
+                       coefficients.end(),
+                       [largest_coefficient](const auto &entry) {
+                         return std::abs(entry.second) / largest_coefficient >=
+                                1. - pivot_tolerance;
+                       });
+        // Preserve deal.II's original pivot when it is still a largest entry.
+        // Elimination can make a previously good pivot arbitrarily small.
+        const auto original = std::find_if(coefficients.begin(),
+                                           coefficients.end(),
+                                           [&line](const auto &entry) {
+                                             return entry.first == line.index;
+                                           });
+        if (original != coefficients.end() &&
+            std::abs(original->second) / largest_coefficient >=
+              1. - pivot_tolerance)
+          pivot = original;
+        flux_constraints.add_line(pivot->first);
+        flux_constraints.set_inhomogeneity(pivot->first, rhs / pivot->second);
+        for (const auto &[index, coefficient] : coefficients)
+          if (index != pivot->first &&
+              std::abs(coefficient / pivot->second) > epsilon)
+            flux_constraints.add_entry(pivot->first,
+                                       index,
+                                       -coefficient / pivot->second);
       }
-      // Estimate cancellation roundoff from the number of operations and
-      // the sizes of their terms. For prescribed positions, also account
-      // for cancellation in deal.II's projection onto the normal.
-      // A redundant equation must have a compatible right-hand side.
-      const double roundoff =
-        n_operations * epsilon / (1. - n_operations * epsilon);
-      double largest_coefficient = 0.;
-      for (const auto &[index, coefficient] : coefficients)
-        largest_coefficient =
-          std::max(largest_coefficient, std::abs(coefficient));
-      if (largest_coefficient <= roundoff * coefficient_scale)
-      {
-        AssertThrow(
-          std::abs(rhs) <=
-            roundoff * (rhs_scale + coefficient_scale * prescribed_value_scale),
-          ExcMessage(
-            "Incompatible flux conditions at a boundary intersection."));
-        continue;
-      }
-      // Scaling the comparison keeps a small but independent equation from
-      // selecting a much smaller pivot just because both coefficients are
-      // tiny.
-      std::sort(coefficients.begin(), coefficients.end());
-      auto pivot =
-        std::find_if(coefficients.begin(),
-                     coefficients.end(),
-                     [largest_coefficient](const auto &entry) {
-                       return std::abs(entry.second) / largest_coefficient >=
-                              1. - pivot_tolerance;
-                     });
-      // Preserve deal.II's original pivot when it is still a largest entry.
-      // Elimination can make a previously good pivot arbitrarily small.
-      const auto original = std::find_if(coefficients.begin(),
-                                         coefficients.end(),
-                                         [&line](const auto &entry) {
-                                           return entry.first == line.index;
-                                         });
-      if (original != coefficients.end() &&
-          std::abs(original->second) / largest_coefficient >=
-            1. - pivot_tolerance)
-        pivot = original;
-      flux_constraints.add_line(pivot->first);
-      flux_constraints.set_inhomogeneity(pivot->first, rhs / pivot->second);
-      for (const auto &[index, coefficient] : coefficients)
-        if (index != pivot->first &&
-            std::abs(coefficient / pivot->second) > epsilon)
-          flux_constraints.add_entry(pivot->first,
-                                     index,
-                                     -coefficient / pivot->second);
     }
-  }
   } // namespace
 
   template <int dim>
@@ -297,8 +297,8 @@ namespace BoundaryConditions
       if (bc.type == BoundaryConditions::FluidBCType::slip)
         no_flux_boundaries.insert(bc.id);
       if (bc.type == BoundaryConditions::FluidBCType::no_tangential_flow ||
-          bc.type ==
-            BoundaryConditions::FluidBCType::no_tangential_flow_with_weak_pressure)
+          bc.type == BoundaryConditions::FluidBCType::
+                       no_tangential_flow_with_weak_pressure)
         no_tangential_flow_boundaries.insert(bc.id);
       if (bc.type == BoundaryConditions::FluidBCType::exact_normal_tangential)
       {

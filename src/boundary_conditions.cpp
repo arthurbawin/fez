@@ -20,55 +20,52 @@ namespace BoundaryConditions
     TypeNames<BCEnumType> get_bc_type_names()
     {
       if constexpr (std::is_same_v<BCEnumType, FluidBCType>)
-        return {
-          {"input_function", FluidBCType::input_function},
-          {"exact_solution", FluidBCType::exact_solution},
-          {"periodic", FluidBCType::periodic},
-          {"no_slip", FluidBCType::no_slip},
-          {"slip", FluidBCType::slip},
-          {"no_tangential_flow", FluidBCType::no_tangential_flow},
-          {"body_frame_far_field", FluidBCType::body_frame_far_field},
-          {"exact_normal_tangential", FluidBCType::exact_normal_tangential},
-          {"dirichlet_pressure", FluidBCType::dirichlet_pressure},
-          {"no_tangential_flow_with_weak_pressure",
-           FluidBCType::no_tangential_flow_with_weak_pressure},
-          {"weak_no_slip", FluidBCType::weak_no_slip},
-          {"outflow", FluidBCType::outflow},
-          {"weak_pressure", FluidBCType::weak_pressure},
-          {"exact_neumann", FluidBCType::exact_neumann},
-          // Former names
-          {"velocity_mms", FluidBCType::exact_solution},
-          {"velocity_flux_mms", FluidBCType::exact_normal_tangential},
-          {"open_mms", FluidBCType::exact_neumann},
-          {"pressure_mms", FluidBCType::exact_neumann}};
+        return {{"input_function", FluidBCType::input_function},
+                {"exact_solution", FluidBCType::exact_solution},
+                {"periodic", FluidBCType::periodic},
+                {"no_slip", FluidBCType::no_slip},
+                {"slip", FluidBCType::slip},
+                {"no_tangential_flow", FluidBCType::no_tangential_flow},
+                {"body_frame_far_field", FluidBCType::body_frame_far_field},
+                {"exact_normal_tangential",
+                 FluidBCType::exact_normal_tangential},
+                {"dirichlet_pressure", FluidBCType::dirichlet_pressure},
+                {"no_tangential_flow_with_weak_pressure",
+                 FluidBCType::no_tangential_flow_with_weak_pressure},
+                {"weak_no_slip", FluidBCType::weak_no_slip},
+                {"outflow", FluidBCType::outflow},
+                {"weak_pressure", FluidBCType::weak_pressure},
+                {"exact_neumann", FluidBCType::exact_neumann},
+                // Former names
+                {"velocity_mms", FluidBCType::exact_solution},
+                {"velocity_flux_mms", FluidBCType::exact_normal_tangential},
+                {"open_mms", FluidBCType::exact_neumann},
+                {"pressure_mms", FluidBCType::exact_neumann}};
       else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
-        return {
-          {"input_function", PseudosolidBCType::input_function},
-          {"exact_solution", PseudosolidBCType::exact_solution},
-          {"fixed", PseudosolidBCType::fixed},
-          {"slip", PseudosolidBCType::slip},
-          {"exact_slip", PseudosolidBCType::exact_slip},
-          {"coupled_to_fluid", PseudosolidBCType::coupled_to_fluid},
-          // Former names
-          {"position_mms", PseudosolidBCType::exact_solution},
-          {"position_flux_mms", PseudosolidBCType::exact_slip},
-          {"no_flux", PseudosolidBCType::slip}};
+        return {{"input_function", PseudosolidBCType::input_function},
+                {"exact_solution", PseudosolidBCType::exact_solution},
+                {"fixed", PseudosolidBCType::fixed},
+                {"slip", PseudosolidBCType::slip},
+                {"exact_slip", PseudosolidBCType::exact_slip},
+                {"coupled_to_fluid", PseudosolidBCType::coupled_to_fluid},
+                // Former names
+                {"position_mms", PseudosolidBCType::exact_solution},
+                {"position_flux_mms", PseudosolidBCType::exact_slip},
+                {"no_flux", PseudosolidBCType::slip}};
       else if constexpr (std::is_same_v<BCEnumType, CahnHilliardBCType>)
-        return {
-          {"exact_solution", CahnHilliardBCType::exact_solution},
-          {"periodic", CahnHilliardBCType::periodic},
-          {"no_flux", CahnHilliardBCType::no_flux},
-          // Former names
-          {"dirichlet_mms", CahnHilliardBCType::exact_solution}};
+        return {{"exact_solution", CahnHilliardBCType::exact_solution},
+                {"periodic", CahnHilliardBCType::periodic},
+                {"no_flux", CahnHilliardBCType::no_flux},
+                // Former names
+                {"dirichlet_mms", CahnHilliardBCType::exact_solution}};
       else if constexpr (std::is_same_v<BCEnumType, HeatBCType>)
-        return {
-          {"input_function", HeatBCType::input_function},
-          {"exact_solution", HeatBCType::exact_solution},
-          {"periodic", HeatBCType::periodic},
-          {"no_flux", HeatBCType::no_flux},
-          {"heat_flux", HeatBCType::heat_flux},
-          // Former names
-          {"dirichlet_mms", HeatBCType::exact_solution}};
+        return {{"input_function", HeatBCType::input_function},
+                {"exact_solution", HeatBCType::exact_solution},
+                {"periodic", HeatBCType::periodic},
+                {"no_flux", HeatBCType::no_flux},
+                {"heat_flux", HeatBCType::heat_flux},
+                // Former names
+                {"dirichlet_mms", HeatBCType::exact_solution}};
       else
         // Always false, but depends on BCEnumType to be portable
         static_assert(!std::is_same_v<BCEnumType, BCEnumType>,

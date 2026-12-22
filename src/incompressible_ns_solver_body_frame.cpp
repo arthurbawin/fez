@@ -121,12 +121,10 @@ void NSSolverBodyFrame<dim>::create_solver_specific_constraints_data()
   const auto &fluid_bc      = this->param.fluid_bc;
   const auto  far_field_ids = BoundaryConditions::get_boundary_ids(
     fluid_bc, BoundaryConditions::FluidBCType::body_frame_far_field);
-  const auto outflow_ids =
-    BoundaryConditions::get_boundary_ids(fluid_bc,
-                                         BoundaryConditions::FluidBCType::outflow);
-  const auto body_ids =
-    BoundaryConditions::get_boundary_ids(fluid_bc,
-                                         BoundaryConditions::FluidBCType::no_slip);
+  const auto outflow_ids = BoundaryConditions::get_boundary_ids(
+    fluid_bc, BoundaryConditions::FluidBCType::outflow);
+  const auto body_ids = BoundaryConditions::get_boundary_ids(
+    fluid_bc, BoundaryConditions::FluidBCType::no_slip);
 
   for (unsigned int d = 0; d < dim; ++d)
     far_field_dofs[d] = DoFTools::extract_boundary_dofs(

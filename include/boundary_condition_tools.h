@@ -232,12 +232,12 @@ void BoundaryConditions::remove_mean_pressure(
   const double           mean_pressure,
   VectorType            &solution)
 {
-    const IndexSet owned_pressure_dofs =
-      DoFTools::extract_dofs(dof_handler, pressure_mask);
-    for (const auto i : owned_pressure_dofs)
-      solution[i] -= mean_pressure;
-    solution.compress(VectorOperation::add);
-  }
+  const IndexSet owned_pressure_dofs =
+    DoFTools::extract_dofs(dof_handler, pressure_mask);
+  for (const auto i : owned_pressure_dofs)
+    solution[i] -= mean_pressure;
+  solution.compress(VectorOperation::add);
+}
 
 template <int dim, typename VectorType>
 void BoundaryConditions::apply_field_as_solution_on_volume_and_boundaries(

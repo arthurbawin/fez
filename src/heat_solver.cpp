@@ -461,7 +461,7 @@ void HeatSolver<dim>::create_base_constraints(
 
   for (const auto &[id, bc] : param.heat_bc)
   {
-    if (bc.type == BoundaryConditions::Type::input_function)
+    if (bc.type == BoundaryConditions::HeatBCType::input_function)
     {
       fun_ptr = homogeneous ?
                 &zero_fun :
@@ -469,7 +469,7 @@ void HeatSolver<dim>::create_base_constraints(
       VectorTools::interpolate_boundary_values(
         *mapping, *dof_handler, bc.id, *fun_ptr, constraints, temperature_mask);
     }
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms)
+    if (bc.type == BoundaryConditions::HeatBCType::exact_solution)
     {
       fun_ptr = homogeneous ? &zero_fun : exact_solution.get();
       VectorTools::interpolate_boundary_values(

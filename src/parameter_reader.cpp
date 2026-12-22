@@ -12,13 +12,13 @@ namespace
     const std::map<types::boundary_id, BCType> &boundary_conditions)
   {
     for (const auto &[id, bc] : boundary_conditions)
-      if (bc.type == BoundaryConditions::Type::periodic)
+      if (bc.type == BCType::Type::periodic)
       {
         const auto paired = boundary_conditions.find(bc.periodic_id);
         AssertThrow(
           bc.periodic_direction < dim && bc.periodic_id != id &&
             paired != boundary_conditions.end() &&
-            paired->second.type == BoundaryConditions::Type::periodic &&
+            paired->second.type == BCType::Type::periodic &&
             paired->second.periodic_id == id &&
             paired->second.periodic_direction == bc.periodic_direction,
           ExcMessage(
@@ -44,7 +44,7 @@ void ParameterReader<dim>::check_parameters() const
 
   bool has_strong_pressure_bc = false;
   for (const auto &[id, bc] : fluid_bc)
-    if (bc.type == BoundaryConditions::Type::dirichlet_pressure)
+    if (bc.type == BoundaryConditions::FluidBCType::dirichlet_pressure)
     {
       has_strong_pressure_bc = true;
       break;
@@ -188,7 +188,7 @@ void ParameterReader<dim>::check_parameters() const
   {
     for (const auto &[id, bc] : pseudosolid_bc)
       AssertThrow(
-        bc.type != BoundaryConditions::Type::coupled_to_fluid,
+        bc.type != BoundaryConditions::PseudosolidBCType::coupled_to_fluid,
         ExcMessage(
           "\n A pseudosolid boundary condition is set to \"coupled_to_fluid\", "
           "but the fluid-structure interaction coupling was not enabled."));
@@ -199,7 +199,7 @@ void ParameterReader<dim>::check_parameters() const
   {
     bool at_least_one_coupled_boundary = false;
     for (const auto &[id, bc] : pseudosolid_bc)
-      if (bc.type == BoundaryConditions::Type::coupled_to_fluid)
+      if (bc.type == BoundaryConditions::PseudosolidBCType::coupled_to_fluid)
       {
         at_least_one_coupled_boundary = true;
         break;

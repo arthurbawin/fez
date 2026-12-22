@@ -209,25 +209,25 @@ subsection Pseudosolid boundary conditions
   subsection boundary 0
     set id   = 1
     set name = Back
-    set type = no_flux
+    set type = slip
   end
 
   subsection boundary 1
     set id   = 2
     set name = Front
-    set type = no_flux
+    set type = slip
   end
 
   subsection boundary 2
     set id   = 3
     set name = Bottom
-    set type = no_flux
+    set type = slip
   end
 
   subsection boundary 3
     set id   = 4
     set name = Top
-    set type = no_flux
+    set type = slip
   end
 
   subsection boundary 4

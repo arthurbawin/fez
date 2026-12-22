@@ -81,13 +81,13 @@ subsection Heat boundary conditions
   subsection boundary 0
     set id   = 0
     set name = x_min
-    set type = dirichlet_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 1
     set name = x_max
-    set type = dirichlet_mms
+    set type = exact_solution
   end
 
   subsection boundary 2

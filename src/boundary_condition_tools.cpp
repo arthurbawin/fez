@@ -246,7 +246,7 @@ namespace BoundaryConditions
 
     for (const auto &[id, bc] : fluid_bc)
     {
-      if (bc.type == BoundaryConditions::Type::no_slip)
+      if (bc.type == BoundaryConditions::FluidBCType::no_slip)
       {
         VectorTools::interpolate_boundary_values(mapping,
                                                  dof_handler,
@@ -256,7 +256,7 @@ namespace BoundaryConditions
                                                  constraints,
                                                  velocity_mask);
       }
-      if (bc.type == BoundaryConditions::Type::input_function)
+      if (bc.type == BoundaryConditions::FluidBCType::input_function)
       {
         if (homogeneous)
           VectorTools::interpolate_boundary_values(mapping,
@@ -276,7 +276,7 @@ namespace BoundaryConditions
             constraints,
             velocity_mask);
       }
-      if (bc.type == BoundaryConditions::Type::velocity_mms)
+      if (bc.type == BoundaryConditions::FluidBCType::exact_solution)
       {
         if (homogeneous)
           VectorTools::interpolate_boundary_values(mapping,
@@ -294,13 +294,13 @@ namespace BoundaryConditions
                                                    constraints,
                                                    velocity_mask);
       }
-      if (bc.type == BoundaryConditions::Type::slip)
+      if (bc.type == BoundaryConditions::FluidBCType::slip)
         no_flux_boundaries.insert(bc.id);
-      if (bc.type == BoundaryConditions::Type::no_tangential_flow ||
+      if (bc.type == BoundaryConditions::FluidBCType::no_tangential_flow ||
           bc.type ==
-            BoundaryConditions::Type::no_tangential_flow_with_weak_pressure)
+            BoundaryConditions::FluidBCType::no_tangential_flow_with_weak_pressure)
         no_tangential_flow_boundaries.insert(bc.id);
-      if (bc.type == BoundaryConditions::Type::velocity_flux_mms)
+      if (bc.type == BoundaryConditions::FluidBCType::exact_normal_tangential)
       {
         // Enforce both the normal and tangential flux to be well-posed
         velocity_normal_flux_functions[bc.id] = &exact_velocity;
@@ -399,7 +399,7 @@ namespace BoundaryConditions
     {
       (void)boundary_id;
 
-      if (bc.type == BoundaryConditions::Type::dirichlet_pressure)
+      if (bc.type == BoundaryConditions::FluidBCType::dirichlet_pressure)
       {
         if (homogeneous)
         {
@@ -460,7 +460,7 @@ namespace BoundaryConditions
       mms_position_flux_functions;
     for (const auto &[id, bc] : pseudosolid_bc)
     {
-      if (bc.type == BoundaryConditions::Type::fixed)
+      if (bc.type == BoundaryConditions::PseudosolidBCType::fixed)
       {
         if (homogeneous)
           fun_ptr = &zero_fun;
@@ -469,7 +469,7 @@ namespace BoundaryConditions
         VectorTools::interpolate_boundary_values(
           mapping, dof_handler, bc.id, *fun_ptr, constraints, position_mask);
       }
-      if (bc.type == BoundaryConditions::Type::input_function)
+      if (bc.type == BoundaryConditions::PseudosolidBCType::input_function)
       {
         if (homogeneous)
           VectorTools::interpolate_boundary_values(
@@ -484,16 +484,16 @@ namespace BoundaryConditions
             constraints,
             position_mask);
       }
-      if (bc.type == BoundaryConditions::Type::position_mms)
+      if (bc.type == BoundaryConditions::PseudosolidBCType::exact_solution)
       {
         fun_ptr = homogeneous ? &zero_fun : &exact_solution;
         VectorTools::interpolate_boundary_values(
           mapping, dof_handler, bc.id, *fun_ptr, constraints, position_mask);
       }
 
-      if (bc.type == BoundaryConditions::Type::no_flux)
+      if (bc.type == BoundaryConditions::PseudosolidBCType::slip)
         position_flux_functions[bc.id] = &fixed_position;
-      if (bc.type == BoundaryConditions::Type::position_flux_mms)
+      if (bc.type == BoundaryConditions::PseudosolidBCType::exact_slip)
         mms_position_flux_functions[bc.id] = &mms_position;
       // FIXME: Error if BC not handled?
     }

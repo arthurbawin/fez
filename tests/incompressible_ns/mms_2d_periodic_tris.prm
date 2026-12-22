@@ -85,13 +85,13 @@ subsection Fluid boundary conditions
   subsection boundary 2
     set id   = 3
     set name = y_min
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 3
     set id   = 4
     set name = y_max
-    set type = velocity_mms
+    set type = exact_solution
   end
 end
 

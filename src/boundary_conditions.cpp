@@ -6,7 +6,78 @@
 
 namespace BoundaryConditions
 {
-  void BoundaryCondition::declare_parameters(ParameterHandler &prm)
+  namespace
+  {
+    // Name-to-type map. Several names can refer to the same BCType, to allow
+    // for aliases.
+    template <typename BCEnumType>
+    using TypeNames = std::vector<std::pair<std::string, BCEnumType>>;
+
+    /**
+     * Return the table of type names of the physics of @p BCEnumType.
+     */
+    template <typename BCEnumType>
+    TypeNames<BCEnumType> get_bc_type_names()
+    {
+      if constexpr (std::is_same_v<BCEnumType, FluidBCType>)
+        return {
+          {"input_function", FluidBCType::input_function},
+          {"exact_solution", FluidBCType::exact_solution},
+          {"periodic", FluidBCType::periodic},
+          {"no_slip", FluidBCType::no_slip},
+          {"slip", FluidBCType::slip},
+          {"no_tangential_flow", FluidBCType::no_tangential_flow},
+          {"body_frame_far_field", FluidBCType::body_frame_far_field},
+          {"exact_normal_tangential", FluidBCType::exact_normal_tangential},
+          {"dirichlet_pressure", FluidBCType::dirichlet_pressure},
+          {"no_tangential_flow_with_weak_pressure",
+           FluidBCType::no_tangential_flow_with_weak_pressure},
+          {"weak_no_slip", FluidBCType::weak_no_slip},
+          {"outflow", FluidBCType::outflow},
+          {"weak_pressure", FluidBCType::weak_pressure},
+          {"exact_neumann", FluidBCType::exact_neumann},
+          // Former names
+          {"velocity_mms", FluidBCType::exact_solution},
+          {"velocity_flux_mms", FluidBCType::exact_normal_tangential},
+          {"open_mms", FluidBCType::exact_neumann},
+          {"pressure_mms", FluidBCType::exact_neumann}};
+      else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
+        return {
+          {"input_function", PseudosolidBCType::input_function},
+          {"exact_solution", PseudosolidBCType::exact_solution},
+          {"fixed", PseudosolidBCType::fixed},
+          {"slip", PseudosolidBCType::slip},
+          {"exact_slip", PseudosolidBCType::exact_slip},
+          {"coupled_to_fluid", PseudosolidBCType::coupled_to_fluid},
+          // Former names
+          {"position_mms", PseudosolidBCType::exact_solution},
+          {"position_flux_mms", PseudosolidBCType::exact_slip},
+          {"no_flux", PseudosolidBCType::slip}};
+      else if constexpr (std::is_same_v<BCEnumType, CahnHilliardBCType>)
+        return {
+          {"exact_solution", CahnHilliardBCType::exact_solution},
+          {"periodic", CahnHilliardBCType::periodic},
+          {"no_flux", CahnHilliardBCType::no_flux},
+          // Former names
+          {"dirichlet_mms", CahnHilliardBCType::exact_solution}};
+      else if constexpr (std::is_same_v<BCEnumType, HeatBCType>)
+        return {
+          {"input_function", HeatBCType::input_function},
+          {"exact_solution", HeatBCType::exact_solution},
+          {"periodic", HeatBCType::periodic},
+          {"no_flux", HeatBCType::no_flux},
+          {"heat_flux", HeatBCType::heat_flux},
+          // Former names
+          {"dirichlet_mms", HeatBCType::exact_solution}};
+      else
+        // Always false, but depends on BCEnumType to be portable
+        static_assert(!std::is_same_v<BCEnumType, BCEnumType>,
+                      "No type names for this boundary condition type enum.");
+    }
+  } // namespace
+
+  template <typename BCEnumType>
+  void BoundaryCondition<BCEnumType>::declare_parameters(ParameterHandler &prm)
   {
     prm.declare_entry(
       "id",
@@ -28,9 +99,18 @@ namespace BoundaryConditions
       Patterns::Selection("none|x|y|z"),
       "If periodic, coordinate direction of the translation which "
       "maps it onto the paired boundary");
+
+    std::string names = "none";
+    for (const auto &[name, value] : get_bc_type_names<BCEnumType>())
+      names += "|" + name;
+    prm.declare_entry("type",
+                      "none",
+                      Patterns::Selection(names),
+                      "Type of " + physics_str + " boundary condition");
   }
 
-  void BoundaryCondition::read_parameters(ParameterHandler &prm)
+  template <typename BCEnumType>
+  void BoundaryCondition<BCEnumType>::read_parameters(ParameterHandler &prm)
   {
     id        = prm.get_integer("id");
     gmsh_name = prm.get("name");
@@ -41,21 +121,32 @@ namespace BoundaryConditions
                                   (direction == "y") ? 1 :
                                   (direction == "z") ? 2 :
                                                        numbers::invalid_unsigned_int;
+
+    const std::string parsed_type = prm.get("type");
+    if (parsed_type == "none")
+      throw std::runtime_error(
+        "The " + physics_str + " boundary condition for boundary " +
+        std::to_string(id) +
+        " is set to \"none\".\n"
+        "Either you specified this type by mistake, or the number of \n"
+        "prescribed " +
+        physics_str +
+        " boundary conditions is smaller than "
+        "the specified \"number\" field.");
+    for (const auto &[name, value] : get_bc_type_names<BCEnumType>())
+      if (name == parsed_type)
+      {
+        type = value;
+        return;
+      }
+    // The Selection pattern of the "type" entry only accepts the names above
+    DEAL_II_ASSERT_UNREACHABLE();
   }
 
   template <int dim>
   void FluidBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
-    prm.declare_entry(
-      "type",
-      "none",
-      Patterns::Selection(
-        "none|input_function|outflow|no_slip|weak_no_slip|slip|"
-        "body_frame_far_field|weak_pressure|dirichlet_pressure|"
-        "velocity_mms|velocity_flux_mms|pressure_mms|open_mms|"
-        "no_tangential_flow|no_tangential_flow_with_weak_pressure|periodic"),
-      "Type of fluid boundary condition");
 
     // Imposed functions, if any
     prm.enter_subsection("u");
@@ -103,46 +194,6 @@ namespace BoundaryConditions
   void FluidBC<dim>::read_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::read_parameters(prm);
-    physics_type                  = PhysicsType::fluid;
-    physics_str                   = "fluid";
-    const std::string parsed_type = prm.get("type");
-    if (parsed_type == "input_function")
-      type = Type::input_function;
-    else if (parsed_type == "outflow")
-      type = Type::outflow;
-    else if (parsed_type == "no_tangential_flow")
-      type = Type::no_tangential_flow;
-    else if (parsed_type == "no_slip")
-      type = Type::no_slip;
-    else if (parsed_type == "weak_no_slip")
-      type = Type::weak_no_slip;
-    else if (parsed_type == "slip")
-      type = Type::slip;
-    else if (parsed_type == "body_frame_far_field")
-      type = Type::body_frame_far_field;
-    else if (parsed_type == "velocity_mms")
-      type = Type::velocity_mms;
-    else if (parsed_type == "velocity_flux_mms")
-      type = Type::velocity_flux_mms;
-    else if (parsed_type == "pressure_mms")
-      type = Type::pressure_mms;
-    else if (parsed_type == "open_mms")
-      type = Type::open_mms;
-    else if (parsed_type == "weak_pressure")
-      type = Type::weak_pressure;
-    else if (parsed_type == "dirichlet_pressure")
-      type = Type::dirichlet_pressure;
-    else if (parsed_type == "no_tangential_flow_with_weak_pressure")
-      type = Type::no_tangential_flow_with_weak_pressure;
-    else if (parsed_type == "periodic")
-      type = Type::periodic;
-    else if (parsed_type == "none")
-      throw std::runtime_error(
-        "Fluid boundary condition for boundary " + std::to_string(this->id) +
-        " is set to \"none\".\n"
-        "Either you specified this type by mistake, or the number of \n"
-        "prescribed fluid boundary conditions is smaller than "
-        "the specified \"number\" field.");
 
     prm.enter_subsection("u");
     u->parse_parameters(prm);
@@ -178,12 +229,6 @@ namespace BoundaryConditions
   void PseudosolidBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
-    prm.declare_entry("type",
-                      "none",
-                      Patterns::Selection(
-                        "none|fixed|coupled_to_fluid|no_flux|input_function|"
-                        "position_mms|position_flux_mms"),
-                      "Type of pseudosolid boundary condition");
 
     // Input component functions, same pattern as FluidBC u/v/w
     prm.enter_subsection("x");
@@ -203,30 +248,6 @@ namespace BoundaryConditions
   void PseudosolidBC<dim>::read_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::read_parameters(prm);
-    physics_type = PhysicsType::pseudosolid;
-    physics_str  = "pseudosolid";
-
-    const std::string parsed_type = prm.get("type");
-    if (parsed_type == "fixed")
-      type = Type::fixed;
-    else if (parsed_type == "coupled_to_fluid")
-      type = Type::coupled_to_fluid;
-    else if (parsed_type == "no_flux")
-      type = Type::no_flux;
-    else if (parsed_type == "input_function")
-      type = Type::input_function;
-    else if (parsed_type == "position_mms")
-      type = Type::position_mms;
-    else if (parsed_type == "position_flux_mms")
-      type = Type::position_flux_mms;
-    else if (parsed_type == "none")
-      throw std::runtime_error(
-        "Pseudosolid boundary condition for boundary " +
-        std::to_string(this->id) +
-        " is set to \"none\".\n"
-        "Either you specified this type by mistake, or the number of \n"
-        "prescribed pseudosolid boundary conditions is smaller than "
-        "the specified \"number\" field.");
 
     prm.enter_subsection("x");
     x->parse_parameters(prm);
@@ -242,49 +263,9 @@ namespace BoundaryConditions
   }
 
   template <int dim>
-  void CahnHilliardBC<dim>::declare_parameters(ParameterHandler &prm)
-  {
-    BoundaryCondition::declare_parameters(prm);
-    prm.declare_entry("type",
-                      "none",
-                      Patterns::Selection(
-                        "none|no_flux|dirichlet_mms|periodic"),
-                      "Type of Cahn-Hilliard boundary condition");
-  }
-
-  template <int dim>
-  void CahnHilliardBC<dim>::read_parameters(ParameterHandler &prm)
-  {
-    BoundaryCondition::read_parameters(prm);
-    physics_type                  = PhysicsType::cahn_hilliard;
-    physics_str                   = "cahn_hilliard";
-    const std::string parsed_type = prm.get("type");
-    if (parsed_type == "no_flux")
-      type = Type::no_flux;
-    if (parsed_type == "dirichlet_mms")
-      type = Type::dirichlet_mms;
-    if (parsed_type == "periodic")
-      type = Type::periodic;
-    if (parsed_type == "none")
-      throw std::runtime_error(
-        "Cahn-Hilliard boundary condition for boundary " +
-        std::to_string(this->id) +
-        " is set to \"none\".\n"
-        "Either you specified this type by mistake, or the number of \n"
-        "prescribed Cahn-Hilliard boundary conditions is smaller than "
-        "the specified \"number\" field.");
-  }
-
-  template <int dim>
   void HeatBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
-    prm.declare_entry("type",
-                      "none",
-                      Patterns::Selection(
-                        "none|input_function|dirichlet_mms|no_flux|heat_flux|"
-                        "periodic"),
-                      "Type of temperature boundary condition");
     prm.enter_subsection("temperature");
     temperature->declare_parameters(prm);
     prm.leave_subsection();
@@ -294,33 +275,16 @@ namespace BoundaryConditions
   void HeatBC<dim>::read_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::read_parameters(prm);
-    physics_type                  = PhysicsType::heat;
-    physics_str                   = "heat";
-    const std::string parsed_type = prm.get("type");
-    if (parsed_type == "input_function")
-      type = Type::input_function;
-    if (parsed_type == "dirichlet_mms")
-      type = Type::dirichlet_mms;
-    if (parsed_type == "no_flux")
-      type = Type::no_flux;
-    if (parsed_type == "heat_flux")
-      type = Type::heat_flux;
-    if (parsed_type == "periodic")
-      type = Type::periodic;
-    if (parsed_type == "none")
-      throw std::runtime_error(
-        "Temperature boundary condition for boundary " +
-        std::to_string(this->id) +
-        " is set to \"none\".\n"
-        "Either you specified this type by mistake, or the number of \n"
-        "prescribed temperature boundary conditions is smaller than "
-        "the specified \"number\" field.");
     prm.enter_subsection("temperature");
     temperature->parse_parameters(prm);
     prm.leave_subsection();
   }
 
-  // Explicit instantiation
+  // Explicit instantiations
+  template class BoundaryCondition<FluidBCType>;
+  template class BoundaryCondition<PseudosolidBCType>;
+  template class BoundaryCondition<CahnHilliardBCType>;
+  template class BoundaryCondition<HeatBCType>;
   template class FluidBC<2>;
   template class FluidBC<3>;
   template class PseudosolidBC<2>;

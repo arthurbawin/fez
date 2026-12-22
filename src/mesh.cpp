@@ -1018,10 +1018,9 @@ namespace MeshTools
     }
   }
 
-  template <int dim>
-  void check_single_boundary_condition(
-    const BoundaryConditions::BoundaryCondition &bc,
-    const ParameterReader<dim>                  &param)
+  template <int dim, typename BCType>
+  void check_single_boundary_condition(const BCType               &bc,
+                                       const ParameterReader<dim> &param)
   {
     // Check that boundary id given in parameter file exists in the mesh
     AssertThrow(param.mesh.id2name.count(bc.id) == 1,

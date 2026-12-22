@@ -309,7 +309,7 @@ void CHNSSolver<dim,
     /**
      * Apply manufactured solution for both tracer and potential
      */
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms)
+    if (bc.type == BoundaryConditions::CahnHilliardBCType::exact_solution)
     {
       VectorTools::interpolate_boundary_values(*this->moving_mapping,
                                                *this->dof_handler,
@@ -338,7 +338,7 @@ void CHNSSolver<dim,
     /**
      * Apply manufactured solution for both tracer and potential
      */
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms)
+    if (bc.type == BoundaryConditions::CahnHilliardBCType::exact_solution)
     {
       VectorTools::interpolate_boundary_values(*this->moving_mapping,
                                                *this->dof_handler,

@@ -11,6 +11,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace dealii;
@@ -21,86 +22,162 @@ using namespace dealii;
 namespace BoundaryConditions
 {
   /**
-   * Physics for which boundary conditions are available
+   * Fluid (velocity and pressure) boundary conditions.
    */
-  enum class PhysicsType
+  enum class FluidBCType
   {
-    fluid,
-    pseudosolid,
-    cahn_hilliard,
-    heat
-  };
-
-  /**
-   * Available boundary conditions
-   */
-  enum class Type
-  {
-    // Common
     none,
+
+    // Strongly enforced
+
+    // Velocity set to the functions u, v, w
     input_function,
-    dirichlet_mms,
+    // Velocity set to the exact solution
+    exact_solution,
+    // Periodic pair
     periodic,
-
-    // Flow
-    outflow,            // Do nothing
-    no_tangential_flow, // Enfore no tangential flow on the boundary
-    no_slip,            // Enforce given functions
-    weak_no_slip,       // Check that lagrange mult is defined, couple
-    slip,               // Enforce no_flux
-
+    // Zero velocity
+    no_slip,
+    // Zero normal velocity
+    slip,
+    // Zero tangential velocity
+    no_tangential_flow,
     // Velocity equal to the far-field velocity (given constant functions) minus
     // the rigid-body velocity
     body_frame_far_field,
+    // Normal and tangential velocity set to those of the exact velocity
+    exact_normal_tangential,
+    // Impose p strongly via interpolation constraint
+    dirichlet_pressure,
 
-    // Pressure
-    weak_pressure,      // Impose -p*n weakly via surface integral (traction)
-    dirichlet_pressure, // Impose p strongly via interpolation constraint
+    // Strongly and weakly enforced
 
-    // Combined
-    no_tangential_flow_with_weak_pressure, // Enforce no tangential flow +
-                                           // impose -p*n weakly
+    // No tangential flow + enforce -p*n weakly
+    no_tangential_flow_with_weak_pressure,
 
-    // These boundary conditions are for flow verification purposes:
-    // Set velocity to prescribed manufactured solution
-    velocity_mms,
-    // Set both the normal and tangential flux to u dot n/t = u_mms dot n/t
-    velocity_flux_mms,
-    pressure_mms,
-    // Set (-pI + nu*grad(u)) \cdot n = (-p_mmsI + nu*grad(u_mms)) \cdot n
-    open_mms,
+    // Weakly enforced
 
-    // Heat
-    heat_flux, // -k grad(T) * n = q_n
-
-    // Pseudo_solid
-    fixed, // Enforce 0 displacement. Default when no BC is prescribed?
-    coupled_to_fluid,  // Couple to lagrange mult
-    no_flux,           // Slip. Have to check what happens at corners, etc.
-    position_mms,      // Enforce x = x_mms
-    position_flux_mms, // Enforce x \cdot n = x_mms \cdot n
-
-    // Cahn-Hilliard
-    // no_flux
+    // Zero velocity enforced with a Lagrange multiplier
+    weak_no_slip,
+    // Zero traction or do-nothing, depending on the viscous term
+    outflow,
+    // Impose -p*n weakly via surface integral (traction)
+    weak_pressure,
+    // Natural boundary term of the momentum equation set to that of the exact
+    // solution, imposed weakly: (-p_ex I + nu grad(u_ex)) n in Laplacian form,
+    // the traction sigma_ex n in divergence form and for compressible flows
+    exact_neumann
   };
 
   /**
-   * Base class for boundary conditions
+   * Pseudosolid (mesh position) boundary conditions.
    */
+  enum class PseudosolidBCType
+  {
+    none,
+
+    // Strongly enforced
+
+    // Position set to the functions x, y, z
+    input_function,
+    // Position set to the exact solution
+    exact_solution,
+    // Initial position, x = X
+    fixed,
+    // Initial normal position, x.n = X.n
+    slip,
+    // Normal position set to that of the exact position
+    exact_slip,
+    // Position set to the initial position displaced by the fluid force, through
+    // constraints on the Lagrange multiplier of the weak_no_slip fluid boundary
+    coupled_to_fluid
+  };
+
+  /**
+   * Cahn-Hilliard (tracer and potential) boundary conditions.
+   */
+  enum class CahnHilliardBCType
+  {
+    none,
+
+    // Strongly enforced
+
+    // Tracer and potential set to the exact solution
+    exact_solution,
+    // Periodic pair
+    periodic,
+
+    // Weakly enforced
+
+    // Zero normal flux of tracer and potential (natural)
+    no_flux
+  };
+
+  /**
+   * Temperature boundary conditions.
+   */
+  enum class HeatBCType
+  {
+    none,
+
+    // Strongly enforced
+
+    // Temperature set to the function "temperature"
+    input_function,
+    // Temperature set to the exact solution
+    exact_solution,
+    // Periodic pair
+    periodic,
+
+    // Weakly enforced
+
+    // Zero heat flux (natural)
+    no_flux,
+    // -k grad(T) * n = q_n, with q_n the function "temperature"
+    heat_flux
+  };
+
+  /**
+   * Return the name of the physics whose boundary condition types are the
+   * values of @p BCEnumType.
+   */
+  template <typename BCEnumType>
+  constexpr const char *get_physics_name()
+  {
+    if constexpr (std::is_same_v<BCEnumType, FluidBCType>)
+      return "fluid";
+    else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
+      return "pseudosolid";
+    else if constexpr (std::is_same_v<BCEnumType, CahnHilliardBCType>)
+      return "cahn_hilliard";
+    else if constexpr (std::is_same_v<BCEnumType, HeatBCType>)
+      return "heat";
+    else
+      // Always false, but depends on BCEnumType to be portable
+      static_assert(!std::is_same_v<BCEnumType, BCEnumType>,
+                    "No physics name for this boundary condition type enum.");
+  }
+
+  /**
+   * Base class for the boundary conditions of a physics, whose types are the
+   * values of @p BCEnumType.
+   */
+  template <typename BCEnumType>
   class BoundaryCondition
   {
   public:
+    using Type = BCEnumType;
+
     /**
      * Virtual destructor.
      */
     virtual ~BoundaryCondition() = default;
 
-    // Physics associated to this boundary condition (type and string)
-    PhysicsType physics_type;
-    std::string physics_str;
-
     // Type of boundary condition
-    Type type;
+    Type type = Type::none;
+
+    // Name of the physics, for the parameter documentation and error messages
+    static inline const std::string physics_str = get_physics_name<BCEnumType>();
 
     // Id of the associated boundary
     types::boundary_id id;
@@ -117,6 +194,10 @@ namespace BoundaryConditions
      * Declare the parameters common to all boundary conditions
      */
     virtual void declare_parameters(ParameterHandler &prm);
+
+    /**
+     * Read the parameters common to all boundary conditions
+     */
     virtual void read_parameters(ParameterHandler &prm);
 
     /**
@@ -126,10 +207,10 @@ namespace BoundaryConditions
   };
 
   /**
-   * A boundary condition for the incompressible Navier-Stokes equations.
+   * A boundary condition for the Navier-Stokes equations.
    */
   template <int dim>
-  class FluidBC : public BoundaryCondition
+  class FluidBC : public BoundaryCondition<FluidBCType>
   {
   public:
     /**
@@ -183,7 +264,7 @@ namespace BoundaryConditions
    * for the mesh movement analogy.
    */
   template <int dim>
-  class PseudosolidBC : public BoundaryCondition
+  class PseudosolidBC : public BoundaryCondition<PseudosolidBCType>
   {
   public:
     /// Prescribed mesh position (used only for input_function)
@@ -214,11 +295,9 @@ namespace BoundaryConditions
    * A boundary condition for the Cahn-Hilliard tracer and potential.
    */
   template <int dim>
-  class CahnHilliardBC : public BoundaryCondition
+  class CahnHilliardBC : public BoundaryCondition<CahnHilliardBCType>
   {
   public:
-    virtual void declare_parameters(ParameterHandler &prm) override;
-    virtual void read_parameters(ParameterHandler &prm) override;
     virtual void set_time(const double) override {}
   };
 
@@ -226,7 +305,7 @@ namespace BoundaryConditions
    * A boundary condition for the heat equation.
    */
   template <int dim>
-  class HeatBC : public BoundaryCondition
+  class HeatBC : public BoundaryCondition<HeatBCType>
   {
   public:
     // User-defined temperature function for input_function boundary
@@ -269,7 +348,7 @@ namespace BoundaryConditions
   template <typename BCType>
   bool has_boundary_condition(
     const std::map<types::boundary_id, BCType> &boundary_conditions,
-    const Type                                  type)
+    const typename BCType::Type                 type)
   {
     for (const auto &[id, bc] : boundary_conditions)
       if (bc.type == type)
@@ -284,7 +363,7 @@ namespace BoundaryConditions
   template <typename BCType>
   std::set<types::boundary_id> get_boundary_ids(
     const std::map<types::boundary_id, BCType> &boundary_conditions,
-    const Type                                  type)
+    const typename BCType::Type                 type)
   {
     std::set<types::boundary_id> ids;
     for (const auto &[id, bc] : boundary_conditions)
@@ -319,7 +398,7 @@ namespace BoundaryConditions
   {
     std::vector<PeriodicPair> pairs;
     for (const auto &[id, bc] : boundary_conditions)
-      if (bc.type == Type::periodic && id < bc.periodic_id)
+      if (bc.type == BCType::Type::periodic && id < bc.periodic_id)
         pairs.push_back({id, bc.periodic_id, bc.periodic_direction});
     return pairs;
   }

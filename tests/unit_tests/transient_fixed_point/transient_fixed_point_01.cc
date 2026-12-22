@@ -117,22 +117,22 @@ void test()
   prm.enter_subsection("boundary 0");
   prm.set("id", "0");
   prm.set("name", "x_min");
-  prm.set("type", "dirichlet_mms");
+  prm.set("type", "exact_solution");
   prm.leave_subsection();
   prm.enter_subsection("boundary 1");
   prm.set("id", "1");
   prm.set("name", "x_max");
-  prm.set("type", "dirichlet_mms");
+  prm.set("type", "exact_solution");
   prm.leave_subsection();
   prm.enter_subsection("boundary 2");
   prm.set("id", "2");
   prm.set("name", "y_min");
-  prm.set("type", "dirichlet_mms");
+  prm.set("type", "exact_solution");
   prm.leave_subsection();
   prm.enter_subsection("boundary 3");
   prm.set("id", "3");
   prm.set("name", "y_max");
-  prm.set("type", "dirichlet_mms");
+  prm.set("type", "exact_solution");
   prm.leave_subsection();
 
   if constexpr (dim == 3)
@@ -140,12 +140,12 @@ void test()
     prm.enter_subsection("boundary 4");
     prm.set("id", "4");
     prm.set("name", "z_min");
-    prm.set("type", "dirichlet_mms");
+    prm.set("type", "exact_solution");
     prm.leave_subsection();
     prm.enter_subsection("boundary 5");
     prm.set("id", "5");
     prm.set("name", "z_max");
-    prm.set("type", "dirichlet_mms");
+    prm.set("type", "exact_solution");
     prm.leave_subsection();
   }
 

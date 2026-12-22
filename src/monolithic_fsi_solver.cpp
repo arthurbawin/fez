@@ -74,13 +74,13 @@ FSISolver<dim>::FSISolver(const ParameterReader<dim> &param)
   // that the solver produces the expected flow in the decoupled case.
   unsigned int n_weak_bc = 0;
   for (const auto &[id, bc] : param.fluid_bc)
-    if (bc.type == BoundaryConditions::Type::weak_no_slip)
+    if (bc.type == BoundaryConditions::FluidBCType::weak_no_slip)
     {
       weak_no_slip_boundary_id = bc.id;
       n_weak_bc++;
 
       for (const auto &[id, bc] : param.pseudosolid_bc)
-        if (bc.type == BoundaryConditions::Type::coupled_to_fluid)
+        if (bc.type == BoundaryConditions::PseudosolidBCType::coupled_to_fluid)
           AssertThrow(
             bc.id == weak_no_slip_boundary_id,
             ExcMessage(

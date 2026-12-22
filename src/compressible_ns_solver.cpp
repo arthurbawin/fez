@@ -211,8 +211,8 @@ void CompressibleNSSolver<dim>::create_solver_specific_zero_constraints()
 {
   for (const auto &[id, bc] : this->param.heat_bc)
   {
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms ||
-        bc.type == BoundaryConditions::Type::input_function)
+    if (bc.type == BoundaryConditions::HeatBCType::exact_solution ||
+        bc.type == BoundaryConditions::HeatBCType::input_function)
     {
       VectorTools::interpolate_boundary_values(*mapping,
                                                *this->dof_handler,
@@ -233,7 +233,7 @@ void CompressibleNSSolver<dim>::create_solver_specific_nonzero_constraints()
     /**
      * Apply manufactured solution for temperature
      */
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms)
+    if (bc.type == BoundaryConditions::HeatBCType::exact_solution)
     {
       VectorTools::interpolate_boundary_values(*mapping,
                                                *this->dof_handler,
@@ -243,7 +243,7 @@ void CompressibleNSSolver<dim>::create_solver_specific_nonzero_constraints()
                                                temperature_mask);
     }
 
-    else if (bc.type == BoundaryConditions::Type::input_function)
+    else if (bc.type == BoundaryConditions::HeatBCType::input_function)
     {
       // Dirichlet temperature given by user
       VectorTools::interpolate_boundary_values(
@@ -619,17 +619,11 @@ void CompressibleNSSolver<dim>::assemble_local_matrix(
       const auto &face = cell->face(i_face);
       if (face->at_boundary())
       {
-        const auto boundary_id = scratch_data.face_boundary_id[i_face];
-        if (this->param.fluid_bc.at(boundary_id).type ==
-            BoundaryConditions::Type::open_mms)
-        {
-          DEAL_II_NOT_IMPLEMENTED();
-        }
-
-        const auto &bc_fluid = this->param.fluid_bc.at(boundary_id);
-        if (bc_fluid.type == BoundaryConditions::Type::weak_pressure ||
-            bc_fluid.type ==
-              BoundaryConditions::Type::no_tangential_flow_with_weak_pressure)
+        const auto  boundary_id = scratch_data.face_boundary_id[i_face];
+        const auto &bc_fluid    = this->param.fluid_bc.at(boundary_id);
+        if (bc_fluid.type == BoundaryConditions::FluidBCType::weak_pressure ||
+            bc_fluid.type == BoundaryConditions::FluidBCType::
+                               no_tangential_flow_with_weak_pressure)
         {
           for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
           {
@@ -863,9 +857,8 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
       {
         // Open boundary condition with prescribed manufactured solution
         if (this->param.fluid_bc.at(scratch_data.face_boundary_id[i_face])
-              .type == BoundaryConditions::Type::pressure_mms)
+              .type == BoundaryConditions::FluidBCType::exact_neumann)
         {
-          // DEAL_II_NOT_IMPLEMENTED();
           for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
           {
             const double face_JxW = scratch_data.face_JxW_moving[i_face][q];
@@ -893,18 +886,12 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
           }
         }
 
-        // Open boundary condition with prescribed manufactured solution (not
-        // implemented for compressible flow)
-        if (this->param.fluid_bc.at(scratch_data.face_boundary_id[i_face])
-              .type == BoundaryConditions::Type::open_mms)
-          DEAL_II_NOT_IMPLEMENTED();
-
         // Pressure condition on a face (traction)
         const auto  boundary_id = scratch_data.face_boundary_id[i_face];
         const auto &bc_fluid    = this->param.fluid_bc.at(boundary_id);
-        if (bc_fluid.type == BoundaryConditions::Type::weak_pressure ||
-            bc_fluid.type ==
-              BoundaryConditions::Type::no_tangential_flow_with_weak_pressure)
+        if (bc_fluid.type == BoundaryConditions::FluidBCType::weak_pressure ||
+            bc_fluid.type == BoundaryConditions::FluidBCType::
+                               no_tangential_flow_with_weak_pressure)
         {
           for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
           {
@@ -938,7 +925,7 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
         const auto  boundary_id_heat = scratch_data.face_boundary_id[i_face];
         const auto &bc_heat          = this->param.heat_bc.at(boundary_id_heat);
 
-        if (bc_heat.type == BoundaryConditions::Type::heat_flux)
+        if (bc_heat.type == BoundaryConditions::HeatBCType::heat_flux)
         {
           for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
           {
@@ -959,7 +946,7 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
           }
         }
 
-        if (bc_heat.type == BoundaryConditions::Type::no_flux)
+        if (bc_heat.type == BoundaryConditions::HeatBCType::no_flux)
         {
           // Nothing to add
         }

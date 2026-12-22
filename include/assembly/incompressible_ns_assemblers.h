@@ -225,7 +225,7 @@ namespace Assembly
           ordering, coupling_table));
 
       // Assign the relevant boundary assemblers
-      if (has_boundary_condition(param.fluid_bc, Type::open_mms))
+      if (has_boundary_condition(param.fluid_bc, FluidBCType::exact_neumann))
       {
         assemblers.emplace_back(
           std::make_unique<

@@ -118,7 +118,7 @@ void test_restart(const bool curved_mesh,
       prm.enter_subsection("boundary " + std::to_string(i));
       prm.set("id", std::to_string(i));
       prm.set("name", names[i]);
-      prm.set("type", "velocity_mms");
+      prm.set("type", "exact_solution");
       prm.leave_subsection();
     }
     // The pinned pressure dof is the closest to the origin, here the center of

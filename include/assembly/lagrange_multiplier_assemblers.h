@@ -94,7 +94,7 @@ namespace Assembly
         &assemblers)
     {
       if (has_boundary_condition(param.fluid_bc,
-                                 BoundaryConditions::Type::weak_no_slip))
+                                 BoundaryConditions::FluidBCType::weak_no_slip))
       {
         assemblers.emplace_back(
           std::make_unique<

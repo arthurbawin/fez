@@ -639,13 +639,13 @@ namespace NavierStokesScratch
       const auto &bc_heat  = param.heat_bc.at(face_boundary_id[i_face]);
 
       // Imposed pressure if pressure is weakly enforced
-      if (fluid_bc.type == BoundaryConditions::Type::weak_pressure)
+      if (fluid_bc.type == BoundaryConditions::FluidBCType::weak_pressure)
         for (unsigned int q = 0; q < n_faces_q_points; ++q)
           face_input_pressure_values[i_face][q] =
             fluid_bc.p->value(quad_points[q]);
 
       // Imposed heat flux
-      if (bc_heat.type == BoundaryConditions::Type::heat_flux)
+      if (bc_heat.type == BoundaryConditions::HeatBCType::heat_flux)
         for (unsigned int q = 0; q < n_faces_q_points; ++q)
           face_input_heat_flux_values[i_face][q] =
             bc_heat.temperature->value(quad_points[q]);

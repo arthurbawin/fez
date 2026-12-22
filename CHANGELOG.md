@@ -9,6 +9,8 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 ### Added
 Test restarting an unsteady simulation from a stationary checkpoint (fixed in #146). [#118](https://github.com/arthurbawin/fez/pull/118)
 
+Semi-implicit time integration schemes `SBDFk` for k = 1, 2, 3. Only applied in IncompressibleNSAssemblers for now (NSSolver, NSSolverLambda). [#153](https://github.com/arthurbawin/fez/pull/153)
+
 ### Fixed
 Fix the BDF coefficients of the first step after restarting with a different time step, without time step adaptation. [#132](https://github.com/arthurbawin/fez/pull/132)
 
@@ -19,8 +21,6 @@ Fix SUPG/PSPG parameter computation for CHNS in 2D. [#131](https://github.com/ar
 
 ### Added
 Incompressible Navier-Stokes solver with a solid body, solve in the frame of the body (`incompressible_ns_body_frame`, `NSSolverBodyFrame`). New `Postprocessing/rigid body motion`, and preset manufactured solution `body frame radial kernel`. Checkpoint for auxiliary states, which invalidates previous checkpoints. [#150](https://github.com/arthurbawin/fez/pull/150)
-
-Semi-implicit time integration schemes `SBDFk` for k = 1, 2, 3. Only applied in IncompressibleNSAssemblers for now (NSSolver, NSSolverLambda). [#153](https://github.com/arthurbawin/fez/pull/153)
 
 ### Fixed
 Attach manifolds to preset meshes when restarting from checkpoint, as they are not saved with the triangulation. Fix transfinite manifolds of preset meshes with fully distributed triangulations. [#151](https://github.com/arthurbawin/fez/pull/151)

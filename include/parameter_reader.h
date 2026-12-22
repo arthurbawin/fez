@@ -88,6 +88,12 @@ public:
   void check_parameters() const;
 
   /**
+   * Check that the boundary conditions are consistent. Solver-dependent checks
+   * are done in each solver.
+   */
+  void check_boundary_conditions() const;
+
+  /**
    * Return the pairs of periodic boundaries, which are the same in the
    * boundary conditions of all the physics.
    */

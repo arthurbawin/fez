@@ -33,7 +33,7 @@ namespace
 } // namespace
 
 template <int dim>
-void ParameterReader<dim>::check_parameters() const
+void ParameterReader<dim>::check_boundary_conditions() const
 {
   // Pressure nullspace
   AssertThrow(
@@ -42,13 +42,9 @@ void ParameterReader<dim>::check_parameters() const
       "\n Both fixing a pressure DoF *and* enforcing zero-mean pressure "
       "may be ill-posed. Please choose one or the other."));
 
-  bool has_strong_pressure_bc = false;
-  for (const auto &[id, bc] : fluid_bc)
-    if (bc.type == BoundaryConditions::FluidBCType::dirichlet_pressure)
-    {
-      has_strong_pressure_bc = true;
-      break;
-    }
+  const bool has_strong_pressure_bc =
+    BoundaryConditions::has_boundary_condition(
+      fluid_bc, BoundaryConditions::FluidBCType::dirichlet_pressure);
 
   AssertThrow(
     !(has_strong_pressure_bc && bc_data.fix_pressure_constant),
@@ -109,6 +105,29 @@ void ParameterReader<dim>::check_parameters() const
                   "Periodic boundaries are not supported yet with metric-based "
                   "adaptation (MMG does not enforce periodicity)."));
   }
+
+  // FSI
+  const bool has_coupled_boundary = BoundaryConditions::has_boundary_condition(
+    pseudosolid_bc, BoundaryConditions::PseudosolidBCType::coupled_to_fluid);
+  AssertThrow(
+    fsi.enable_coupling || !has_coupled_boundary,
+    ExcMessage(
+      "\n A pseudosolid boundary condition is set to \"coupled_to_fluid\", "
+      "but the fluid-structure interaction coupling was not enabled."));
+  // With a moving mesh, the solid is coupled through the mesh position. The
+  // body-frame solver couples it without moving the mesh (no pseudosolid).
+  if (fsi.enable_coupling && !pseudosolid_bc.empty())
+    AssertThrow(has_coupled_boundary,
+                ExcMessage(
+                  "\n Fluid-structure interaction coupling is enabled, but no "
+                  "pseudosolid "
+                  "boundary condition is set to \"coupled_to_fluid\"."));
+}
+
+template <int dim>
+void ParameterReader<dim>::check_parameters() const
+{
+  check_boundary_conditions();
 
   // Initial conditions
   AssertThrow(
@@ -181,34 +200,6 @@ void ParameterReader<dim>::check_parameters() const
       AssertThrow(postprocessing.forces.enable,
                   ExcMessage("Forces computation must be enabled to compute "
                              "forces on slices of a given boundary"));
-  }
-
-  // FSI
-  if (!fsi.enable_coupling)
-  {
-    for (const auto &[id, bc] : pseudosolid_bc)
-      AssertThrow(
-        bc.type != BoundaryConditions::PseudosolidBCType::coupled_to_fluid,
-        ExcMessage(
-          "\n A pseudosolid boundary condition is set to \"coupled_to_fluid\", "
-          "but the fluid-structure interaction coupling was not enabled."));
-  }
-  // With a moving mesh, the solid is coupled through the mesh position. The
-  // body-frame solver couples it without moving the mesh (no pseudosolid).
-  if (fsi.enable_coupling && !pseudosolid_bc.empty())
-  {
-    bool at_least_one_coupled_boundary = false;
-    for (const auto &[id, bc] : pseudosolid_bc)
-      if (bc.type == BoundaryConditions::PseudosolidBCType::coupled_to_fluid)
-      {
-        at_least_one_coupled_boundary = true;
-        break;
-      }
-    AssertThrow(at_least_one_coupled_boundary,
-                ExcMessage(
-                  "\n Fluid-structure interaction coupling is enabled, but no "
-                  "pseudosolid "
-                  "boundary condition is set to \"coupled_to_fluid\"."));
   }
 
   // Elasticity

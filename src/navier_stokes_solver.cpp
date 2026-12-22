@@ -195,6 +195,11 @@ void NavierStokesSolver<dim, with_moving_mesh>::check_solver_parameters() const
         "pressure or traction condition) or by the exact pressure set as "
         "solution. Disable both options."));
   }
+
+  // Periodic boundaries
+  AssertThrow(!with_moving_mesh || param.get_periodic_boundary_pairs().empty(),
+              ExcMessage("Periodic boundaries are not supported with a "
+                         "moving mesh, whose position is not periodic."));
 }
 
 template <int dim, bool with_moving_mesh>
@@ -688,13 +693,8 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
     DoFTools::make_hanging_node_constraints(*dof_handler, constraints);
 
   // Apply periodicity constraints before other boundary conditions
-  const auto periodic_pairs = param.get_periodic_boundary_pairs();
-  AssertThrow(!with_moving_mesh || periodic_pairs.empty(),
-              ExcMessage("Periodic boundaries are not supported with a "
-                         "moving mesh, whose position is not periodic."));
-  BoundaryConditions::apply_periodic_boundary_conditions(*dof_handler,
-                                                         periodic_pairs,
-                                                         constraints);
+  BoundaryConditions::apply_periodic_boundary_conditions(
+    *dof_handler, param.get_periodic_boundary_pairs(), constraints);
 
   /**
    * Set whole field from exact solution if required, and add the associated

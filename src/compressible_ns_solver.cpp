@@ -1,3 +1,4 @@
+#include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <compressible_ns_solver.h>
 #include <deal.II/base/multithread_info.h>

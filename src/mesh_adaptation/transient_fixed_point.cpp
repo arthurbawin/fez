@@ -1,4 +1,5 @@
 
+#include <boundary_condition_tools.h>
 #include <deal.II/base/function.h>
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/mpi_remote_point_evaluation.h>

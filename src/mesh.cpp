@@ -12,6 +12,7 @@
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/grid/manifold_lib.h>
 #include <deal.II/grid/tria_description.h>
+#include <deal.II/numerics/vector_tools.h>
 #include <mesh.h>
 #include <parameter_reader.h>
 #include <parameters.h>

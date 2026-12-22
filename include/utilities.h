@@ -300,6 +300,39 @@ private:
 };
 
 /**
+ * This function is meant to represent the spatial identity function,
+ * and is used to enforce a no displacement boundary condition for a
+ * pseudosolid mesh movement problem, that is, x(X) = X.
+ *
+ * The only trick is that depending on the problem, the index of the
+ * position variables in the solution vector may vary, so this needs
+ * to be specified by the @p x_lower parameter.
+ *
+ * Note that if we were solving for the displacement instead of the
+ * position, this function would simply be the zero function.
+ */
+template <int dim>
+class FixedMeshPosition : public Function<dim>
+{
+public:
+  // Lower bound of the mesh position variable (first component)
+  const unsigned int x_lower;
+
+public:
+  FixedMeshPosition(const unsigned int x_lower, const unsigned int n_components)
+    : Function<dim>(n_components)
+    , x_lower(x_lower)
+  {}
+
+  virtual void vector_value(const Point<dim> &p,
+                            Vector<double>   &values) const override
+  {
+    for (unsigned int d = 0; d < dim; ++d)
+      values[x_lower + d] = p[d];
+  }
+};
+
+/**
  * Compute the measure (surface or length) of a given boundary.
  */
 template <int dim>

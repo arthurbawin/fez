@@ -2,6 +2,7 @@
 #include <assembly/elasticity_assemblers.h>
 #include <assembly/incompressible_ns_assemblers.h>
 #include <assembly/lagrange_multiplier_assemblers.h>
+#include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <components_ordering.h>
 #include <copy_data.h>

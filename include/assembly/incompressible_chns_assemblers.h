@@ -5,6 +5,7 @@
 #include <boundary_conditions.h>
 #include <components_ordering.h>
 #include <deal.II/base/table.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <parameter_reader.h>
 
 namespace Assembly

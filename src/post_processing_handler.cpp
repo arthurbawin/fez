@@ -241,6 +241,57 @@ void PostProcessingHandler<dim>::clear()
 }
 
 template <int dim>
+void PostProcessingHandler<dim>::add_rigid_body_motion(
+  const Tensor<1, dim> &displacement,
+  const Tensor<1, dim> &velocity,
+  const Tensor<1, dim> &acceleration,
+  const Tensor<1, dim> &force_modified_pressure,
+  const Tensor<1, dim> &force,
+  const TimeHandler    &time_handler)
+{
+  if (mpi_rank != 0)
+    return;
+
+  const auto &motion_param = post_proc_param.rigid_body_motion;
+
+  const std::vector<std::pair<std::string, const Tensor<1, dim> &>> values = {
+    {"X", displacement},
+    {"V", velocity},
+    {"A", acceleration},
+    {"F_tilde", force_modified_pressure},
+    {"F", force}};
+
+  if (motion_param.verbosity == Parameters::Verbosity::verbose)
+  {
+    std::ios::fmtflags old_flags     = std::cout.flags();
+    unsigned int       old_precision = std::cout.precision();
+
+    std::cout << std::scientific << std::setprecision(motion_param.precision)
+              << std::showpos << std::endl
+              << "Rigid body motion:" << std::endl;
+    for (const auto &[name, value] : values)
+    {
+      std::cout << name << " =";
+      for (unsigned int d = 0; d < dim; ++d)
+        std::cout << " " << value[d];
+      std::cout << std::endl;
+    }
+
+    std::cout.precision(old_precision);
+    std::cout.flags(old_flags);
+  }
+
+  auto &table = tables[PostProcessingTables::rigid_body_motion];
+  table.add_value("time", time_handler.current_time);
+  for (const auto &[name, value] : values)
+    add_columns(table, name, value, motion_param.precision);
+  write_table_if_needed(PostProcessingTables::rigid_body_motion,
+                        motion_param.output_prefix,
+                        motion_param,
+                        time_handler);
+}
+
+template <int dim>
 void PostProcessingHandler<dim>::write_table_if_needed(
   const std::string                                    &key,
   const std::string                                    &file_prefix,

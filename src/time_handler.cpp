@@ -37,6 +37,7 @@ TimeHandler::TimeHandler(const Parameters::TimeIntegration &time_parameters)
   , n_steps_since_timestep_change(0)
   , last_nonlinear_solver_converged(true)
   , max_cfl_number(0.)
+  , semi_implicit_reset_iteration(0)
   , in_starting_substeps(false)
   , step_time(0.)
   , step_time_step(0.)
@@ -105,6 +106,9 @@ void TimeHandler::set_time_interval(const unsigned int interval_index)
   final_time   = final_times[interval_index];
 
   current_time_iteration_in_interval = 0;
+
+  // Solutions are transferred from the previous interval
+  reset_semi_implicit_history();
 
   // Could also simply increment the current interval when the previous is done
   current_time_interval = interval_index;
@@ -274,6 +278,22 @@ void TimeHandler::set_bdf_coefficients()
 }
 
 std::vector<double>
+TimeHandler::get_extrapolation_weights(const unsigned int n_points) const
+{
+  AssertIndexRange(n_points, n_previous_solutions + 1);
+
+  // Lagrange weights at 0 on the nodes -s_j, s_j = t_{n+1} - t_{n+1-j}
+  std::vector<double> nodes(n_points);
+  double              s = 0.;
+  for (unsigned int j = 0; j < n_points; ++j)
+  {
+    s += time_steps[j];
+    nodes[j] = -s;
+  }
+  return compute_extrapolation_weights(0., nodes);
+}
+
+std::vector<double>
 compute_extrapolation_weights(const double t, const std::vector<double> &nodes)
 {
   const auto          n = nodes.size();
@@ -329,8 +349,10 @@ void TimeHandler::advance(const ConditionalOStream &pcout)
 }
 
 void TimeHandler::rotate_solutions(
-  const LA::ParVectorType        &present_solution,
-  std::vector<LA::ParVectorType> &previous_solutions) const
+  const LA::ParVectorType          &present_solution,
+  std::vector<LA::ParVectorType>   &previous_solutions,
+  const std::vector<double>        &present_auxiliary_state,
+  std::vector<std::vector<double>> *previous_auxiliary_states) const
 {
   if (!this->is_steady())
   {
@@ -339,15 +361,43 @@ void TimeHandler::rotate_solutions(
     if (error_estimator)
       error_estimator->rotate_additional_solution(previous_solutions.back());
 
+    const bool with_auxiliary_states =
+      previous_auxiliary_states && !previous_auxiliary_states->empty();
+    if (with_auxiliary_states)
+      AssertDimension(previous_auxiliary_states->size(),
+                      previous_solutions.size());
+
     for (unsigned int j = previous_solutions.size() - 1; j >= 1; --j)
+    {
       previous_solutions[j] = previous_solutions[j - 1];
+      if (with_auxiliary_states)
+        (*previous_auxiliary_states)[j] = (*previous_auxiliary_states)[j - 1];
+    }
     previous_solutions[0] = present_solution;
+    if (with_auxiliary_states)
+      (*previous_auxiliary_states)[0] = present_auxiliary_state;
   }
 }
 
 const std::vector<double> &TimeHandler::get_bdf_coefficients() const
 {
   return bdf_coefficients;
+}
+
+std::vector<double> TimeHandler::get_extrapolation_coefficients() const
+{
+  return get_extrapolation_weights(get_order_of_current_step());
+}
+
+bool TimeHandler::is_semi_implicit_step() const
+{
+  return time_parameters.is_semi_implicit() &&
+         current_time_iteration > semi_implicit_reset_iteration + bdf_order;
+}
+
+void TimeHandler::reset_semi_implicit_history()
+{
+  semi_implicit_reset_iteration = current_time_iteration;
 }
 
 bool TimeHandler::extrapolate_previous_solutions(
@@ -366,11 +416,7 @@ bool TimeHandler::extrapolate_previous_solutions(
   AssertIndexRange(k, previous_solutions.size());
 
   // Lagrange weights on the times t_n, ..., t_{n-k} of the previous solutions
-  // (simulation_times[0] is the current time)
-  const std::vector<double> weights = compute_extrapolation_weights(
-    simulation_times[0],
-    std::vector<double>(simulation_times.begin() + 1,
-                        simulation_times.begin() + k + 2));
+  const std::vector<double> weights = get_extrapolation_weights(k + 1);
 
   // Fully distributed copy of each solution, as adding a ghosted vector to a
   // fully distributed one is not supported by all backends
@@ -565,20 +611,21 @@ void TimeHandler::set_max_cfl(const double max_cfl)
   max_cfl_number = max_cfl;
 }
 
-double get_max_timestep_ratio(const Parameters::TimeIntegration::Scheme scheme)
+double get_max_timestep_ratio(const unsigned int bdf_order)
 {
-  using Scheme = Parameters::TimeIntegration::Scheme;
-  switch (scheme)
+  switch (bdf_order)
   {
-    case Scheme::stationary:
-    case Scheme::BDF1:
+    case 0:
+    case 1:
       return std::numeric_limits<double>::infinity();
-    case Scheme::BDF2:
+    case 2:
       return 1. + std::sqrt(2.);
-    case Scheme::BDF3:
+    case 3:
       return 1.476;
+    default:
+      DEAL_II_NOT_IMPLEMENTED();
   }
-  DEAL_II_ASSERT_UNREACHABLE();
+  return 0.;
 }
 
 double clamp_timestep(const double                       current_timestep,
@@ -596,7 +643,8 @@ double clamp_timestep(const double                       current_timestep,
   // Bound by the stability limit of the variable-step BDF scheme
   // For BDF2, this bound is strict, so apply a small margin
   ratio =
-    std::min(0.99 * get_max_timestep_ratio(time_parameters.scheme), ratio);
+    std::min(0.99 * get_max_timestep_ratio(time_parameters.get_bdf_order()),
+             ratio);
   clamped_timestep = ratio * current_timestep;
 
   // Bound the absolute time step
@@ -738,17 +786,11 @@ double TimeHandler::compute_time_derivative_at_quadrature_node(
 {
   if (scheme == Parameters::TimeIntegration::Scheme::stationary)
     return 0.;
-  if (scheme == Parameters::TimeIntegration::Scheme::BDF1 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF2 ||
-      scheme == Parameters::TimeIntegration::Scheme::BDF3)
-  {
-    double value_dot = bdf_coefficients[0] * present_solution;
-    for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
-      value_dot +=
-        bdf_coefficients[i] * previous_solutions[i - 1][quadrature_node_index];
-    return value_dot;
-  }
-  DEAL_II_ASSERT_UNREACHABLE();
+  double value_dot = bdf_coefficients[0] * present_solution;
+  for (unsigned int i = 1; i < bdf_coefficients.size(); ++i)
+    value_dot +=
+      bdf_coefficients[i] * previous_solutions[i - 1][quadrature_node_index];
+  return value_dot;
 }
 
 void TimeHandler::write_timestep_history(std::ostream &out) const
@@ -833,11 +875,10 @@ void TimeHandler::update_parameters_after_restart(
 
   // If time step adaptation is enabled, keep the predicted time step
   // stored in the checkpointed data. Otherwise, use the new dt.
+  // Keep time_steps unchanged: they are the accepted past steps, and advance()
+  // needs the last one to compute the variable-step BDF coefficients.
   if (!with_adaptive_timestep)
-  {
-    current_dt    = new_parameters.dt;
-    time_steps[0] = new_parameters.dt;
-  }
+    current_dt = new_parameters.dt;
 
   set_bdf_coefficients();
 }

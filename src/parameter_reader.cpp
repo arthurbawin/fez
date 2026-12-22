@@ -154,6 +154,24 @@ void ParameterReader<dim>::check_parameters() const
                   "manufactured solution (or \"apply exact solution\"). Use "
                   "\"bdf start method = BDF1\" or \"BDF1 extrapolated\"."));
 
+  // SUPG/PSPG terms depend on the velocity, which would change the matrix
+  // of the semi-implicit steps at each time step
+  AssertThrow(!(time_integration.is_semi_implicit() &&
+                stabilization.enable_supg),
+              ExcMessage("Semi-implicit schemes (SBDFk) are not "
+                         "implemented with SUPG/PSPG stabilization."));
+
+  // The time step of the semi-implicit schemes is limited by a CFL condition,
+  // which the truncation error estimate of the BDF scheme ignores
+  AssertThrow(!(time_integration.is_semi_implicit() &&
+                time_integration.adaptation.enable &&
+                time_integration.adaptation.strategy ==
+                  Parameters::TimeIntegration::Adaptation::AdaptationStrategy::
+                    BDFTruncationError),
+              ExcMessage(
+                "Semi-implicit schemes (SBDFk) only support the \"cfl\" "
+                "time step adaptation strategy."));
+
   // Postprocessing
   if (postprocessing.slices.enable)
   {
@@ -175,7 +193,9 @@ void ParameterReader<dim>::check_parameters() const
           "\n A pseudosolid boundary condition is set to \"coupled_to_fluid\", "
           "but the fluid-structure interaction coupling was not enabled."));
   }
-  if (fsi.enable_coupling)
+  // With a moving mesh, the solid is coupled through the mesh position. The
+  // body-frame solver couples it without moving the mesh (no pseudosolid).
+  if (fsi.enable_coupling && !pseudosolid_bc.empty())
   {
     bool at_least_one_coupled_boundary = false;
     for (const auto &[id, bc] : pseudosolid_bc)

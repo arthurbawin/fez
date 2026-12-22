@@ -565,6 +565,11 @@ namespace Parameters
         declare_postprocessing_file_boundary(prm);
       }
       prm.leave_subsection();
+      prm.enter_subsection("rigid body motion");
+      {
+        declare_postprocessing_file(prm);
+      }
+      prm.leave_subsection();
       prm.enter_subsection("slicing");
       {
         declare_postprocessing_file_boundary(prm);
@@ -720,6 +725,11 @@ namespace Parameters
       prm.enter_subsection("structure position");
       {
         read_postprocessing_file_boundary(prm, structure_position);
+      }
+      prm.leave_subsection();
+      prm.enter_subsection("rigid body motion");
+      {
+        read_postprocessing_file(prm, rigid_body_motion);
       }
       prm.leave_subsection();
       prm.enter_subsection("slicing");
@@ -1421,7 +1431,8 @@ namespace Parameters
                         "End of the simulation time interval");
       prm.declare_entry("scheme",
                         "stationary",
-                        Patterns::Selection("stationary|BDF1|BDF2|BDF3"),
+                        Patterns::Selection(
+                          "stationary|BDF1|BDF2|BDF3|SBDF1|SBDF2|SBDF3"),
                         "Time stepping scheme (default is stationary)");
       prm.declare_entry("bdf start method",
                         "BDF1",
@@ -1605,8 +1616,14 @@ namespace Parameters
         scheme = Scheme::BDF2;
       else if (parsed_scheme == "BDF3")
         scheme = Scheme::BDF3;
+      else if (parsed_scheme == "SBDF1")
+        scheme = Scheme::SBDF1;
+      else if (parsed_scheme == "SBDF2")
+        scheme = Scheme::SBDF2;
+      else if (parsed_scheme == "SBDF3")
+        scheme = Scheme::SBDF3;
       else
-        throw std::runtime_error("Unknown time intergation scheme : " +
+        throw std::runtime_error("Unknown time integration scheme : " +
                                  parsed_scheme);
       const std::string parsed_startup = prm.get("bdf start method");
       if (parsed_startup == "BDF1")
@@ -2211,7 +2228,14 @@ namespace Parameters
                         default_point,
                         Patterns::List(Patterns::Double(), dim, dim, ","),
                         "Center of the cylinder");
-      prm.declare_entry("fix z component", "true", Patterns::Bool(), "");
+      prm.enter_subsection("prescribed velocity");
+      prescribed_velocity->declare_parameters(prm, dim);
+      prm.leave_subsection();
+      prm.declare_entry("free directions",
+                        (dim == 2) ? "true, true" : "true, true, false",
+                        Patterns::List(Patterns::Bool(), dim, dim, ","),
+                        "Directions along which the solid is free to move "
+                        "with the coupling");
       prm.declare_entry("compute error on forces",
                         "false",
                         Patterns::Bool(),
@@ -2258,7 +2282,11 @@ namespace Parameters
       cylinder_length  = prm.get_double("cylinder length");
       cylinder_center  = parse_rank_1_tensor<dim>(prm.get("cylinder center"));
       initial_velocity = parse_rank_1_tensor<dim>(prm.get("initial velocity"));
-      fix_z_component  = prm.get_bool("fix z component");
+      prm.enter_subsection("prescribed velocity");
+      prescribed_velocity->parse_parameters(prm);
+      prm.leave_subsection();
+      free_directions = Patterns::Tools::Convert<std::vector<bool>>::to_value(
+        prm.get("free directions"));
       compute_error_on_forces = prm.get_bool("compute error on forces");
       const std::string parsed_coupling = prm.get("force-position coupling");
       if (parsed_coupling == "all_position_to_all_lambda")

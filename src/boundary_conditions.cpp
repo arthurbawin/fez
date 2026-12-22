@@ -57,7 +57,7 @@ namespace BoundaryConditions
       "none",
       Patterns::Selection(
         "none|input_function|outflow|no_slip|weak_no_slip|slip|"
-        "weak_pressure|dirichlet_pressure|"
+        "body_frame_far_field|weak_pressure|dirichlet_pressure|"
         "velocity_mms|velocity_flux_mms|pressure_mms|open_mms|"
         "no_tangential_flow|no_tangential_flow_with_weak_pressure|periodic"),
       "Type of fluid boundary condition");
@@ -123,6 +123,8 @@ namespace BoundaryConditions
       type = Type::weak_no_slip;
     else if (parsed_type == "slip")
       type = Type::slip;
+    else if (parsed_type == "body_frame_far_field")
+      type = Type::body_frame_far_field;
     else if (parsed_type == "velocity_mms")
       type = Type::velocity_mms;
     else if (parsed_type == "velocity_flux_mms")

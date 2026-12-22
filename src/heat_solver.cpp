@@ -59,6 +59,9 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
               ExcMessage("The vorticity indicator is only available for the "
                          "Navier-Stokes solvers. Set \"error estimator = "
                          "kelly\"."));
+  AssertThrow(!param.time_integration.is_semi_implicit(),
+              ExcMessage("Semi-implicit schemes (SBDFk) are not "
+                         "implemented for the heat solver."));
 
   create_quadrature_rules(param.finite_elements,
                           quadrature,

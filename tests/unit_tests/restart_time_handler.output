@@ -2,4 +2,5 @@
 DEAL::steady_to_bdf1 OK
 DEAL::steady_to_bdf2_exact_solution_start OK
 DEAL::steady_to_bdf2_bdf1_start OK
+DEAL::bdf2_with_different_timestep OK
 DEAL::OK

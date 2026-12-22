@@ -161,6 +161,11 @@ FSISolverLessLambda<dim>::FSISolverLessLambda(const ParameterReader<dim> &param)
               ExcMessage("Enforcing zero mean pressure on moving mesh is "
                          "currently not implemented."));
 
+  // Only the z direction can be fixed for now
+  AssertThrow(param.fsi.free_directions[0] && param.fsi.free_directions[1],
+              ExcMessage("The FSI solver only supports fixing the z "
+                         "direction: the x and y directions must be free."));
+
   /**
    * While different coupling schemes are still being tested, keep the debug
    * flag to change the scheme at runtime, but do not allow using the first,
@@ -1258,9 +1263,8 @@ void FSISolverLessLambda<dim>::create_position_lagrange_mult_coupling_data()
                 fe_face_values_fixed.shape_value(i_cell_dof, q);
               coeffs[d][lambda_dof] += -phi_i * JxW;
 
-              if constexpr (dim == 3)
-                if (d == 2 && this->param.fsi.fix_z_component)
-                  coeffs[d][lambda_dof] = 0.;
+              if (!this->param.fsi.free_directions[d])
+                coeffs[d][lambda_dof] = 0.;
             }
 
             /**
@@ -1317,8 +1321,8 @@ void FSISolverLessLambda<dim>::create_position_lagrange_mult_coupling_data()
 
     for (unsigned int d = 0; d < dim; ++d)
     {
-      // Do not compare for dim = 2 if fixed
-      if (d == 2 && this->param.fsi.fix_z_component)
+      // Do not compare along the fixed directions
+      if (!this->param.fsi.free_directions[d])
         continue;
 
       double local_weights_sum = 0.;

@@ -289,14 +289,20 @@ def write_value_or_subsection(parameters, prepend_spaces, file):
     # keep track of whether this is the first entry
     # this is important for some formatting
     first_entry = True
+    previous_type = None
 
     alignment_widths = compute_alignment_widths(parameters)
 
     # Print all parameter/include entries first
     for entry in parameters:
+        # Whether an empty line may separate this entry from the previous one:
+        # not for the first entry, nor after an include, which already ends
+        # with an empty line
+        separate = first_entry == False and previous_type != "include"
+
         if parameters[entry]["type"] == "parameter":
             # Add empty line before comments
-            if first_entry == False and parameters[entry]["comment"] != "":
+            if separate and parameters[entry]["comment"] != "":
                 file.write("\n")
             write_comment_if_existent(
                 parameters[entry]["comment"], prepend_spaces, file
@@ -324,7 +330,7 @@ def write_value_or_subsection(parameters, prepend_spaces, file):
 
         elif parameters[entry]["type"] == "include":
             # Add empty line before include
-            if first_entry == False:
+            if separate:
                 file.write("\n")
             write_comment_if_existent(
                 parameters[entry]["comment"], prepend_spaces, file
@@ -337,7 +343,7 @@ def write_value_or_subsection(parameters, prepend_spaces, file):
                 file.write("\n")
 
         elif parameters[entry]["type"] == "subsection":
-            if first_entry == False:
+            if separate:
                 file.write("\n")
             write_comment_if_existent(
                 parameters[entry]["comment"], prepend_spaces, file
@@ -351,13 +357,14 @@ def write_value_or_subsection(parameters, prepend_spaces, file):
             file.write(" " * prepend_spaces + "end\n")
 
         elif parameters[entry]["type"] == "comment":
-            if first_entry == False and parameters[entry]["comment"] != "":
+            if separate and parameters[entry]["comment"] != "":
                 file.write("\n")
             write_comment_if_existent(
                 parameters[entry]["comment"], prepend_spaces, file
             )
 
         first_entry = False
+        previous_type = parameters[entry]["type"]
 
     return 0
 

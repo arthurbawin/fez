@@ -385,6 +385,13 @@ namespace Parameters
       // No additional members for now
     } structure_position;
 
+    // For the body-frame solver, write the displacement, velocity,
+    // acceleration and forces of the rigid body.
+    struct RigidBodyMotion : public PostProcessingFile
+    {
+      // No additional members for now
+    } rigid_body_motion;
+
     // Cut structure into slices and compute forces on each individual slice
     // Used e.g. to measure correlation of forces coefficients along cylinder
     struct Slices : public PostProcessingFileBoundary
@@ -787,7 +794,24 @@ namespace Parameters
       stationary,
       BDF1,
       BDF2,
-      BDF3
+      BDF3,
+
+      /**
+       * Semi-implicit (IMEX) variants of BDFk. The terms that the solver
+       * treats explicitly are evaluated with the extrapolation of order k of
+       * the previous solutions to t_{n+1}, and the others with BDFk. For the
+       * incompressible NS solvers (NSSolver and derived), this is the
+       * convective term (u* . grad) u*, with u* = sum_i e_i u^{n-i}. Each time
+       * step is a linear problem whose matrix only depends on the leading BDF
+       * coefficient, so that a constant time step needs a single assembly and
+       * factorization. The time step is limited by a CFL condition.
+       *
+       * The first k steps after the start and after each transfer of the
+       * solutions to another mesh are BDFk steps.
+       */
+      SBDF1,
+      SBDF2,
+      SBDF3
     } scheme;
 
     // Starting method of the BDF schemes of order k > 1
@@ -995,13 +1019,22 @@ namespace Parameters
         case Scheme::stationary:
           return 0;
         case Scheme::BDF1:
+        case Scheme::SBDF1:
           return 1;
         case Scheme::BDF2:
+        case Scheme::SBDF2:
           return 2;
         case Scheme::BDF3:
+        case Scheme::SBDF3:
           return 3;
       }
       DEAL_II_ASSERT_UNREACHABLE();
+    }
+
+    bool is_semi_implicit() const
+    {
+      return scheme == Scheme::SBDF1 || scheme == Scheme::SBDF2 ||
+             scheme == Scheme::SBDF3;
     }
   };
 
@@ -1231,6 +1264,14 @@ namespace Parameters
     // Initial velocity of the solid
     Tensor<1, dim> initial_velocity;
 
+    // Velocity of the solid along the directions which are not free (all
+    // directions without coupling). Only used by the body-frame solver for now.
+    std::shared_ptr<Functions::ParsedFunction<dim>> prescribed_velocity;
+
+    // Directions along which the solid is free to move with the coupling. The
+    // FSI solvers only support fixing the z direction.
+    std::vector<bool> free_directions;
+
     /**
      * Parameters controlling the rigid body rotation of the solid.
      * Only implemented for the zero-mass model for now.
@@ -1243,8 +1284,6 @@ namespace Parameters
       // Fixed center of rotation
       Point<dim> center;
     } rotation;
-
-    bool fix_z_component;
 
     bool compute_error_on_forces;
 
@@ -1261,6 +1300,11 @@ namespace Parameters
       global_position_master_to_global_accumulator = 4,
 
     } coupling;
+
+    FSI()
+      : prescribed_velocity(
+          std::make_shared<Functions::ParsedFunction<dim>>(dim))
+    {}
 
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);

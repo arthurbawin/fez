@@ -279,6 +279,12 @@ public:
                                        AffineConstraints<double> &constraints);
 
   /**
+   * Add the pressure constraints to @p constraints (e.g., pinning, zero mean).
+   */
+  void apply_pressure_constraints(const bool                 homogeneous,
+                                  AffineConstraints<double> &constraints);
+
+  /**
    * Close @p constraints.
    *
    * The zero-mean pressure constraint involves all the pressure dofs, which are

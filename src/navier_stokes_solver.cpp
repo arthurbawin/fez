@@ -756,6 +756,20 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
     *param.mms.exact_velocity,
     constraints);
 
+  apply_pressure_constraints(homogeneous, constraints);
+
+  /**
+   * Do not close the constraints here, as derived solvers may need
+   * to add boundary conditions on their own fields (e.g., Cahn Hilliard)
+   */
+  // constraints.close();
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::apply_pressure_constraints(
+  const bool                 homogeneous,
+  AffineConstraints<double> &constraints)
+{
   if (param.bc_data.fix_pressure_constant)
   {
     // The pressure DOF is set to 0 by default for the nonzero constraints too,
@@ -800,7 +814,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
       constrained_pressure_dof,
       zero_mean_pressure_weights);
 
-  // FIXME: group all pressure conditions in this function
   BoundaryConditions::apply_pressure_boundary_conditions(homogeneous,
                                                          ordering->p_lower,
                                                          ordering->n_components,
@@ -809,11 +822,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
                                                          param.fluid_bc,
                                                          *exact_solution,
                                                          constraints);
-  /**
-   * Do not close the constraints here, as derived solvers may need
-   * to add boundary conditions on their own fields (e.g., Cahn Hilliard)
-   */
-  // constraints.close();
 }
 
 template <int dim, bool with_moving_mesh>

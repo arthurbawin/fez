@@ -104,6 +104,40 @@ namespace BoundaryConditions
     AffineConstraints<double> &constraints);
 
   /**
+   * Add to @p constraints the temperature constraints of the heat boundary
+   * conditions @p heat_bc, for the temperature component @p t_lower.
+   */
+  template <int dim>
+  void apply_temperature_boundary_conditions(
+    const bool             homogeneous,
+    const unsigned int     t_lower,
+    const unsigned int     n_components,
+    const DoFHandler<dim> &dof_handler,
+    const Mapping<dim>    &mapping,
+    const std::map<types::boundary_id, BoundaryConditions::HeatBC<dim>>
+                              &heat_bc,
+    const Function<dim>       &exact_solution,
+    AffineConstraints<double> &constraints);
+
+  /**
+   * Add to @p constraints the tracer and potential constraints of the
+   * Cahn-Hilliard boundary conditions @p cahn_hilliard_bc, for the tracer
+   * component @p phi_lower and the potential component @p mu_lower.
+   */
+  template <int dim>
+  void apply_cahn_hilliard_boundary_conditions(
+    const bool             homogeneous,
+    const unsigned int     phi_lower,
+    const unsigned int     mu_lower,
+    const unsigned int     n_components,
+    const DoFHandler<dim> &dof_handler,
+    const Mapping<dim>    &mapping,
+    const std::map<types::boundary_id, BoundaryConditions::CahnHilliardBC<dim>>
+                              &cahn_hilliard_bc,
+    const Function<dim>       &exact_solution,
+    AffineConstraints<double> &constraints);
+
+  /**
    * Fix the pressure level by constraining a single pressure dof. This dof is
    * constrained to zero if @p set_to_zero, or to the value of
    * @p exact_solution at its support point otherwise.

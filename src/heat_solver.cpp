@@ -456,26 +456,14 @@ void HeatSolver<dim>::create_base_constraints(
   BoundaryConditions::apply_periodic_boundary_conditions(
     *dof_handler, param.get_periodic_boundary_pairs(), constraints);
 
-  Functions::ZeroFunction<dim> zero_fun(1);
-  const Function<dim>         *fun_ptr;
-
-  for (const auto &[id, bc] : param.heat_bc)
-  {
-    if (bc.type == BoundaryConditions::HeatBCType::input_function)
-    {
-      fun_ptr = homogeneous ?
-                &zero_fun :
-                static_cast<const Function<dim> *>(bc.temperature.get());
-      VectorTools::interpolate_boundary_values(
-        *mapping, *dof_handler, bc.id, *fun_ptr, constraints, temperature_mask);
-    }
-    if (bc.type == BoundaryConditions::HeatBCType::exact_solution)
-    {
-      fun_ptr = homogeneous ? &zero_fun : exact_solution.get();
-      VectorTools::interpolate_boundary_values(
-        *mapping, *dof_handler, bc.id, *fun_ptr, constraints, temperature_mask);
-    }
-  }
+  BoundaryConditions::apply_temperature_boundary_conditions(homogeneous,
+                                                            0,
+                                                            1,
+                                                            *dof_handler,
+                                                            *mapping,
+                                                            param.heat_bc,
+                                                            *exact_solution,
+                                                            constraints);
 
   constraints.close();
 }

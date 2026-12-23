@@ -160,17 +160,52 @@ void NavierStokesSolver<dim, with_moving_mesh>::set_time()
 }
 
 template <int dim, bool with_moving_mesh>
-void NavierStokesSolver<dim, with_moving_mesh>::initialize()
+void NavierStokesSolver<dim, with_moving_mesh>::check_solver_parameters() const
 {
-  time_handler.validate_parameters(*ordering);
-
-  // Check here, constructor can't call derived supports_semi_implicit_schemes()
+  // Semi-implicit schemes
   if (param.time_integration.is_semi_implicit())
     AssertThrow(
       supports_semi_implicit_schemes() && !with_moving_mesh,
       ExcMessage(
         "This solver does not have a specific treatment for semi-implicit "
         "schemes (SBDFk). Use an implicit BDFk instead."));
+
+  // Pressure nullspace
+  if (is_incompressible())
+  {
+    const bool has_nullspace =
+      BoundaryConditions::pressure_is_defined_up_to_a_constant(
+        param.fluid_bc) &&
+      !param.mms.set_field_as_solution.at("pressure");
+    const bool fixes_nullspace = param.bc_data.fix_pressure_constant ||
+                                 param.bc_data.enforce_zero_mean_pressure;
+    AssertThrow(
+      !has_nullspace || fixes_nullspace,
+      ExcMessage(
+        "The fluid boundary conditions prescribe the normal velocity on "
+        "every non-periodic boundary, so the pressure is only defined up to "
+        "a constant. Set \"fix pressure constant\" or \"enforce zero mean "
+        "pressure\" in the fluid boundary conditions."));
+    AssertThrow(
+      has_nullspace || !fixes_nullspace,
+      ExcMessage(
+        "\"fix pressure constant\" or \"enforce zero mean pressure\" is set, "
+        "but the pressure level is already determined, by a fluid boundary "
+        "condition which does not prescribe the normal velocity (outflow, "
+        "pressure or traction condition) or by the exact pressure set as "
+        "solution. Disable both options."));
+  }
+
+  // Periodic boundaries
+  AssertThrow(!with_moving_mesh || param.get_periodic_boundary_pairs().empty(),
+              ExcMessage("Periodic boundaries are not supported with a "
+                         "moving mesh, whose position is not periodic."));
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::initialize()
+{
+  time_handler.validate_parameters(*ordering);
 
   // Create the post-processing handler once the full list of variables is known
   const auto description = get_variables_description();
@@ -471,6 +506,7 @@ template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::run()
 {
   reset();
+  check_solver_parameters();
   initialize();
 
   for (unsigned int i = 0; i < param.time_integration.n_time_intervals; ++i)
@@ -657,13 +693,8 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
     DoFTools::make_hanging_node_constraints(*dof_handler, constraints);
 
   // Apply periodicity constraints before other boundary conditions
-  const auto periodic_pairs = param.get_periodic_boundary_pairs();
-  AssertThrow(!with_moving_mesh || periodic_pairs.empty(),
-              ExcMessage("Periodic boundaries are not supported with a "
-                         "moving mesh, whose position is not periodic."));
-  BoundaryConditions::apply_periodic_boundary_conditions(*dof_handler,
-                                                         periodic_pairs,
-                                                         constraints);
+  BoundaryConditions::apply_periodic_boundary_conditions(
+    *dof_handler, param.get_periodic_boundary_pairs(), constraints);
 
   /**
    * Set whole field from exact solution if required, and add the associated
@@ -725,6 +756,20 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
     *param.mms.exact_velocity,
     constraints);
 
+  apply_pressure_constraints(homogeneous, constraints);
+
+  /**
+   * Do not close the constraints here, as derived solvers may need
+   * to add boundary conditions on their own fields (e.g., Cahn Hilliard)
+   */
+  // constraints.close();
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::apply_pressure_constraints(
+  const bool                 homogeneous,
+  AffineConstraints<double> &constraints)
+{
   if (param.bc_data.fix_pressure_constant)
   {
     // The pressure DOF is set to 0 by default for the nonzero constraints too,
@@ -769,7 +814,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
       constrained_pressure_dof,
       zero_mean_pressure_weights);
 
-  // FIXME: group all pressure conditions in this function
   BoundaryConditions::apply_pressure_boundary_conditions(homogeneous,
                                                          ordering->p_lower,
                                                          ordering->n_components,
@@ -778,11 +822,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
                                                          param.fluid_bc,
                                                          *exact_solution,
                                                          constraints);
-  /**
-   * Do not close the constraints here, as derived solvers may need
-   * to add boundary conditions on their own fields (e.g., Cahn Hilliard)
-   */
-  // constraints.close();
 }
 
 template <int dim, bool with_moving_mesh>

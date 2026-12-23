@@ -73,6 +73,33 @@ namespace BoundaryConditions
     }
   } // namespace
 
+  bool constrains_normal_velocity(const FluidBCType type)
+  {
+    switch (type)
+    {
+      case FluidBCType::input_function:
+      case FluidBCType::exact_solution:
+      case FluidBCType::no_slip:
+      case FluidBCType::slip:
+      case FluidBCType::body_frame_far_field:
+      case FluidBCType::exact_normal_tangential:
+      case FluidBCType::weak_no_slip:
+        return true;
+      case FluidBCType::periodic:
+      case FluidBCType::no_tangential_flow:
+      case FluidBCType::dirichlet_pressure:
+      case FluidBCType::no_tangential_flow_with_weak_pressure:
+      case FluidBCType::outflow:
+      case FluidBCType::weak_pressure:
+      case FluidBCType::exact_neumann:
+        return false;
+      case FluidBCType::none:
+        break;
+    }
+    DEAL_II_ASSERT_UNREACHABLE();
+    return false;
+  }
+
   template <typename BCEnumType>
   void BoundaryCondition<BCEnumType>::declare_parameters(ParameterHandler &prm)
   {
@@ -138,6 +165,17 @@ namespace BoundaryConditions
       }
     // The Selection pattern of the "type" entry only accepts the names above
     DEAL_II_ASSERT_UNREACHABLE();
+  }
+
+  template <int dim>
+  FluidBC<dim>::FluidBC()
+  {
+    u = std::make_shared<Functions::ParsedFunction<dim>>();
+    v = std::make_shared<Functions::ParsedFunction<dim>>();
+    w = std::make_shared<Functions::ParsedFunction<dim>>();
+    p = std::make_shared<Functions::ParsedFunction<dim>>();
+    angular_velocity =
+      std::make_shared<Functions::ParsedFunction<dim>>((dim == 2) ? 1 : dim);
   }
 
   template <int dim>
@@ -223,6 +261,24 @@ namespace BoundaryConditions
   }
 
   template <int dim>
+  void FluidBC<dim>::set_time(const double new_time)
+  {
+    u->set_time(new_time);
+    v->set_time(new_time);
+    w->set_time(new_time);
+    p->set_time(new_time);
+    angular_velocity->set_time(new_time);
+  }
+
+  template <int dim>
+  PseudosolidBC<dim>::PseudosolidBC()
+  {
+    x = std::make_shared<Functions::ParsedFunction<dim>>();
+    y = std::make_shared<Functions::ParsedFunction<dim>>();
+    z = std::make_shared<Functions::ParsedFunction<dim>>();
+  }
+
+  template <int dim>
   void PseudosolidBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
@@ -260,6 +316,23 @@ namespace BoundaryConditions
   }
 
   template <int dim>
+  void PseudosolidBC<dim>::set_time(const double new_time)
+  {
+    x->set_time(new_time);
+    y->set_time(new_time);
+    z->set_time(new_time);
+  }
+
+  template <int dim>
+  void CahnHilliardBC<dim>::set_time(const double)
+  {}
+
+  template <int dim>
+  HeatBC<dim>::HeatBC()
+    : temperature(std::make_shared<Functions::ParsedFunction<dim>>())
+  {}
+
+  template <int dim>
   void HeatBC<dim>::declare_parameters(ParameterHandler &prm)
   {
     BoundaryCondition::declare_parameters(prm);
@@ -275,6 +348,12 @@ namespace BoundaryConditions
     prm.enter_subsection("temperature");
     temperature->parse_parameters(prm);
     prm.leave_subsection();
+  }
+
+  template <int dim>
+  void HeatBC<dim>::set_time(const double new_time)
+  {
+    temperature->set_time(new_time);
   }
 
   // Explicit instantiations

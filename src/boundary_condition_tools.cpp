@@ -245,20 +245,9 @@ namespace BoundaryConditions
       velocity_tangential_flux_functions;
 
     for (const auto &[id, bc] : fluid_bc)
-    {
-      if (bc.type == BoundaryConditions::FluidBCType::no_slip)
+      switch (bc.type)
       {
-        VectorTools::interpolate_boundary_values(mapping,
-                                                 dof_handler,
-                                                 bc.id,
-                                                 Functions::ZeroFunction<dim>(
-                                                   n_components),
-                                                 constraints,
-                                                 velocity_mask);
-      }
-      if (bc.type == BoundaryConditions::FluidBCType::input_function)
-      {
-        if (homogeneous)
+        case FluidBCType::no_slip:
           VectorTools::interpolate_boundary_values(mapping,
                                                    dof_handler,
                                                    bc.id,
@@ -266,48 +255,75 @@ namespace BoundaryConditions
                                                      n_components),
                                                    constraints,
                                                    velocity_mask);
-        else
-          VectorTools::interpolate_boundary_values(
-            mapping,
-            dof_handler,
-            bc.id,
-            VectorFunctionFromComponents<dim>(
-              u_lower, n_components, *bc.u, *bc.v, *bc.w),
-            constraints,
-            velocity_mask);
+          break;
+        case FluidBCType::input_function:
+          if (homogeneous)
+            VectorTools::interpolate_boundary_values(
+              mapping,
+              dof_handler,
+              bc.id,
+              Functions::ZeroFunction<dim>(n_components),
+              constraints,
+              velocity_mask);
+          else
+            VectorTools::interpolate_boundary_values(
+              mapping,
+              dof_handler,
+              bc.id,
+              VectorFunctionFromComponents<dim>(
+                u_lower, n_components, *bc.u, *bc.v, *bc.w),
+              constraints,
+              velocity_mask);
+          break;
+        case FluidBCType::exact_solution:
+          if (homogeneous)
+            VectorTools::interpolate_boundary_values(
+              mapping,
+              dof_handler,
+              bc.id,
+              Functions::ZeroFunction<dim>(n_components),
+              constraints,
+              velocity_mask);
+          else
+            VectorTools::interpolate_boundary_values(mapping,
+                                                     dof_handler,
+                                                     bc.id,
+                                                     exact_solution,
+                                                     constraints,
+                                                     velocity_mask);
+          break;
+        case FluidBCType::slip:
+          no_flux_boundaries.insert(bc.id);
+          break;
+        case FluidBCType::no_tangential_flow:
+        case FluidBCType::no_tangential_flow_with_weak_pressure:
+          no_tangential_flow_boundaries.insert(bc.id);
+          break;
+        case FluidBCType::exact_normal_tangential:
+          // Enforce both the normal and tangential flux to be well-posed
+          velocity_normal_flux_functions[bc.id] = &exact_velocity;
+          velocity_tangential_flux_boundaries.insert(bc.id);
+          velocity_tangential_flux_functions[bc.id] = &exact_velocity;
+          break;
+        // The following boundary conditions are treated elsewhere:
+        case FluidBCType::periodic:
+          // Added by apply_periodic_boundary_conditions()
+        case FluidBCType::dirichlet_pressure:
+          // Added by apply_pressure_boundary_conditions()
+        case FluidBCType::weak_no_slip:
+          // Handled by the Lagrange multiplier assembler
+        case FluidBCType::body_frame_far_field:
+          // Handled by the solver
+        case FluidBCType::outflow:
+          // Weak imposition (nothing to do)
+        case FluidBCType::weak_pressure:
+          // Weak imposition
+        case FluidBCType::exact_neumann:
+          // Weak imposition
+          break;
+        case FluidBCType::none:
+          DEAL_II_ASSERT_UNREACHABLE();
       }
-      if (bc.type == BoundaryConditions::FluidBCType::exact_solution)
-      {
-        if (homogeneous)
-          VectorTools::interpolate_boundary_values(mapping,
-                                                   dof_handler,
-                                                   bc.id,
-                                                   Functions::ZeroFunction<dim>(
-                                                     n_components),
-                                                   constraints,
-                                                   velocity_mask);
-        else
-          VectorTools::interpolate_boundary_values(mapping,
-                                                   dof_handler,
-                                                   bc.id,
-                                                   exact_solution,
-                                                   constraints,
-                                                   velocity_mask);
-      }
-      if (bc.type == BoundaryConditions::FluidBCType::slip)
-        no_flux_boundaries.insert(bc.id);
-      if (bc.type == BoundaryConditions::FluidBCType::no_tangential_flow ||
-          bc.type == BoundaryConditions::FluidBCType::
-                       no_tangential_flow_with_weak_pressure)
-        no_tangential_flow_boundaries.insert(bc.id);
-      if (bc.type == BoundaryConditions::FluidBCType::exact_normal_tangential)
-      {
-        // Enforce both the normal and tangential flux to be well-posed
-        velocity_normal_flux_functions[bc.id] = &exact_velocity;
-        velocity_tangential_flux_boundaries.insert(bc.id);
-        velocity_tangential_flux_functions[bc.id] = &exact_velocity;
-      }
-    }
 
     // Add no velocity flux constraints.
     // Do this one boundary at a time, and substitute new constraints into
@@ -399,28 +415,48 @@ namespace BoundaryConditions
     {
       (void)boundary_id;
 
-      if (bc.type == BoundaryConditions::FluidBCType::dirichlet_pressure)
+      switch (bc.type)
       {
-        if (homogeneous)
-        {
-          VectorTools::interpolate_boundary_values(mapping,
-                                                   dof_handler,
-                                                   bc.id,
-                                                   Functions::ZeroFunction<dim>(
-                                                     n_components),
-                                                   constraints,
-                                                   pressure_mask);
-        }
-        else
-        {
-          VectorTools::interpolate_boundary_values(
-            mapping,
-            dof_handler,
-            bc.id,
-            ScalarFunctionFromComponents<dim>(p_lower, n_components, *bc.p),
-            constraints,
-            pressure_mask);
-        }
+        case FluidBCType::dirichlet_pressure:
+          if (homogeneous)
+          {
+            VectorTools::interpolate_boundary_values(
+              mapping,
+              dof_handler,
+              bc.id,
+              Functions::ZeroFunction<dim>(n_components),
+              constraints,
+              pressure_mask);
+          }
+          else
+          {
+            VectorTools::interpolate_boundary_values(
+              mapping,
+              dof_handler,
+              bc.id,
+              ScalarFunctionFromComponents<dim>(p_lower, n_components, *bc.p),
+              constraints,
+              pressure_mask);
+          }
+          break;
+        // The following boundary conditions are either treated elsewhere,
+        // or determine the pressure level through velocity conditions:
+        case FluidBCType::input_function:
+        case FluidBCType::exact_solution:
+        case FluidBCType::periodic:
+        case FluidBCType::no_slip:
+        case FluidBCType::slip:
+        case FluidBCType::no_tangential_flow:
+        case FluidBCType::body_frame_far_field:
+        case FluidBCType::exact_normal_tangential:
+        case FluidBCType::no_tangential_flow_with_weak_pressure:
+        case FluidBCType::weak_no_slip:
+        case FluidBCType::outflow:
+        case FluidBCType::weak_pressure:
+        case FluidBCType::exact_neumann:
+          break;
+        case FluidBCType::none:
+          DEAL_II_ASSERT_UNREACHABLE();
       }
     }
   }
@@ -459,44 +495,51 @@ namespace BoundaryConditions
     std::map<types::boundary_id, const Function<dim> *>
       mms_position_flux_functions;
     for (const auto &[id, bc] : pseudosolid_bc)
-    {
-      if (bc.type == BoundaryConditions::PseudosolidBCType::fixed)
+      switch (bc.type)
       {
-        if (homogeneous)
-          fun_ptr = &zero_fun;
-        else
-          fun_ptr = &fixed_mesh;
-        VectorTools::interpolate_boundary_values(
-          mapping, dof_handler, bc.id, *fun_ptr, constraints, position_mask);
-      }
-      if (bc.type == BoundaryConditions::PseudosolidBCType::input_function)
-      {
-        if (homogeneous)
+        case PseudosolidBCType::fixed:
+          if (homogeneous)
+            fun_ptr = &zero_fun;
+          else
+            fun_ptr = &fixed_mesh;
           VectorTools::interpolate_boundary_values(
-            mapping, dof_handler, bc.id, zero_fun, constraints, position_mask);
-        else
+            mapping, dof_handler, bc.id, *fun_ptr, constraints, position_mask);
+          break;
+        case PseudosolidBCType::input_function:
+          if (homogeneous)
+            VectorTools::interpolate_boundary_values(mapping,
+                                                     dof_handler,
+                                                     bc.id,
+                                                     zero_fun,
+                                                     constraints,
+                                                     position_mask);
+          else
+            VectorTools::interpolate_boundary_values(
+              mapping,
+              dof_handler,
+              bc.id,
+              VectorFunctionFromComponents<dim>(
+                x_lower, n_components, *bc.x, *bc.y, *bc.z),
+              constraints,
+              position_mask);
+          break;
+        case PseudosolidBCType::exact_solution:
+          fun_ptr = homogeneous ? &zero_fun : &exact_solution;
           VectorTools::interpolate_boundary_values(
-            mapping,
-            dof_handler,
-            bc.id,
-            VectorFunctionFromComponents<dim>(
-              x_lower, n_components, *bc.x, *bc.y, *bc.z),
-            constraints,
-            position_mask);
+            mapping, dof_handler, bc.id, *fun_ptr, constraints, position_mask);
+          break;
+        case PseudosolidBCType::slip:
+          position_flux_functions[bc.id] = &fixed_position;
+          break;
+        case PseudosolidBCType::exact_slip:
+          mms_position_flux_functions[bc.id] = &mms_position;
+          break;
+        case PseudosolidBCType::coupled_to_fluid:
+          // Handled through Lagrange multiplier
+          break;
+        case PseudosolidBCType::none:
+          DEAL_II_ASSERT_UNREACHABLE();
       }
-      if (bc.type == BoundaryConditions::PseudosolidBCType::exact_solution)
-      {
-        fun_ptr = homogeneous ? &zero_fun : &exact_solution;
-        VectorTools::interpolate_boundary_values(
-          mapping, dof_handler, bc.id, *fun_ptr, constraints, position_mask);
-      }
-
-      if (bc.type == BoundaryConditions::PseudosolidBCType::slip)
-        position_flux_functions[bc.id] = &fixed_position;
-      if (bc.type == BoundaryConditions::PseudosolidBCType::exact_slip)
-        mms_position_flux_functions[bc.id] = &mms_position;
-      // FIXME: Error if BC not handled?
-    }
 
     AffineConstraints<double> flux_constraints, boundary_constraints;
     flux_constraints.reinit(constraints.get_locally_owned_indices(),
@@ -542,6 +585,107 @@ namespace BoundaryConditions
     if (flux_constraints.n_constraints() > 0)
       constraints.merge(flux_constraints,
                         AffineConstraints<double>::left_object_wins);
+  }
+
+  template <int dim>
+  void apply_temperature_boundary_conditions(
+    const bool             homogeneous,
+    const unsigned int     t_lower,
+    const unsigned int     n_components,
+    const DoFHandler<dim> &dof_handler,
+    const Mapping<dim>    &mapping,
+    const std::map<types::boundary_id, BoundaryConditions::HeatBC<dim>>
+                              &heat_bc,
+    const Function<dim>       &exact_solution,
+    AffineConstraints<double> &constraints)
+  {
+    const FEValuesExtractors::Scalar temperature(t_lower);
+    const ComponentMask              temperature_mask =
+      dof_handler.get_fe().component_mask(temperature);
+    const Functions::ZeroFunction<dim> zero_fun(n_components);
+    const Function<dim>               &exact_fun =
+      homogeneous ? static_cast<const Function<dim> &>(zero_fun) :
+                                  exact_solution;
+
+    for (const auto &[id, bc] : heat_bc)
+      switch (bc.type)
+      {
+        case HeatBCType::input_function:
+          if (homogeneous)
+            VectorTools::interpolate_boundary_values(mapping,
+                                                     dof_handler,
+                                                     id,
+                                                     zero_fun,
+                                                     constraints,
+                                                     temperature_mask);
+          else
+            VectorTools::interpolate_boundary_values(
+              mapping,
+              dof_handler,
+              id,
+              ScalarFunctionFromComponents<dim>(t_lower,
+                                                n_components,
+                                                *bc.temperature),
+              constraints,
+              temperature_mask);
+          break;
+        case HeatBCType::exact_solution:
+          VectorTools::interpolate_boundary_values(
+            mapping, dof_handler, id, exact_fun, constraints, temperature_mask);
+          break;
+        case HeatBCType::periodic:
+          // Added in apply_periodic_boundary_conditions()
+        case HeatBCType::no_flux:
+          // Weak imposition (nothing to do)
+        case HeatBCType::heat_flux:
+          // Weak imposition
+          break;
+        case HeatBCType::none:
+          DEAL_II_ASSERT_UNREACHABLE();
+      }
+  }
+
+  template <int dim>
+  void apply_cahn_hilliard_boundary_conditions(
+    const bool             homogeneous,
+    const unsigned int     phi_lower,
+    const unsigned int     mu_lower,
+    const unsigned int     n_components,
+    const DoFHandler<dim> &dof_handler,
+    const Mapping<dim>    &mapping,
+    const std::map<types::boundary_id, BoundaryConditions::CahnHilliardBC<dim>>
+                              &cahn_hilliard_bc,
+    const Function<dim>       &exact_solution,
+    AffineConstraints<double> &constraints)
+  {
+    const FEValuesExtractors::Scalar tracer(phi_lower);
+    const FEValuesExtractors::Scalar potential(mu_lower);
+    const ComponentMask              tracer_mask =
+      dof_handler.get_fe().component_mask(tracer);
+    const ComponentMask potential_mask =
+      dof_handler.get_fe().component_mask(potential);
+    const Functions::ZeroFunction<dim> zero_fun(n_components);
+    const Function<dim>               &exact_fun =
+      homogeneous ? static_cast<const Function<dim> &>(zero_fun) :
+                                  exact_solution;
+
+    for (const auto &[id, bc] : cahn_hilliard_bc)
+      switch (bc.type)
+      {
+        case CahnHilliardBCType::exact_solution:
+          VectorTools::interpolate_boundary_values(
+            mapping, dof_handler, id, exact_fun, constraints, tracer_mask);
+          VectorTools::interpolate_boundary_values(
+            mapping, dof_handler, id, exact_fun, constraints, potential_mask);
+          break;
+        case CahnHilliardBCType::periodic:
+          // Added by apply_periodic_boundary_conditions()
+        case CahnHilliardBCType::no_flux:
+          // Weak imposition (nothing to do)
+          break;
+        case CahnHilliardBCType::none:
+          DEAL_II_ASSERT_UNREACHABLE();
+      }
   }
 
   template <int dim>

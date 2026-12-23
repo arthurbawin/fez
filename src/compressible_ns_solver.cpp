@@ -209,54 +209,29 @@ void CompressibleNSSolver<dim>::create_scratch_data()
 template <int dim>
 void CompressibleNSSolver<dim>::create_solver_specific_zero_constraints()
 {
-  for (const auto &[id, bc] : this->param.heat_bc)
-  {
-    if (bc.type == BoundaryConditions::HeatBCType::exact_solution ||
-        bc.type == BoundaryConditions::HeatBCType::input_function)
-    {
-      VectorTools::interpolate_boundary_values(*mapping,
-                                               *this->dof_handler,
-                                               id,
-                                               Functions::ZeroFunction<dim>(
-                                                 this->ordering->n_components),
-                                               this->zero_constraints,
-                                               temperature_mask);
-    }
-  }
+  BoundaryConditions::apply_temperature_boundary_conditions(
+    true,
+    this->ordering->t_lower,
+    this->ordering->n_components,
+    *this->dof_handler,
+    *mapping,
+    this->param.heat_bc,
+    *this->exact_solution,
+    this->zero_constraints);
 }
 
 template <int dim>
 void CompressibleNSSolver<dim>::create_solver_specific_nonzero_constraints()
 {
-  for (const auto &[id, bc] : this->param.heat_bc)
-  {
-    /**
-     * Apply manufactured solution for temperature
-     */
-    if (bc.type == BoundaryConditions::HeatBCType::exact_solution)
-    {
-      VectorTools::interpolate_boundary_values(*mapping,
-                                               *this->dof_handler,
-                                               id,
-                                               *this->exact_solution,
-                                               this->nonzero_constraints,
-                                               temperature_mask);
-    }
-
-    else if (bc.type == BoundaryConditions::HeatBCType::input_function)
-    {
-      // Dirichlet temperature given by user
-      VectorTools::interpolate_boundary_values(
-        *mapping,
-        *this->dof_handler,
-        id,
-        ScalarFunctionFromComponents<dim>(this->ordering->t_lower,
-                                          this->ordering->n_components,
-                                          *bc.temperature),
-        this->nonzero_constraints,
-        temperature_mask);
-    }
-  }
+  BoundaryConditions::apply_temperature_boundary_conditions(
+    false,
+    this->ordering->t_lower,
+    this->ordering->n_components,
+    *this->dof_handler,
+    *mapping,
+    this->param.heat_bc,
+    *this->exact_solution,
+    this->nonzero_constraints);
 }
 
 template <int dim>

@@ -203,13 +203,12 @@ namespace BoundaryConditions
                              "input_function and exact_solution types."));
       // Without any strong component, the mesh position would be free on
       // this boundary
-      AssertThrow((components != "none" ||
-                    std::is_same_v<BCEnumType, FluidBCType>),
-                  ExcMessage("The " + physics_str +
-                             " boundary condition for boundary " +
-                             std::to_string(id) +
-                             " sets \"dirichlet components = none\", which is "
-                             "only supported for the fluid velocity."));
+      AssertThrow(
+        (components != "none" || std::is_same_v<BCEnumType, FluidBCType>),
+        ExcMessage("The " + physics_str + " boundary condition for boundary " +
+                   std::to_string(id) +
+                   " sets \"dirichlet components = none\", which is "
+                   "only supported for the fluid velocity."));
       dirichlet_components =
         (components == "normal")     ? DirichletComponents::normal :
         (components == "tangential") ? DirichletComponents::tangential :

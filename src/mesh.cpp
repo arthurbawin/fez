@@ -839,7 +839,7 @@ namespace MeshTools
         param.mesh.use_deal_ii_cube_mesh ||
         param.mms_param.use_deal_ii_cube_mesh)
     {
-      is_cube_or_rectangle = true;
+      is_cube_or_rectangle          = true;
       const double       min_corner = (dim == 2) ? 0. : 0.;
       const double       max_corner = 1.;
       const unsigned int refinement_level =

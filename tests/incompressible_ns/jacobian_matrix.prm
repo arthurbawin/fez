@@ -73,25 +73,25 @@ subsection Fluid boundary conditions
   subsection boundary 0
     set id   = 1
     set name = x_min
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 2
     set name = x_max
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 2
     set id   = 3
     set name = y_min
-    set type = open_mms
+    set type = exact_neumann
   end
 
   subsection boundary 3
     set id   = 4
     set name = y_max
-    set type = open_mms
+    set type = exact_neumann
   end
 end
 

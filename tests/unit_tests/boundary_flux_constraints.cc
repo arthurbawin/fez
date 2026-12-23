@@ -1,4 +1,4 @@
-#include <boundary_conditions.h>
+#include <boundary_condition_tools.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
@@ -22,7 +22,7 @@
 // Note: this test was mostly AI-generated, but was reviewed, edited and tested.
 
 // This test compares three ways of building the normal flux constraints at the
-// corners and edges where slip (velocity) or no_flux (mesh position) walls
+// corners and edges where slip (velocity) or slip (mesh position) walls
 // meet:
 //
 //  - all walls: a single deal.II call with all wall ids (behaviour before the
@@ -227,7 +227,7 @@ void apply_flux_constraints(const Method                        method,
       for (const auto id : walls)
       {
         bcs[id].id   = id;
-        bcs[id].type = BoundaryConditions::Type::no_flux;
+        bcs[id].type = BoundaryConditions::PseudosolidBCType::slip;
       }
       BoundaryConditions::apply_mesh_position_boundary_conditions<dim>(
         false, 0, dim, dofs, mapping, bcs, zero, zero, constraints);
@@ -238,7 +238,7 @@ void apply_flux_constraints(const Method                        method,
       for (const auto id : walls)
       {
         bcs[id].id   = id;
-        bcs[id].type = BoundaryConditions::Type::slip;
+        bcs[id].type = BoundaryConditions::FluidBCType::slip;
       }
       BoundaryConditions::apply_velocity_boundary_conditions<dim>(
         false, 0, dim, dofs, mapping, bcs, zero, zero, constraints);
@@ -419,7 +419,7 @@ void compare_geometry(const Geometry     geometry,
               largest_weight = std::max(largest_weight, std::abs(weight));
             }
         }
-      // Position no_flux keeps the node on its wall: g is the node position.
+      // Position slip keeps the node on its wall: g is the node position.
       const Tensor<1, dim> g =
         position ? Tensor<1, dim>(A * node + translation) : Tensor<1, dim>();
       double largest_residual = 0.;
@@ -469,7 +469,7 @@ void compare_dimension()
         }
 }
 
-// Mesh position shifted by `shift` along y, used as the position_flux_mms data.
+// Mesh position shifted by `shift` along y, used as the exact_slip data.
 class ShiftedPosition : public Function<2>
 {
 public:
@@ -497,7 +497,7 @@ private:
 //           |       |       |
 //   (-1, 0) +-------*-------+ (1, 0)
 //              10       11
-//           no_flux   position_flux_mms
+//            slip       exact_slip
 //
 // After the map, both faces lie on one straight line of slope `slope`, with
 // normal n ~ (-slope, 1), and * lands at vertex = length (shift_x, shift_y).
@@ -594,9 +594,9 @@ void compare_redundant_conditions()
               std::map<types::boundary_id, BoundaryConditions::PseudosolidBC<2>>
                 bcs;
               bcs[10].id   = 10;
-              bcs[10].type = BoundaryConditions::Type::no_flux;
+              bcs[10].type = BoundaryConditions::PseudosolidBCType::slip;
               bcs[11].id   = 11;
-              bcs[11].type = BoundaryConditions::Type::position_flux_mms;
+              bcs[11].type = BoundaryConditions::PseudosolidBCType::exact_slip;
               BoundaryConditions::apply_mesh_position_boundary_conditions<2>(
                 false, 0, 2, dofs, mapping, bcs, zero, position, constraints);
             }
@@ -646,7 +646,7 @@ void compare_redundant_conditions()
                     << n_found << " of 2 DoFs" << std::endl;
             continue;
           }
-          // Residuals of the no_flux and of the shifted mms wall equations.
+          // Residuals of the slip and of the shifted exact_slip wall equations.
           deallog << "  " << method_name(method) << " vertex residual no_flux="
                   << format(normal * (u - vertex) / length)
                   << " mms=" << format(normal * (u - shifted_vertex) / length)

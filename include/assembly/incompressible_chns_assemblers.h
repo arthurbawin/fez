@@ -5,6 +5,7 @@
 #include <boundary_conditions.h>
 #include <components_ordering.h>
 #include <deal.II/base/table.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <parameter_reader.h>
 
 namespace Assembly
@@ -154,10 +155,10 @@ namespace Assembly
       using namespace BoundaryConditions;
 
       // There is no traction boundary assembler for the CHNS equations for now
-      AssertThrow(!has_boundary_condition(param.fluid_bc, Type::open_mms),
-                  ExcMessage(
-                    "The open_mms boundary condition is not implemented for "
-                    "the Cahn-Hilliard Navier-Stokes solver."));
+      AssertThrow(
+        !has_boundary_condition(param.fluid_bc, FluidBCType::exact_neumann),
+        ExcMessage("The exact_neumann boundary condition is not implemented "
+                   "for the Cahn-Hilliard Navier-Stokes solver."));
 
       // Assign the volume assembler
       assemblers.emplace_back(

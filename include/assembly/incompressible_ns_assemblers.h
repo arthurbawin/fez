@@ -5,6 +5,7 @@
 #include <boundary_conditions.h>
 #include <components_ordering.h>
 #include <deal.II/base/table.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <parameter_reader.h>
 
 namespace Assembly
@@ -224,7 +225,7 @@ namespace Assembly
           ordering, coupling_table));
 
       // Assign the relevant boundary assemblers
-      if (has_boundary_condition(param.fluid_bc, Type::open_mms))
+      if (has_boundary_condition(param.fluid_bc, FluidBCType::exact_neumann))
       {
         assemblers.emplace_back(
           std::make_unique<

@@ -506,7 +506,7 @@ namespace Assembly
 
           // Traction/open boundary condition with prescribed manufactured
           // solution
-          if (fluid_bc.type == BoundaryConditions::Type::open_mms)
+          if (fluid_bc.type == BoundaryConditions::FluidBCType::exact_neumann)
           {
             auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
 

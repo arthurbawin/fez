@@ -3,103 +3,183 @@
 
 #include <deal.II/base/parameter_handler.h>
 #include <deal.II/base/parsed_function.h>
-#include <deal.II/dofs/dof_tools.h>
-#include <deal.II/fe/component_mask.h>
-#include <deal.II/fe/mapping.h>
-#include <deal.II/lac/affine_constraints.h>
-#include <deal.II/lac/vector.h>
-#include <deal.II/numerics/vector_tools.h>
-#include <deal.II/numerics/vector_tools_interpolate.h>
+#include <deal.II/base/point.h>
+#include <deal.II/base/types.h>
 #include <utilities.h>
+
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <type_traits>
+#include <vector>
 
 using namespace dealii;
 
 /**
- *
+ * A namespace to handle the various types of boundary conditions.
  */
 namespace BoundaryConditions
 {
   /**
-   * Physics for which boundary conditions are available
+   * Fluid (velocity and pressure) boundary conditions.
    */
-  enum class PhysicsType
+  enum class FluidBCType
   {
-    fluid,
-    pseudosolid,
-    cahn_hilliard,
-    heat
-  };
-
-  /**
-   * Available boundary conditions
-   */
-  enum class Type
-  {
-    // Common
     none,
+
+    // Strongly enforced
+
+    // Velocity set to the functions u, v, w
     input_function,
-    dirichlet_mms,
+    // Velocity set to the exact solution
+    exact_solution,
+    // Periodic pair
     periodic,
-
-    // Flow
-    outflow,            // Do nothing
-    no_tangential_flow, // Enfore no tangential flow on the boundary
-    no_slip,            // Enforce given functions
-    weak_no_slip,       // Check that lagrange mult is defined, couple
-    slip,               // Enforce no_flux
-
+    // Zero velocity
+    no_slip,
+    // Zero normal velocity
+    slip,
+    // Zero tangential velocity
+    no_tangential_flow,
     // Velocity equal to the far-field velocity (given constant functions) minus
     // the rigid-body velocity
     body_frame_far_field,
+    // Normal and tangential velocity set to those of the exact velocity
+    exact_normal_tangential,
+    // Impose p strongly via interpolation constraint
+    dirichlet_pressure,
 
-    // Pressure
-    weak_pressure,      // Impose -p*n weakly via surface integral (traction)
-    dirichlet_pressure, // Impose p strongly via interpolation constraint
+    // Strongly and weakly enforced
 
-    // Combined
-    no_tangential_flow_with_weak_pressure, // Enforce no tangential flow +
-                                           // impose -p*n weakly
+    // No tangential flow + enforce -p*n weakly
+    no_tangential_flow_with_weak_pressure,
 
-    // These boundary conditions are for flow verification purposes:
-    // Set velocity to prescribed manufactured solution
-    velocity_mms,
-    // Set both the normal and tangential flux to u dot n/t = u_mms dot n/t
-    velocity_flux_mms,
-    pressure_mms,
-    // Set (-pI + nu*grad(u)) \cdot n = (-p_mmsI + nu*grad(u_mms)) \cdot n
-    open_mms,
+    // Weakly enforced
 
-    // Heat
-    heat_flux, // -k grad(T) * n = q_n
-
-    // Pseudo_solid
-    fixed, // Enforce 0 displacement. Default when no BC is prescribed?
-    coupled_to_fluid,  // Couple to lagrange mult
-    no_flux,           // Slip. Have to check what happens at corners, etc.
-    position_mms,      // Enforce x = x_mms
-    position_flux_mms, // Enforce x \cdot n = x_mms \cdot n
-
-    // Cahn-Hilliard
-    // no_flux
+    // Zero velocity enforced with a Lagrange multiplier
+    weak_no_slip,
+    // Zero traction or do-nothing, depending on the viscous term
+    outflow,
+    // Impose -p*n weakly via surface integral (traction)
+    weak_pressure,
+    // Natural boundary term of the momentum equation set to that of the exact
+    // solution, imposed weakly: (-p_ex I + nu grad(u_ex)) n in Laplacian form,
+    // the traction sigma_ex n in divergence form and for compressible flows
+    exact_neumann
   };
 
   /**
-   * Base class for boundary conditions
+   * Pseudosolid (mesh position) boundary conditions.
    */
+  enum class PseudosolidBCType
+  {
+    none,
+
+    // Strongly enforced
+
+    // Position set to the functions x, y, z
+    input_function,
+    // Position set to the exact solution
+    exact_solution,
+    // Initial position, x = X
+    fixed,
+    // Initial normal position, x.n = X.n
+    slip,
+    // Normal position set to that of the exact position
+    exact_slip,
+    // Position set to the initial position displaced by the fluid force,
+    // through constraints on the Lagrange multiplier of the weak_no_slip fluid
+    // boundary
+    coupled_to_fluid
+  };
+
+  /**
+   * Cahn-Hilliard (tracer and potential) boundary conditions.
+   */
+  enum class CahnHilliardBCType
+  {
+    none,
+
+    // Strongly enforced
+
+    // Tracer and potential set to the exact solution
+    exact_solution,
+    // Periodic pair
+    periodic,
+
+    // Weakly enforced
+
+    // Zero normal flux of tracer and potential (natural)
+    no_flux
+  };
+
+  /**
+   * Temperature boundary conditions.
+   */
+  enum class HeatBCType
+  {
+    none,
+
+    // Strongly enforced
+
+    // Temperature set to the function "temperature"
+    input_function,
+    // Temperature set to the exact solution
+    exact_solution,
+    // Periodic pair
+    periodic,
+
+    // Weakly enforced
+
+    // Zero heat flux (natural)
+    no_flux,
+    // -k grad(T) * n = q_n, with q_n the function "temperature"
+    heat_flux
+  };
+
+  /**
+   * Return the name of the physics whose boundary condition types are the
+   * values of @p BCEnumType.
+   */
+  template <typename BCEnumType>
+  constexpr const char *get_physics_name()
+  {
+    if constexpr (std::is_same_v<BCEnumType, FluidBCType>)
+      return "fluid";
+    else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
+      return "pseudosolid";
+    else if constexpr (std::is_same_v<BCEnumType, CahnHilliardBCType>)
+      return "cahn_hilliard";
+    else if constexpr (std::is_same_v<BCEnumType, HeatBCType>)
+      return "heat";
+    else
+      // Always false, but depends on BCEnumType to be portable
+      static_assert(!std::is_same_v<BCEnumType, BCEnumType>,
+                    "No physics name for this boundary condition type enum.");
+  }
+
+  /**
+   * Base class for the boundary conditions of a physics, whose types are the
+   * values of @p BCEnumType.
+   */
+  template <typename BCEnumType>
   class BoundaryCondition
   {
   public:
+    using Type = BCEnumType;
+
     /**
      * Virtual destructor.
      */
     virtual ~BoundaryCondition() = default;
 
-    // Physics associated to this boundary condition (type and string)
-    PhysicsType physics_type;
-    std::string physics_str;
-
     // Type of boundary condition
-    Type type;
+    Type type = Type::none;
+
+    // Name of the physics, for the parameter documentation and error messages
+    static inline const std::string physics_str =
+      get_physics_name<BCEnumType>();
 
     // Id of the associated boundary
     types::boundary_id id;
@@ -116,6 +196,10 @@ namespace BoundaryConditions
      * Declare the parameters common to all boundary conditions
      */
     virtual void declare_parameters(ParameterHandler &prm);
+
+    /**
+     * Read the parameters common to all boundary conditions
+     */
     virtual void read_parameters(ParameterHandler &prm);
 
     /**
@@ -125,10 +209,10 @@ namespace BoundaryConditions
   };
 
   /**
-   * A boundary condition for the incompressible Navier-Stokes equations.
+   * A boundary condition for the Navier-Stokes equations.
    */
   template <int dim>
-  class FluidBC : public BoundaryCondition
+  class FluidBC : public BoundaryCondition<FluidBCType>
   {
   public:
     /**
@@ -182,7 +266,7 @@ namespace BoundaryConditions
    * for the mesh movement analogy.
    */
   template <int dim>
-  class PseudosolidBC : public BoundaryCondition
+  class PseudosolidBC : public BoundaryCondition<PseudosolidBCType>
   {
   public:
     /// Prescribed mesh position (used only for input_function)
@@ -213,11 +297,9 @@ namespace BoundaryConditions
    * A boundary condition for the Cahn-Hilliard tracer and potential.
    */
   template <int dim>
-  class CahnHilliardBC : public BoundaryCondition
+  class CahnHilliardBC : public BoundaryCondition<CahnHilliardBCType>
   {
   public:
-    virtual void declare_parameters(ParameterHandler &prm) override;
-    virtual void read_parameters(ParameterHandler &prm) override;
     virtual void set_time(const double) override {}
   };
 
@@ -225,7 +307,7 @@ namespace BoundaryConditions
    * A boundary condition for the heat equation.
    */
   template <int dim>
-  class HeatBC : public BoundaryCondition
+  class HeatBC : public BoundaryCondition<HeatBCType>
   {
   public:
     // User-defined temperature function for input_function boundary
@@ -268,7 +350,7 @@ namespace BoundaryConditions
   template <typename BCType>
   bool has_boundary_condition(
     const std::map<types::boundary_id, BCType> &boundary_conditions,
-    const Type                                  type)
+    const typename BCType::Type                 type)
   {
     for (const auto &[id, bc] : boundary_conditions)
       if (bc.type == type)
@@ -283,7 +365,7 @@ namespace BoundaryConditions
   template <typename BCType>
   std::set<types::boundary_id> get_boundary_ids(
     const std::map<types::boundary_id, BCType> &boundary_conditions,
-    const Type                                  type)
+    const typename BCType::Type                 type)
   {
     std::set<types::boundary_id> ids;
     for (const auto &[id, bc] : boundary_conditions)
@@ -318,205 +400,10 @@ namespace BoundaryConditions
   {
     std::vector<PeriodicPair> pairs;
     for (const auto &[id, bc] : boundary_conditions)
-      if (bc.type == Type::periodic && id < bc.periodic_id)
+      if (bc.type == BCType::Type::periodic && id < bc.periodic_id)
         pairs.push_back({id, bc.periodic_id, bc.periodic_direction});
     return pairs;
   }
-
-  /**
-   * Constrain the dofs of the periodic boundaries @p pairs, for all fields, to
-   * their counterpart on the paired boundary.
-   *
-   * This should be called before applying the other boundary conditions, which
-   * skip already constrained dofs: where a periodic boundary meets e.g. a wall,
-   * only the counterpart then receives the wall condition, and both dofs stay
-   * equal. In the reverse order, the periodicity constraint would be skipped.
-   */
-  template <int dim>
-  void
-  apply_periodic_boundary_conditions(const DoFHandler<dim> &dof_handler,
-                                     const std::vector<PeriodicPair> &pairs,
-                                     AffineConstraints<double> &constraints);
-
-  /**
-   * Return the locally relevant dofs of the components of @p component_mask
-   * on the periodic boundaries @p pairs.
-   *
-   * Which dof of a periodic pair is constrained to the other depends on the
-   * dof numbering, thus on the partition. A dof which must not be constrained,
-   * such as the pinned pressure dof, is chosen outside of these boundaries, so
-   * that the choice does not depend on the partition.
-   */
-  template <int dim>
-  IndexSet
-  extract_periodic_boundary_dofs(const DoFHandler<dim> &dof_handler,
-                                 const ComponentMask   &component_mask,
-                                 const std::vector<PeriodicPair> &pairs);
-
-  /**
-   *
-   *
-   */
-  template <int dim>
-  void apply_velocity_boundary_conditions(
-    const bool             homogeneous,
-    const unsigned int     u_lower,
-    const unsigned int     n_components,
-    const DoFHandler<dim> &dof_handler,
-    const Mapping<dim>    &mapping,
-    const std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>>
-                              &fluid_bc,
-    const Function<dim>       &exact_solution,
-    const Function<dim>       &exact_velocity,
-    AffineConstraints<double> &constraints);
-
-
-  /**
-   *
-   *
-   */
-
-  template <int dim>
-  void apply_pressure_boundary_conditions(
-    const bool             homogeneous,
-    const unsigned int     p_lower,
-    const unsigned int     n_components,
-    const DoFHandler<dim> &dof_handler,
-    const Mapping<dim>    &mapping,
-    const std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>>
-                              &fluid_bc,
-    const Function<dim>       &exact_solution,
-    AffineConstraints<double> &constraints);
-
-
-  /**
-   *
-   *
-   */
-  template <int dim>
-  void apply_mesh_position_boundary_conditions(
-    const bool             homogeneous,
-    const unsigned int     x_lower,
-    const unsigned int     n_components,
-    const DoFHandler<dim> &dof_handler,
-    const Mapping<dim>    &mapping,
-    const std::map<types::boundary_id, BoundaryConditions::PseudosolidBC<dim>>
-                              &pseudosolid_bc,
-    const Function<dim>       &exact_solution,
-    const Function<dim>       &exact_mesh_position,
-    AffineConstraints<double> &constraints);
-
-  /**
-   *
-   */
-  template <int dim>
-  void
-  constrain_pressure_point(const DoFHandler<dim> &dof_handler,
-                           const IndexSet        &locally_relevant_dofs,
-                           const Mapping<dim>    &mapping,
-                           const Function<dim>   &exact_solution,
-                           const unsigned int     p_lower,
-                           const std::vector<PeriodicPair> &periodic_pairs,
-                           const bool                       set_to_zero,
-                           AffineConstraints<double>       &constraints,
-                           types::global_dof_index &constrained_pressure_dof,
-                           Point<dim>       &constrained_pressure_support_point,
-                           const Point<dim> &reference_point = Point<dim>());
-
-  /**
-   * Enforcing zero-mean pressure yields the linear constraint:
-   *
-   *  int_\Omega p dx = 0  -> sum_j a_j * p_j = 0,
-   *
-   * where the c_j are obtained from integrating the pressure shape functions
-   * over \Omega. This is satisfied by constraining a single pressure DoF to
-   *
-   *  p_0 = - sum_{j != 0} a_j/a_0 * p_j := sum_{j != 0} c_j * p_j.
-   *
-   * This function computes the weights c_j and sets the pressure dof to
-   * constrain "constrained_pressure_dof", which is simply the (globally) first
-   * pressure DoF, excluding those on the periodic boundaries @p periodic_pairs,
-   * which may be constrained to their periodic counterpart.
-   *
-   * Important: since this is a global constraint, this pressure dof will be
-   * coupled to *all* other pressure dofs (on MPI processes which have this dof
-   * as owned or ghost). This fills the sparsity pattern and is thus highly
-   * inefficient. Enforcing zero-mean this way is only meant for verification on
-   * corner-case (pun intended, see further) convergence studies, in particular
-   * for 3D tests with some specific non-divergence-free velocity fields, which
-   * show either reduced convergence order for the pressure or even no
-   * convergence at all when setting a corner pressure DoF to zero.
-   *
-   * Also important: Note that this function adds all the non-local pressure
-   * dofs to the vector of locally relevant dofs on ranks for which the
-   * constrained pressure dof is relevant. This should be kept in mind when
-   * performing operations on locally_relevant_dofs. For example, newly added
-   * relevant pressure dofs do not have a matching support point in the map
-   * retrieved from map_dofs_to_support_points.
-   */
-  template <int dim>
-  void create_zero_mean_pressure_constraints_data(
-    const Triangulation<dim>        &tria,
-    const DoFHandler<dim>           &dof_handler,
-    IndexSet                        &locally_relevant_dofs,
-    std::vector<unsigned char>      &dofs_to_component,
-    const Mapping<dim>              &mapping,
-    const Quadrature<dim>           &quadrature,
-    const unsigned int               p_lower,
-    const std::vector<PeriodicPair> &periodic_pairs,
-    types::global_dof_index         &constrained_pressure_dof,
-    std::vector<std::pair<types::global_dof_index, double>>
-      &constraint_weights);
-
-  /**
-   * Given the weights and dof computed with the function above,
-   * add the single zero-mean constraint on the specified pressure dof to
-   * the passed constraints.
-   *
-   * Important: this yields a very inefficient sparsity pattern and should only
-   * be used for specific verification tests, see above.
-   */
-  void add_zero_mean_pressure_constraints(
-    AffineConstraints<double>     &constraints,
-    const IndexSet                &locally_relevant_dofs,
-    const types::global_dof_index &constrained_pressure_dof,
-    const std::vector<std::pair<types::global_dof_index, double>>
-      &constraint_weights);
-
-  /**
-   *
-   */
-  template <int dim, typename VectorType>
-  void remove_mean_pressure(const ComponentMask   &pressure_mask,
-                            const DoFHandler<dim> &dof_handler,
-                            const double           mean_pressure,
-                            VectorType            &solution)
-  {
-    const IndexSet owned_pressure_dofs =
-      DoFTools::extract_dofs(dof_handler, pressure_mask);
-    for (const auto i : owned_pressure_dofs)
-      solution[i] -= mean_pressure;
-    solution.compress(VectorOperation::add);
-  }
-
-  /**
-   * Apply the given field name as solution for the whole volume and boundaries.
-   * Not a boundary condition per se, but a similar constraint on the field
-   * dofs.
-   */
-  template <int dim, typename VectorType>
-  void apply_field_as_solution_on_volume_and_boundaries(
-    const DoFHandler<dim>      &dof_handler,
-    const Mapping<dim>         &mapping,
-    const Function<dim>        &exact_solution,
-    VectorType                 &present_solution,
-    VectorType                 &local_present_solution,
-    const IndexSet             &locally_relevant_dofs,
-    std::vector<unsigned char> &dofs_to_component,
-    const ComponentMask        &component_mask,
-    const bool                  homogeneous,
-    AffineConstraints<double>  &constraints);
-
 } // namespace BoundaryConditions
 
 /**
@@ -593,40 +480,6 @@ public:
     return 0.;
   }
 };
-
-/**
- * This function is meant to represent the spatial identity function,
- * and is used to enforce a no displacement boundary condition for a
- * pseudosolid mesh movement problem, that is, x(X) = X.
- *
- * The only trick is that depending on the problem, the index of the
- * position variables in the solution vector may vary, so this needs
- * to be specified by the @p x_lower parameter.
- *
- * Note that if we were solving for the displacement instead of the
- * position, this function would simply be the zero function.
- */
-template <int dim>
-class FixedMeshPosition : public Function<dim>
-{
-public:
-  // Lower bound of the mesh position variable (first component)
-  const unsigned int x_lower;
-
-public:
-  FixedMeshPosition(const unsigned int x_lower, const unsigned int n_components)
-    : Function<dim>(n_components)
-    , x_lower(x_lower)
-  {}
-
-  virtual void vector_value(const Point<dim> &p,
-                            Vector<double>   &values) const override
-  {
-    for (unsigned int d = 0; d < dim; ++d)
-      values[x_lower + d] = p[d];
-  }
-};
-
 
 /* ---------------- template and inline functions ----------------- */
 
@@ -705,68 +558,5 @@ void BoundaryConditions::read_boundary_conditions(
   prm.leave_subsection();
 }
 
-template <int dim, typename VectorType>
-void BoundaryConditions::apply_field_as_solution_on_volume_and_boundaries(
-  const DoFHandler<dim>      &dof_handler,
-  const Mapping<dim>         &mapping,
-  const Function<dim>        &exact_solution,
-  VectorType                 &present_solution,
-  VectorType                 &local_present_solution,
-  const IndexSet             &locally_relevant_dofs,
-  std::vector<unsigned char> &dofs_to_component,
-  const ComponentMask        &component_mask,
-  const bool                  homogeneous,
-  AffineConstraints<double>  &constraints)
-{
-  const auto zero_fun =
-    Functions::ZeroFunction<dim>(exact_solution.n_components);
-  const Function<dim> &f = homogeneous ? zero_fun : exact_solution;
-  VectorTools::interpolate(
-    mapping, dof_handler, f, local_present_solution, component_mask);
-
-  present_solution = local_present_solution;
-
-  if (dofs_to_component.empty())
-    fill_dofs_to_component(dof_handler,
-                           locally_relevant_dofs,
-                           dofs_to_component);
-
-  for (const auto &dof : locally_relevant_dofs)
-  {
-    const unsigned char comp =
-      dofs_to_component[locally_relevant_dofs.index_within_set(dof)];
-
-    /**
-     * Non-local dofs may have been added to locally_relevant_dofs after its
-     * creation : for these dofs, the component index cannot be determined by
-     * looping over the local cells, thus we cannot decide here if the missing
-     * component index is the field currently being constrained... The map
-     * dofs_to_component should be updated when adding these dofs to
-     * locally_relevant_dofs.
-     *
-     * Currently, this happens when enforcing a zero mean pressure (which adds
-     * all pressure dofs to some ranks), and when adding lambda dofs as relevant
-     * in the FSI solver. The first case is prevented by checking the options in
-     * parameter_reader.cpp, the other should not come up because it does not
-     * make too much sense to set an exact Lagrange multiplier (and there is no
-     * currently no way to do it in the parameter file).
-     */
-    Assert(
-      comp != static_cast<unsigned char>(-1),
-      ExcMessage(
-        "You are trying to apply a prescribed exact field in parallel, but the "
-        "component index for some dofs on this partition could not be "
-        "determined, and "
-        "thus the constraints for this field may be incomplete. This is likely "
-        "because at some point, non-local dofs for this field were added to "
-        "the vector of locally relevant dofs, but their components in the "
-        "dofs_to_component map were not updated accordingly. To solve this, "
-        "the dofs_to_component should be updated whenever ghost dofs are added "
-        "to locally_relevant_dofs."));
-    if (component_mask[comp])
-      if (constraints.can_store_line(dof) && !constraints.is_constrained(dof))
-        constraints.add_constraint(dof, {}, present_solution[dof]);
-  }
-}
 
 #endif

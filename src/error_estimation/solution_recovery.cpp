@@ -7,6 +7,7 @@
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/mapping_fe.h>
 #include <deal.II/numerics/data_out.h>
+#include <deal.II/numerics/vector_tools.h>
 #include <error_estimation/patches.h>
 #include <error_estimation/solution_recovery.h>
 #include <mesh_and_dof_tools.h>

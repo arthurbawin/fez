@@ -24,7 +24,7 @@ NSSolverBodyFrame<dim>::NSSolverBodyFrame(const ParameterReader<dim> &param)
   // boundaries, evaluated at the center of the body
   bool is_first_far_field = true;
   for (const auto &[id, bc] : param.fluid_bc)
-    if (bc.type == BoundaryConditions::Type::body_frame_far_field)
+    if (bc.type == BoundaryConditions::FluidBCType::body_frame_far_field)
     {
       const std::array<const Function<dim> *, 3> functions = {
         {bc.u.get(), bc.v.get(), bc.w.get()}};
@@ -74,20 +74,19 @@ void NSSolverBodyFrame<dim>::check_parameters() const
   bool has_body      = false;
   for (const auto &[id, bc] : param.fluid_bc)
   {
-    if (bc.type == BoundaryConditions::Type::body_frame_far_field)
+    if (bc.type == BoundaryConditions::FluidBCType::body_frame_far_field)
       has_far_field = true;
-    if (bc.type == BoundaryConditions::Type::no_slip)
+    if (bc.type == BoundaryConditions::FluidBCType::no_slip)
       has_body = true;
 
     // With a moving body, a prescribed pressure or traction would apply to
     // the modified pressure, not to the physical pressure.
     AssertThrow(
-      bc.type != BoundaryConditions::Type::weak_pressure &&
-        bc.type != BoundaryConditions::Type::dirichlet_pressure &&
-        bc.type !=
-          BoundaryConditions::Type::no_tangential_flow_with_weak_pressure &&
-        bc.type != BoundaryConditions::Type::pressure_mms &&
-        bc.type != BoundaryConditions::Type::open_mms,
+      bc.type != BoundaryConditions::FluidBCType::weak_pressure &&
+        bc.type != BoundaryConditions::FluidBCType::dirichlet_pressure &&
+        bc.type != BoundaryConditions::FluidBCType::
+                     no_tangential_flow_with_weak_pressure &&
+        bc.type != BoundaryConditions::FluidBCType::exact_neumann,
       ExcMessage("The fluid boundary condition on boundary " +
                  std::to_string(bc.id) +
                  " prescribes the pressure or the traction, which is not "
@@ -121,13 +120,11 @@ void NSSolverBodyFrame<dim>::create_solver_specific_constraints_data()
 
   const auto &fluid_bc      = this->param.fluid_bc;
   const auto  far_field_ids = BoundaryConditions::get_boundary_ids(
-    fluid_bc, BoundaryConditions::Type::body_frame_far_field);
-  const auto outflow_ids =
-    BoundaryConditions::get_boundary_ids(fluid_bc,
-                                         BoundaryConditions::Type::outflow);
-  const auto body_ids =
-    BoundaryConditions::get_boundary_ids(fluid_bc,
-                                         BoundaryConditions::Type::no_slip);
+    fluid_bc, BoundaryConditions::FluidBCType::body_frame_far_field);
+  const auto outflow_ids = BoundaryConditions::get_boundary_ids(
+    fluid_bc, BoundaryConditions::FluidBCType::outflow);
+  const auto body_ids = BoundaryConditions::get_boundary_ids(
+    fluid_bc, BoundaryConditions::FluidBCType::no_slip);
 
   for (unsigned int d = 0; d < dim; ++d)
     far_field_dofs[d] = DoFTools::extract_boundary_dofs(

@@ -90,25 +90,25 @@ subsection Fluid boundary conditions
   subsection boundary 0
     set id   = 2
     set name = Left
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 3
     set name = Right
-    set type = open_mms
+    set type = exact_neumann
   end
 
   subsection boundary 2
     set id   = 4
     set name = Top
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 3
     set id   = 5
     set name = Bottom
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 4
@@ -124,25 +124,25 @@ subsection Pseudosolid boundary conditions
   subsection boundary 0
     set id   = 2
     set name = Left
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 3
     set name = Right
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 2
     set id   = 4
     set name = Top
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 3
     set id   = 5
     set name = Bottom
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 4

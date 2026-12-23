@@ -12,6 +12,7 @@
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/grid/manifold_lib.h>
 #include <deal.II/grid/tria_description.h>
+#include <deal.II/numerics/vector_tools.h>
 #include <mesh.h>
 #include <parameter_reader.h>
 #include <parameters.h>
@@ -1017,10 +1018,9 @@ namespace MeshTools
     }
   }
 
-  template <int dim>
-  void check_single_boundary_condition(
-    const BoundaryConditions::BoundaryCondition &bc,
-    const ParameterReader<dim>                  &param)
+  template <int dim, typename BCType>
+  void check_single_boundary_condition(const BCType               &bc,
+                                       const ParameterReader<dim> &param)
   {
     // Check that boundary id given in parameter file exists in the mesh
     AssertThrow(param.mesh.id2name.count(bc.id) == 1,

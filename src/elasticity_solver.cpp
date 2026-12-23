@@ -1,5 +1,6 @@
 
 #include <assembly/elasticity_assemblers.h>
+#include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <deal.II/base/work_stream.h>
 #include <deal.II/dofs/dof_tools.h>

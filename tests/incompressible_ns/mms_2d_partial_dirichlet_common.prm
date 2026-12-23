@@ -1,0 +1,125 @@
+# Base parameters of the manufactured solutions with partial Dirichlet
+# conditions, included by the mms_2d_partial_dirichlet_* tests, which override
+# some entries after the include statement. Not a test on its own (no .output
+# file).
+#
+# Unit square, exact solution on x_min and x_max, normal velocity prescribed on
+# y_min, tangential velocity on y_max, Laplacian viscous term.
+
+subsection Dimension
+  set dimension = 2
+end
+
+subsection Timer
+  set enable timer = false
+end
+
+subsection Output
+  set write vtu results = false
+  set output directory  = ../data/mms/
+  set output prefix     = solution
+end
+
+subsection Mesh
+  set verbosity = quiet
+end
+
+subsection Time integration
+  set scheme = stationary
+end
+
+subsection Nonlinear solver
+  set verbosity            = quiet
+  set tolerance            = 1e-8
+  set divergence_tolerance = 1e+4
+  set max_iterations       = 50
+  set analytic_jacobian    = true
+end
+
+subsection Linear solver
+  subsection main physics
+    set verbosity = quiet
+    set method    = direct_mumps
+  end
+end
+
+subsection FiniteElements
+  set Velocity degree = 2
+  set Pressure degree = 1
+end
+
+subsection Physical properties
+  set number of fluids = 1
+
+  subsection Fluid 0
+    set density             = 1.2345
+    set kinematic viscosity = 9.8765
+  end
+end
+
+subsection Initial conditions
+  subsection velocity
+    set Function expression = 0; 0
+  end
+end
+
+# Normal velocity prescribed on y_min, tangential velocity on y_max, and the
+# exact pseudo-traction (-p I + nu grad(u)) n on the free components. The exact
+# velocity and pseudo-traction have nonzero normal and tangential parts on both.
+subsection Fluid boundary conditions
+  set number                = 4
+  set fix pressure constant = false
+
+  subsection boundary 0
+    set id   = 1
+    set name = x_min
+    set type = exact_solution
+  end
+
+  subsection boundary 1
+    set id   = 2
+    set name = x_max
+    set type = exact_solution
+  end
+
+  subsection boundary 2
+    set id                   = 3
+    set name                 = y_min
+    set type                 = exact_solution
+    set dirichlet components = normal
+  end
+
+  subsection boundary 3
+    set id                   = 4
+    set name                 = y_max
+    set type                 = exact_solution
+    set dirichlet components = tangential
+  end
+end
+
+subsection Exact solution
+  subsection exact velocity
+    set Function expression = sin(pi*x)*cos(pi*y) + (1+y)*(1+y); -cos(pi*x)*sin(pi*y) + x*x
+  end
+
+  subsection exact pressure
+    set Function expression = cos(pi*x)*sin(pi*y) + x
+  end
+end
+
+subsection Manufactured solution
+  set enable            = true
+  set type              = space
+  set convergence steps = 2
+
+  subsection Space convergence
+    set use dealii cube mesh = true
+    set norms to compute     = L2_norm, Linfty_norm, H1_seminorm
+  end
+
+  subsection Time convergence
+    set norm                = Linfty
+    set use spatial mesh    = true
+    set time step reduction = 0.5
+  end
+end

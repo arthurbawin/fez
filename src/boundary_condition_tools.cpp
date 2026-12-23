@@ -220,7 +220,9 @@ namespace BoundaryConditions
                const Function<dim>      &g,
                const DirichletComponents components)
       {
-        Assert(components != DirichletComponents::all, ExcInternalError());
+        Assert(components == DirichletComponents::normal ||
+                 components == DirichletComponents::tangential,
+               ExcInternalError());
         AssertDimension(g.n_components, dim);
         boundaries[{boundary_id,
                     components == DirichletComponents::tangential}] =
@@ -382,17 +384,20 @@ namespace BoundaryConditions
                 bc.id, *bc.u, *bc.v, *bc.w, bc.dirichlet_components);
               break;
             }
+            case DirichletComponents::none:
+              // Traction only, assembled weakly
+              break;
             default:
               DEAL_II_ASSERT_UNREACHABLE();
           }
           break;
         case FluidBCType::exact_solution:
-          if (bc.dirichlet_components != DirichletComponents::all)
+          if (bc.dirichlet_components == DirichletComponents::all)
+            dirichlet_fun = &exact_solution;
+          else if (bc.dirichlet_components != DirichletComponents::none)
             flux_constraints.add(bc.id,
                                  exact_velocity,
                                  bc.dirichlet_components);
-          else
-            dirichlet_fun = &exact_solution;
           break;
         case FluidBCType::slip:
           flux_constraints.add(bc.id,

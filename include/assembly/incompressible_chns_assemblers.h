@@ -159,6 +159,12 @@ namespace Assembly
         !has_boundary_condition(param.fluid_bc, FluidBCType::exact_neumann),
         ExcMessage("The exact_neumann boundary condition is not implemented "
                    "for the Cahn-Hilliard Navier-Stokes solver."));
+      AssertThrow(!has_partial_dirichlet_condition(param.fluid_bc),
+                  ExcMessage("Partial Dirichlet conditions on the velocity "
+                             "(\"dirichlet components\" normal, tangential or "
+                             "none) "
+                             "are not implemented for the Cahn-Hilliard "
+                             "Navier-Stokes solver."));
 
       // Assign the volume assembler
       assemblers.emplace_back(

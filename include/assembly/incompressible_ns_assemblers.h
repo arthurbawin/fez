@@ -140,30 +140,41 @@ namespace Assembly
     };
 
     /**
-     * Assembler for the traction/open boundary condition for which the stress
-     * flux is prescribed by a manufactured solution. The assembled weak form
-     * writes:
+     * Assembler for the prescribed traction t, the natural boundary term of
+     * the momentum equation. The assembled weak form writes:
      *
-     * (\phi_{u,i}, - \sigma(u_exact, p_exact) \cdot n)_\Gamma.
+     * (\phi_{u,i}, - t)_\Gamma,
+     *
+     * with t the pseudo-traction (-p I + nu grad(u)) n in Laplacian form or
+     * the traction \sigma(u, p) n in divergence form.
+     *
+     * For "exact_neumann" boundary conditions, t = t_exact is computed from the
+     * exact solution. For "input_function" and "exact_solution" boundaries, t
+     * is the projection onto free components of the user-provided traction (for
+     * input_function) or of t_exact (for exact_solution).
+     *
+     * FIXME: On moving meshes, the dependence of the face measure and normal on
+     * the mesh position is not included in the Jacobian matrix.
      */
     template <int dim,
               typename ScratchData,
               typename CopyData,
               AssemblyFlags assembly_flags>
-    class MMSTractionAssembler
-      : public Base<ScratchData, CopyData, assembly_flags>
+    class TractionAssembler : public Base<ScratchData, CopyData, assembly_flags>
     {
       using BaseType = Base<ScratchData, CopyData, assembly_flags>;
 
     public:
-      MMSTractionAssembler(const ParameterReader<dim> &param,
-                           const ComponentOrdering    &ordering)
+      TractionAssembler(const ParameterReader<dim> &param,
+                        const ComponentOrdering    &ordering)
         : Base<ScratchData, CopyData, assembly_flags>(ordering)
         , param(param)
       {}
 
       /**
-       * This form has no local matrix to assemble.
+       * This form has no local matrix to assemble on fixed meshes.
+       *
+       * FIXME: Add contributions on moving meshes.
        */
       virtual void assemble_matrix(const ScratchData &,
                                    CopyData &) const override
@@ -225,11 +236,12 @@ namespace Assembly
           ordering, coupling_table));
 
       // Assign the relevant boundary assemblers
-      if (has_boundary_condition(param.fluid_bc, FluidBCType::exact_neumann))
+      if (has_boundary_condition(param.fluid_bc, FluidBCType::exact_neumann) ||
+          has_partial_dirichlet_condition(param.fluid_bc))
       {
         assemblers.emplace_back(
           std::make_unique<
-            MMSTractionAssembler<dim, ScratchData, CopyData, assembly_flags>>(
+            TractionAssembler<dim, ScratchData, CopyData, assembly_flags>>(
             param, ordering));
       }
     }

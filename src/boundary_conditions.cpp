@@ -92,7 +92,8 @@ namespace BoundaryConditions
     {
       case FluidBCType::input_function:
       case FluidBCType::exact_solution:
-        return bc.dirichlet_components != DirichletComponents::tangential;
+        return bc.dirichlet_components == DirichletComponents::all ||
+               bc.dirichlet_components == DirichletComponents::normal;
       case FluidBCType::no_slip:
       case FluidBCType::slip:
       case FluidBCType::body_frame_far_field:
@@ -150,9 +151,9 @@ namespace BoundaryConditions
       prm.declare_entry(
         "dirichlet components",
         "all",
-        Patterns::Selection("all|normal|tangential"),
+        Patterns::Selection("all|normal|tangential|none"),
         "Components of the vector prescribed strongly by an input_function or "
-        "exact_solution boundary condition.");
+        "exact_solution boundary condition (none: velocity only).");
   }
 
   template <typename BCEnumType>
@@ -200,9 +201,19 @@ namespace BoundaryConditions
                              " sets \"dirichlet components = " + components +
                              "\", which is only supported for the "
                              "input_function and exact_solution types."));
+      // Without any strong component, the mesh position would be free on
+      // this boundary
+      AssertThrow((components != "none" ||
+                    std::is_same_v<BCEnumType, FluidBCType>),
+                  ExcMessage("The " + physics_str +
+                             " boundary condition for boundary " +
+                             std::to_string(id) +
+                             " sets \"dirichlet components = none\", which is "
+                             "only supported for the fluid velocity."));
       dirichlet_components =
         (components == "normal")     ? DirichletComponents::normal :
         (components == "tangential") ? DirichletComponents::tangential :
+        (components == "none")       ? DirichletComponents::none :
                                        DirichletComponents::all;
     }
   }
@@ -210,10 +221,11 @@ namespace BoundaryConditions
   template <int dim>
   FluidBC<dim>::FluidBC()
   {
-    u = std::make_shared<Functions::ParsedFunction<dim>>();
-    v = std::make_shared<Functions::ParsedFunction<dim>>();
-    w = std::make_shared<Functions::ParsedFunction<dim>>();
-    p = std::make_shared<Functions::ParsedFunction<dim>>();
+    u        = std::make_shared<Functions::ParsedFunction<dim>>();
+    v        = std::make_shared<Functions::ParsedFunction<dim>>();
+    w        = std::make_shared<Functions::ParsedFunction<dim>>();
+    p        = std::make_shared<Functions::ParsedFunction<dim>>();
+    traction = std::make_shared<Functions::ParsedFunction<dim>>(dim);
     angular_velocity =
       std::make_shared<Functions::ParsedFunction<dim>>((dim == 2) ? 1 : dim);
   }
@@ -238,6 +250,10 @@ namespace BoundaryConditions
 
     prm.enter_subsection("p");
     p->declare_parameters(prm);
+    prm.leave_subsection();
+
+    prm.enter_subsection("traction");
+    traction->declare_parameters(prm, dim);
     prm.leave_subsection();
 
     prm.declare_entry(
@@ -286,6 +302,10 @@ namespace BoundaryConditions
     p->parse_parameters(prm);
     prm.leave_subsection();
 
+    prm.enter_subsection("traction");
+    traction->parse_parameters(prm);
+    prm.leave_subsection();
+
     weak_no_slip_tolerance = prm.get_double("weak no slip tolerance");
 
     prm.enter_subsection("rigid body rotation");
@@ -307,6 +327,7 @@ namespace BoundaryConditions
     v->set_time(new_time);
     w->set_time(new_time);
     p->set_time(new_time);
+    traction->set_time(new_time);
     angular_velocity->set_time(new_time);
   }
 

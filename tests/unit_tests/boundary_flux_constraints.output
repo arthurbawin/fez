@@ -228,6 +228,9 @@ DEAL::2D position input_function tangential: (I - n n)(u - g) = 0 satisfied, fre
 DEAL::2D position exact_solution normal: n . (u - g) = 0 satisfied, free components 1, homogeneous inhomogeneities zero
 DEAL::2D position exact_solution tangential: (I - n n)(u - g) = 0 satisfied, free components 1, homogeneous inhomogeneities zero
 DEAL::2D velocity no_slip normal: rejected
+DEAL::2D velocity input_function none: 0 constraints
+DEAL::2D velocity exact_solution none: 0 constraints
+DEAL::2D position input_function none: rejected
 DEAL::3D velocity input_function normal: n . (u - g) = 0 satisfied, free components 2, homogeneous inhomogeneities zero
 DEAL::3D velocity input_function tangential: (I - n n)(u - g) = 0 satisfied, free components 1, homogeneous inhomogeneities zero
 DEAL::3D velocity exact_solution normal: n . (u - g) = 0 satisfied, free components 2, homogeneous inhomogeneities zero
@@ -237,3 +240,6 @@ DEAL::3D position input_function tangential: (I - n n)(u - g) = 0 satisfied, fre
 DEAL::3D position exact_solution normal: n . (u - g) = 0 satisfied, free components 2, homogeneous inhomogeneities zero
 DEAL::3D position exact_solution tangential: (I - n n)(u - g) = 0 satisfied, free components 1, homogeneous inhomogeneities zero
 DEAL::3D velocity no_slip normal: rejected
+DEAL::3D velocity input_function none: 0 constraints
+DEAL::3D velocity exact_solution none: 0 constraints
+DEAL::3D position input_function none: rejected

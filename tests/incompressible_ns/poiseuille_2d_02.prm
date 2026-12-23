@@ -1,0 +1,24 @@
+# Poiseuille flow with the divergence viscous term and an outlet without strong
+# component (none), with the full traction
+# sigma n = (-p0, nu du/dy) = (-1, -0.8 y). Unlike the tangential outlet of
+# poiseuille_2d_01, the shear traction is data
+# here: a traction -p0 n alone would not give the Poiseuille flow. Same solution
+# as the tangential outlet.
+
+include poiseuille_2d_common.prm
+
+subsection Navier Stokes
+  # Viscous term 2 nu D(u) : D(v)
+  set viscous term = divergence
+end
+
+subsection Fluid boundary conditions
+  subsection boundary 1
+    set dirichlet components = none
+
+    # Traction (-p0, nu du/dy), outward normal (1, 0)
+    subsection traction
+      set Function expression = -1; -0.8*y
+    end
+  end
+end

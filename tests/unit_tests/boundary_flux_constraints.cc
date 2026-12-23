@@ -910,6 +910,7 @@ void check_exact_normal_tangential()
 //  - tangential: (I - n n)(u - g) = 0, with 1 free component.
 // When homogeneous, all inhomogeneities must vanish. A value other than "all"
 // with another type (no_slip) must be rejected when reading the parameters.
+// "none" adds no velocity constraint, and is rejected for the mesh position.
 template <int dim>
 void check_partial_dirichlet()
 {
@@ -1029,6 +1030,42 @@ void check_partial_dirichlet()
   catch (const ExceptionBase &)
   {
     deallog << dim << "D velocity no_slip normal: rejected" << std::endl;
+  }
+
+  // Without strong components (none), the velocity is not constrained, and the
+  // mesh position is rejected
+  for (const std::string type : {"input_function", "exact_solution"})
+  {
+    ParameterHandler                                               prm_none;
+    std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> fluid_bc;
+    fluid_bc[10].declare_parameters(prm_none);
+    prm_none.parse_input_from_string("set id = 10\nset type = " + type +
+                                     "\nset dirichlet components = none\n");
+    fluid_bc[10].read_parameters(prm_none);
+
+    AffineConstraints<double> constraints;
+    BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+      false, 0, dim, dofs, mapping, fluid_bc, g, g, constraints);
+    constraints.close();
+    deallog << dim << "D velocity " << type
+            << " none: " << constraints.n_constraints() << " constraints"
+            << std::endl;
+  }
+
+  ParameterHandler                       prm_position;
+  BoundaryConditions::PseudosolidBC<dim> position_bc;
+  position_bc.declare_parameters(prm_position);
+  prm_position.parse_input_from_string(
+    "set id = 10\nset type = input_function\nset dirichlet components = "
+    "none\n");
+  try
+  {
+    position_bc.read_parameters(prm_position);
+    deallog << dim << "D position input_function none: accepted" << std::endl;
+  }
+  catch (const ExceptionBase &)
+  {
+    deallog << dim << "D position input_function none: rejected" << std::endl;
   }
 }
 

@@ -510,16 +510,31 @@ namespace NavierStokesScratch
       fe_face_values[velocity].get_function_gradients_from_local_dof_values(
         current_local_dof_values, present_face_velocity_gradients[i_face]);
 
+      const auto &quad_points = fe_face_values.get_quadrature_points();
+
       // Exact solution with layout u-v-(w-)p and its gradient
-      exact_solution.vector_value_list(fe_face_values.get_quadrature_points(),
-                                       exact_solution_full);
-      exact_solution.vector_gradient_list(
-        fe_face_values.get_quadrature_points(), grad_exact_solution_full);
+      exact_solution.vector_value_list(quad_points, exact_solution_full);
+      exact_solution.vector_gradient_list(quad_points,
+                                          grad_exact_solution_full);
+
+      // Imposed (pseudo-)traction
+      const auto &fluid_bc = param.fluid_bc.at(face_boundary_id[i_face]);
+      const Functions::ParsedFunction<dim> *input_traction =
+        (fluid_bc.type == BoundaryConditions::FluidBCType::input_function &&
+         fluid_bc.dirichlet_components !=
+           BoundaryConditions::DirichletComponents::all) ?
+          fluid_bc.traction.get() :
+          nullptr;
 
       for (unsigned int q = 0; q < n_faces_q_points; ++q)
       {
         face_JxW_moving[i_face][q]     = fe_face_values.JxW(q);
         face_normals_moving[i_face][q] = fe_face_values.normal_vector(q);
+
+        if (input_traction)
+          for (unsigned int d = 0; d < dim; ++d)
+            face_input_traction_values[i_face][q][d] =
+              input_traction->value(quad_points[q], d);
 
         present_face_velocity_sym_gradients[i_face][q] =
           symmetrize(present_face_velocity_gradients[i_face][q]);
@@ -1539,6 +1554,9 @@ namespace NavierStokesScratch
     std::vector<std::vector<double>> present_face_velocity_divergence;
 
     std::vector<std::vector<double>> present_face_pressure_values;
+
+    // Imposed (pseudo-)traction
+    std::vector<std::vector<Tensor<1, dim>>> face_input_traction_values;
 
     // Shape functions in volume (each quad node and each dof)
     std::vector<std::vector<Tensor<1, dim>>>          phi_u;

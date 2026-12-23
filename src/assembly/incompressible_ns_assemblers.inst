@@ -66,57 +66,57 @@ namespace Assembly
                                    divergence_form | pseudo_solid>;
 
     /**
-     * MMS traction boundary condition
+     * Prescribed traction
      */
-    template class MMSTractionAssembler<2,
+    template class TractionAssembler<2,
                                         NavierStokesScratch::ScratchData<2>,
                                         CopyDataBase<>, ns_laplace_form>;
-    template class MMSTractionAssembler<3,
+    template class TractionAssembler<3,
                                         NavierStokesScratch::ScratchData<3>,
                                         CopyDataBase<>, ns_laplace_form>;
-    template class MMSTractionAssembler<2,
+    template class TractionAssembler<2,
                                         NavierStokesScratch::ScratchData<2>,
                                         CopyDataBase<>, stabilization>;
-    template class MMSTractionAssembler<3,
+    template class TractionAssembler<3,
                                         NavierStokesScratch::ScratchData<3>,
                                         CopyDataBase<>, stabilization>;
-    template class MMSTractionAssembler<2,
+    template class TractionAssembler<2,
                                         NavierStokesScratch::ScratchData<2>,
                                         CopyDataBase<>, divergence_form>;
-    template class MMSTractionAssembler<3,
+    template class TractionAssembler<3,
                                         NavierStokesScratch::ScratchData<3>,
                                         CopyDataBase<>, divergence_form>;
-    template class MMSTractionAssembler<2,
+    template class TractionAssembler<2,
                                         NavierStokesScratch::ScratchData<2>,
                                         CopyDataBase<>,
                                         stabilization | divergence_form>;
-    template class MMSTractionAssembler<3,
+    template class TractionAssembler<3,
                                         NavierStokesScratch::ScratchData<3>,
                                         CopyDataBase<>,
                                         stabilization | divergence_form>;
-    template class MMSTractionAssembler<
+    template class TractionAssembler<
       2,
       NavierStokesScratch::ScratchDataIncompressibleNSLambda<2>,
       CopyDataBase<2>,
       divergence_form>;
-    template class MMSTractionAssembler<
+    template class TractionAssembler<
       3,
       NavierStokesScratch::ScratchDataIncompressibleNSLambda<3>,
       CopyDataBase<2>,
       divergence_form>;
-    template class MMSTractionAssembler<2,
+    template class TractionAssembler<2,
                                         NavierStokesScratch::ScratchDataFSI<2>,
                                         CopyDataBase<>,
                                         divergence_form | pseudo_solid>;
-    template class MMSTractionAssembler<3,
+    template class TractionAssembler<3,
                                         NavierStokesScratch::ScratchDataFSI<3>,
                                         CopyDataBase<>,
                                         divergence_form | pseudo_solid>;
-    template class MMSTractionAssembler<2,
+    template class TractionAssembler<2,
                                         NavierStokesScratch::ScratchDataFSI_hp<2>,
                                         CopyDataBase<2>,
                                         divergence_form | pseudo_solid>;
-    template class MMSTractionAssembler<3,
+    template class TractionAssembler<3,
                                         NavierStokesScratch::ScratchDataFSI_hp<3>,
                                         CopyDataBase<2>,
                                         divergence_form | pseudo_solid>;

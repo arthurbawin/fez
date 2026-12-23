@@ -191,6 +191,33 @@ namespace PostProcessingTools
                          const VectorType                 &solution,
                          const FEValuesExtractors::Vector &velocity_extractor);
 
+  /**
+   * Compute the vorticity indicator h_K ||curl(u)||_{L2(K)} of each locally
+   * owned cell K, with h_K its diameter, as refinement/coarsening criterion.
+   * @p indicator has one entry per active cell, as
+   * KellyErrorEstimator::estimate().
+   */
+  template <int dim, typename VectorType>
+  void compute_vorticity_indicator(
+    const hp::MappingCollection<dim> &mapping_collection,
+    const DoFHandler<dim>            &dof_handler,
+    const hp::QCollection<dim>       &cell_quadrature_collection,
+    const VectorType                 &solution,
+    const FEValuesExtractors::Vector &velocity_extractor,
+    Vector<float>                    &indicator);
+
+  /**
+   * Non-hp version of the function above.
+   */
+  template <int dim, typename VectorType>
+  void compute_vorticity_indicator(
+    const Mapping<dim>               &mapping,
+    const DoFHandler<dim>            &dof_handler,
+    const Quadrature<dim>            &cell_quadrature,
+    const VectorType                 &solution,
+    const FEValuesExtractors::Vector &velocity_extractor,
+    Vector<float>                    &indicator);
+
   enum class SliceAxis : unsigned int
   {
     x = 0,
@@ -737,6 +764,62 @@ double PostProcessingTools::compute_max_cfl(
     hp::QCollection<dim>(cell_quadrature),
     solution,
     velocity_extractor);
+}
+
+template <int dim, typename VectorType>
+void PostProcessingTools::compute_vorticity_indicator(
+  const hp::MappingCollection<dim> &mapping_collection,
+  const DoFHandler<dim>            &dof_handler,
+  const hp::QCollection<dim>       &cell_quadrature_collection,
+  const VectorType                 &solution,
+  const FEValuesExtractors::Vector &velocity_extractor,
+  Vector<float>                    &indicator)
+{
+  AssertDimension(solution.size(), dof_handler.n_dofs());
+  AssertDimension(indicator.size(),
+                  dof_handler.get_triangulation().n_active_cells());
+
+  hp::FEValues<dim> hp_fe_values(mapping_collection,
+                                 dof_handler.get_fe_collection(),
+                                 cell_quadrature_collection,
+                                 update_gradients | update_JxW_values);
+
+  std::vector<typename FEValuesViews::Vector<dim>::curl_type> curls;
+
+  for (const auto &cell : dof_handler.active_cell_iterators() |
+                            IteratorFilters::LocallyOwnedCell())
+  {
+    hp_fe_values.reinit(cell);
+    const FEValues<dim> &fe_values = hp_fe_values.get_present_fe_values();
+
+    curls.resize(fe_values.n_quadrature_points);
+    fe_values[velocity_extractor].get_function_curls(solution, curls);
+
+    double vorticity_squared = 0.;
+    for (const unsigned int q : fe_values.quadrature_point_indices())
+      vorticity_squared += (curls[q] * curls[q]) * fe_values.JxW(q);
+
+    indicator(cell->active_cell_index()) =
+      cell->diameter() * std::sqrt(vorticity_squared);
+  }
+}
+
+template <int dim, typename VectorType>
+void PostProcessingTools::compute_vorticity_indicator(
+  const Mapping<dim>               &mapping,
+  const DoFHandler<dim>            &dof_handler,
+  const Quadrature<dim>            &cell_quadrature,
+  const VectorType                 &solution,
+  const FEValuesExtractors::Vector &velocity_extractor,
+  Vector<float>                    &indicator)
+{
+  PostProcessingTools::compute_vorticity_indicator(
+    hp::MappingCollection<dim>(mapping),
+    dof_handler,
+    hp::QCollection<dim>(cell_quadrature),
+    solution,
+    velocity_extractor,
+    indicator);
 }
 
 template <int dim, int n_phases, typename VectorType>

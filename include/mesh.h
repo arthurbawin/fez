@@ -22,6 +22,17 @@ namespace MeshTools
   void read_mesh(
     parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
     ParameterReader<spacedim>                             &param);
+
+  /**
+   * Load @p triangulation from the checkpoint file @p filename, written by
+   * Triangulation::save(). The manifolds and the periodic faces of the mesh
+   * set in the parameter file are not saved, so they are restored here.
+   */
+  template <int dim, int spacedim = dim>
+  void load_mesh(
+    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    const std::string                                     &filename,
+    ParameterReader<spacedim>                             &param);
 } // namespace MeshTools
 
 #endif

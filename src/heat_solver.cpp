@@ -1,4 +1,5 @@
 
+#include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <deal.II/base/work_stream.h>
 #include <deal.II/dofs/dof_tools.h>
@@ -46,6 +47,23 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
                                previous_solutions,
                                metric_for_adaptation)
 {
+  AssertThrow(param.time_integration.initial_guess_extrapolation_degree == 0,
+              ExcMessage("The extrapolated initial guess is not implemented "
+                         "for the heat solver. Set \"initial guess "
+                         "extrapolation degree = 0\"."));
+  AssertThrow(param.time_integration.bdfstart !=
+                Parameters::TimeIntegration::BDFStart::BDF1_extrapolated,
+              ExcMessage("The \"BDF1 extrapolated\" starting method is not "
+                         "implemented for the heat solver."));
+  AssertThrow(param.mesh.adaptation.tree_amr.error_estimator ==
+                Parameters::Mesh::Adaptation::TreeAMR::ErrorEstimator::kelly,
+              ExcMessage("The vorticity indicator is only available for the "
+                         "Navier-Stokes solvers. Set \"error estimator = "
+                         "kelly\"."));
+  AssertThrow(!param.time_integration.is_semi_implicit(),
+              ExcMessage("Semi-implicit schemes (SBDFk) are not "
+                         "implemented for the heat solver."));
+
   create_quadrature_rules(param.finite_elements,
                           quadrature,
                           face_quadrature,
@@ -88,7 +106,9 @@ HeatSolver<dim>::HeatSolver(const ParameterReader<dim> &param)
   }
   else
   {
-    source_terms = param.source_terms.temperature_source;
+    source_terms =
+      as_constant_function_if(param.source_terms.temperature_source_is_constant,
+                              param.source_terms.temperature_source);
   }
 }
 
@@ -306,15 +326,8 @@ void HeatSolver<dim>::run_time_subinterval(const unsigned int interval_index)
 
       if (time_handler.is_starting_step() &&
           param.time_integration.bdfstart ==
-            Parameters::TimeIntegration::BDFStart::initial_condition)
-      {
-        if (param.mms_param.enable || param.debug.apply_exact_solution)
-          // Convergence study: start with exact solution at first time step
-          set_exact_solution();
-        else
-          // Repeat initial condition
-          set_initial_conditions();
-      }
+            Parameters::TimeIntegration::BDFStart::exact_solution)
+        set_exact_solution();
       else
       {
         if (param.nonlinear_solver.compare_jacobian_with_finite_differences)
@@ -399,10 +412,12 @@ void HeatSolver<dim>::setup_dofs()
                          locally_relevant_dofs,
                          dofs_to_component);
 
-  // Attach data to time error estimator
-  time_handler.attach_data_to_error_estimator(*ordering,
-                                              locally_relevant_dofs,
-                                              dofs_to_component);
+  // Reinit the time error estimator
+  time_handler.reinit_error_estimator(*ordering,
+                                      locally_owned_dofs,
+                                      locally_relevant_dofs,
+                                      dofs_to_component,
+                                      comm);
 
   // Initialize parallel vectors
   present_solution->reinit(locally_owned_dofs, locally_relevant_dofs, comm);
@@ -437,12 +452,16 @@ void HeatSolver<dim>::create_base_constraints(
   if (param.with_tree_based_adaptation())
     DoFTools::make_hanging_node_constraints(*dof_handler, constraints);
 
+  // Apply periodicity constraints before other boundary conditions
+  BoundaryConditions::apply_periodic_boundary_conditions(
+    *dof_handler, param.get_periodic_boundary_pairs(), constraints);
+
   Functions::ZeroFunction<dim> zero_fun(1);
   const Function<dim>         *fun_ptr;
 
   for (const auto &[id, bc] : param.heat_bc)
   {
-    if (bc.type == BoundaryConditions::Type::input_function)
+    if (bc.type == BoundaryConditions::HeatBCType::input_function)
     {
       fun_ptr = homogeneous ?
                 &zero_fun :
@@ -450,7 +469,7 @@ void HeatSolver<dim>::create_base_constraints(
       VectorTools::interpolate_boundary_values(
         *mapping, *dof_handler, bc.id, *fun_ptr, constraints, temperature_mask);
     }
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms)
+    if (bc.type == BoundaryConditions::HeatBCType::exact_solution)
     {
       fun_ptr = homogeneous ? &zero_fun : exact_solution.get();
       VectorTools::interpolate_boundary_values(
@@ -489,6 +508,7 @@ void HeatSolver<dim>::create_sparsity_pattern()
                        locally_owned_dofs,
                        dsp,
                        mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim>

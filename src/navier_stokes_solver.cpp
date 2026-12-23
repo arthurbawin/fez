@@ -1,6 +1,9 @@
 
-#include <boost/archive/text_iarchive.hpp>
-#include <boost/archive/text_oarchive.hpp>
+#include <boost/archive/binary_iarchive.hpp>
+#include <boost/archive/binary_oarchive.hpp>
+#include <boost/serialization/vector.hpp>
+#include <boundary_condition_tools.h>
+#include <checkpoint_tools.h>
 #include <deal.II/numerics/data_out.h>
 #include <deal.II/numerics/error_estimator.h>
 #include <deal.II/numerics/solution_transfer.h>
@@ -12,6 +15,7 @@
 #include <errors.h>
 #include <linear_solver.h>
 #include <mesh.h>
+#include <mesh_and_dof_tools.h>
 #include <navier_stokes_solver.h>
 #include <post_processing_handler.h>
 #include <solver_info.h>
@@ -49,6 +53,18 @@ NavierStokesSolver<dim, with_moving_mesh>::NavierStokesSolver(
         "SUPG stabilization on moving meshes requires MappingFEField Hessian "
         "transformations, available in deal.II v9.9 onward."));
 #endif
+
+  if constexpr (with_moving_mesh)
+  {
+    AssertThrow(param.time_integration.initial_guess_extrapolation_degree == 0,
+                ExcMessage("The extrapolated initial guess is not implemented "
+                           "for moving-mesh solvers. Set \"initial guess "
+                           "extrapolation degree = 0\"."));
+    AssertThrow(param.time_integration.bdfstart !=
+                  Parameters::TimeIntegration::BDFStart::BDF1_extrapolated,
+                ExcMessage("The \"BDF1 extrapolated\" starting method is not "
+                           "implemented for moving-mesh solvers."));
+  }
 
   create_quadrature_rules(param.finite_elements,
                           quadrature,
@@ -147,6 +163,14 @@ template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::initialize()
 {
   time_handler.validate_parameters(*ordering);
+
+  // Check here, constructor can't call derived supports_semi_implicit_schemes()
+  if (param.time_integration.is_semi_implicit())
+    AssertThrow(
+      supports_semi_implicit_schemes() && !with_moving_mesh,
+      ExcMessage(
+        "This solver does not have a specific treatment for semi-implicit "
+        "schemes (SBDFk). Use an implicit BDFk instead."));
 
   // Create the post-processing handler once the full list of variables is known
   const auto description = get_variables_description();
@@ -353,7 +377,18 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
   // initial solution on this time interval. For unsteady simulations with mesh
   // adaptation with a Riemannian metric, this is needed to obtain an adapted
   // mesh that includes the initial condition.
-  postprocess_solution();
+  //
+  // If the postprocessing data were restored from a checkpoint, the restored
+  // solution was already postprocessed before writing the checkpoint, and is
+  // not postprocessed again, as in an uninterrupted simulation. Only the
+  // errors, which are not checkpointed, are computed again.
+  if (time_handler.continues_checkpointed_simulation())
+  {
+    if (should_compute_errors(time_handler))
+      compute_errors();
+  }
+  else
+    postprocess_solution();
 
   while (!time_handler.is_finished())
   {
@@ -365,19 +400,17 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
 
       if (time_handler.is_starting_step() &&
           param.time_integration.bdfstart ==
-            Parameters::TimeIntegration::BDFStart::initial_condition)
-      {
-        if (param.mms_param.enable || param.debug.apply_exact_solution)
-          // Convergence study: start with exact solution at first time step
-          set_exact_solution();
-        else
-          // Repeat initial condition
-          set_initial_conditions();
-      }
+            Parameters::TimeIntegration::BDFStart::exact_solution)
+        set_exact_solution();
+      else if (time_handler.is_starting_step() &&
+               param.time_integration.bdfstart ==
+                 Parameters::TimeIntegration::BDFStart::BDF1_extrapolated &&
+               !param.debug.apply_exact_solution)
+        solve_extrapolated_starting_step();
       else
       {
-        // Entering the Newton solver with a solution satisfying the nonzero
-        // constraints, which were applied in update_boundary_condition().
+        set_extrapolated_initial_guess();
+
         if (param.nonlinear_solver.compare_jacobian_with_finite_differences)
           compare_analytical_matrix_with_fd();
 
@@ -405,9 +438,16 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
     if (should_adapt_tree_based_mesh(time_handler))
       adapt_mesh();
 
-    time_handler.rotate_solutions(*present_solution, *previous_solutions);
+    // Rotate solutions and auxiliary states, if any.
+    // The current auxiliary state is computed before the rotation, as it may
+    // depend on the previous solutions.
+    time_handler.rotate_solutions(*present_solution,
+                                  *previous_solutions,
+                                  get_current_auxiliary_state(),
+                                  &previous_auxiliary_states);
+    extrapolated_auxiliary_state.clear();
 
-    if (param.checkpoint_restart.enable_checkpoint &&
+    if (param.checkpoint_restart.enable &&
         (time_handler.current_time_iteration %
            param.checkpoint_restart.checkpoint_frequency ==
          0))
@@ -477,10 +517,12 @@ void NavierStokesSolver<dim, with_moving_mesh>::setup_dofs()
                          locally_relevant_dofs,
                          dofs_to_component);
 
-  // Attach data to time error estimator
-  time_handler.attach_data_to_error_estimator(*ordering,
-                                              locally_relevant_dofs,
-                                              dofs_to_component);
+  // Reinit the time error estimator
+  time_handler.reinit_error_estimator(*ordering,
+                                      locally_owned_dofs,
+                                      locally_relevant_dofs,
+                                      dofs_to_component,
+                                      comm);
 
   // Initialize parallel vectors
   present_solution->reinit(locally_owned_dofs, locally_relevant_dofs, comm);
@@ -520,9 +562,9 @@ void NavierStokesSolver<dim, with_moving_mesh>::setup_mappings()
     }
 
     // Also store them in initial_positions, for postprocessing:
-    initial_positions = DoFTools::map_dofs_to_support_points(*fixed_mapping,
-                                                             *dof_handler,
-                                                             position_mask);
+    initial_positions = map_dofs_to_support_points_by_component(*fixed_mapping,
+                                                                *dof_handler,
+                                                                position_mask);
 
     // Create the solution-dependent mapping
     moving_mapping =
@@ -539,6 +581,15 @@ void NavierStokesSolver<dim, with_moving_mesh>::setup_mappings()
       moving_mapping = std::make_unique<MappingFE<dim>>(
         FE_SimplexP<dim>(param.finite_elements.mapping_degree));
   }
+}
+
+template <int dim, bool with_moving_mesh>
+bool NavierStokesSolver<dim, with_moving_mesh>::evaluation_point_is_valid()
+  const
+{
+  if constexpr (with_moving_mesh)
+    return mesh_is_valid(*moving_mapping, *triangulation, *quadrature);
+  return true;
 }
 
 template <int dim, bool with_moving_mesh>
@@ -585,6 +636,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::
     *moving_mapping,
     *quadrature,
     ordering->p_lower,
+    param.get_periodic_boundary_pairs(),
     constrained_pressure_dof,
     zero_mean_pressure_weights);
 
@@ -603,6 +655,15 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
 
   if (param.with_tree_based_adaptation())
     DoFTools::make_hanging_node_constraints(*dof_handler, constraints);
+
+  // Apply periodicity constraints before other boundary conditions
+  const auto periodic_pairs = param.get_periodic_boundary_pairs();
+  AssertThrow(!with_moving_mesh || periodic_pairs.empty(),
+              ExcMessage("Periodic boundaries are not supported with a "
+                         "moving mesh, whose position is not periodic."));
+  BoundaryConditions::apply_periodic_boundary_conditions(*dof_handler,
+                                                         periodic_pairs,
+                                                         constraints);
 
   /**
    * Set whole field from exact solution if required, and add the associated
@@ -694,6 +755,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_base_constraints(
       *moving_mapping,
       *exact_solution,
       ordering->p_lower,
+      param.get_periodic_boundary_pairs(),
       set_to_zero,
       constraints,
       constrained_pressure_dof,
@@ -728,7 +790,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_zero_constraints()
 {
   create_base_constraints(true, zero_constraints);
   create_solver_specific_zero_constraints();
-  zero_constraints.close();
+  close_constraints(zero_constraints);
 }
 
 template <int dim, bool with_moving_mesh>
@@ -736,7 +798,19 @@ void NavierStokesSolver<dim, with_moving_mesh>::create_nonzero_constraints()
 {
   create_base_constraints(false, nonzero_constraints);
   create_solver_specific_nonzero_constraints();
-  nonzero_constraints.close();
+  close_constraints(nonzero_constraints);
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::close_constraints(
+  AffineConstraints<double> &constraints) const
+{
+  if (param.bc_data.enforce_zero_mean_pressure)
+    constraints.make_consistent_in_parallel(locally_owned_dofs,
+                                            locally_relevant_dofs,
+                                            mpi_communicator);
+  else
+    constraints.close();
 }
 
 template <int dim, bool with_moving_mesh>
@@ -874,6 +948,88 @@ void NavierStokesSolver<dim, with_moving_mesh>::update_boundary_conditions()
   nonzero_constraints.distribute(local_evaluation_point);
   evaluation_point  = local_evaluation_point;
   *present_solution = local_evaluation_point;
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::set_extrapolated_initial_guess()
+{
+  // Nothing to do if the extrapolation is the previous solution (degree 0, or
+  // lowered to 0 during the first steps): it already is the initial guess
+  if (!time_handler.extrapolate_previous_solutions(*previous_solutions,
+                                                   local_evaluation_point))
+    return;
+
+  nonzero_constraints.distribute(local_evaluation_point);
+  evaluation_point  = local_evaluation_point;
+  *present_solution = local_evaluation_point;
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim,
+                        with_moving_mesh>::solve_extrapolated_starting_step()
+{
+  const std::vector<double> weights =
+    time_handler.get_starting_extrapolation_weights();
+
+  // Solution and auxiliary state at t_n: previous ones of the first sub-step of
+  // each sequence
+  const LA::ParVectorType solution_at_t_n((*previous_solutions)[0]);
+  const bool has_auxiliary_states = !previous_auxiliary_states.empty();
+  const std::vector<double> auxiliary_state_at_t_n =
+    has_auxiliary_states ? previous_auxiliary_states[0] : std::vector<double>();
+  std::vector<double> auxiliary_extrapolation(auxiliary_state_at_t_n.size(),
+                                              0.);
+
+  // Fully distributed vectors, as adding a ghosted vector to a fully
+  // distributed one is not supported by all backends
+  LA::ParVectorType distributed_solution(locally_owned_dofs, mpi_communicator);
+  LA::ParVectorType extrapolation(locally_owned_dofs, mpi_communicator);
+  extrapolation = 0.;
+
+  for (unsigned int j = 0; j < weights.size(); ++j)
+  {
+    // Each sequence starts from u^n, and each sub-step from the result of the
+    // previous one
+    *present_solution                   = solution_at_t_n;
+    std::vector<double> auxiliary_state = auxiliary_state_at_t_n;
+    for (unsigned int i = 0; i < (1u << j); ++i)
+    {
+      (*previous_solutions)[0] = *present_solution;
+      if (has_auxiliary_states)
+        previous_auxiliary_states[0] = auxiliary_state;
+      time_handler.begin_starting_substep(j, i, pcout);
+      set_time();
+      update_boundary_conditions();
+      solve_nonlinear_problem(time_handler);
+      // With the BDF coefficients of the sub-step
+      auxiliary_state = compute_auxiliary_state();
+    }
+
+    distributed_solution = *present_solution;
+    extrapolation.add(weights[j], distributed_solution);
+    for (unsigned int k = 0; k < auxiliary_state.size(); ++k)
+      auxiliary_extrapolation[k] += weights[j] * auxiliary_state[k];
+  }
+
+  // Back to the step from t_n to t_{n+1}, with the extrapolations as solution
+  // and auxiliary state
+  (*previous_solutions)[0] = solution_at_t_n;
+  if (has_auxiliary_states)
+    previous_auxiliary_states[0] = auxiliary_state_at_t_n;
+  extrapolated_auxiliary_state = auxiliary_extrapolation;
+  time_handler.end_starting_substeps();
+  set_time();
+  *present_solution = extrapolation;
+  update_boundary_conditions();
+}
+
+template <int dim, bool with_moving_mesh>
+std::vector<double>
+NavierStokesSolver<dim, with_moving_mesh>::get_current_auxiliary_state() const
+{
+  if (!extrapolated_auxiliary_state.empty())
+    return extrapolated_auxiliary_state;
+  return compute_auxiliary_state();
 }
 
 template <int dim, bool with_moving_mesh>
@@ -1188,26 +1344,59 @@ void NavierStokesSolver<dim, with_moving_mesh>::postprocess_solution()
 template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::compute_error_estimate()
 {
-  TimerOutput::Scope t(computing_timer, "Compute Kelly error estimate");
-
   cellwise_refinement_criterion.reinit(triangulation->n_active_cells());
 
-  // FIXME: Implement adaptation with multiple variables
-  AssertThrow(param.mesh.adaptation.tree_amr.variables_for_adaptation.size() ==
-                1,
-              ExcMessage("Adaptation is limited to a single variable for now"));
+  const auto &tree_amr = param.mesh.adaptation.tree_amr;
 
-  for (const auto variable :
-       param.mesh.adaptation.tree_amr.variables_for_adaptation)
+  switch (tree_amr.error_estimator)
   {
-    KellyErrorEstimator<dim>::estimate(
-      *moving_mapping,
-      *dof_handler,
-      *error_face_quadrature,
-      std::map<types::boundary_id, const Function<dim> *>(),
-      *present_solution,
-      cellwise_refinement_criterion,
-      get_component_mask(variable));
+    case Parameters::Mesh::Adaptation::TreeAMR::ErrorEstimator::kelly:
+    {
+      TimerOutput::Scope t(computing_timer, "Compute Kelly error estimate");
+
+      // FIXME: Implement adaptation with multiple variables
+      AssertThrow(tree_amr.variables_for_adaptation.size() == 1,
+                  ExcMessage(
+                    "Adaptation is limited to a single variable for now"));
+
+      for (const auto variable : tree_amr.variables_for_adaptation)
+      {
+        KellyErrorEstimator<dim>::estimate(
+          *moving_mapping,
+          *dof_handler,
+          *error_face_quadrature,
+          std::map<types::boundary_id, const Function<dim> *>(),
+          *present_solution,
+          cellwise_refinement_criterion,
+          get_component_mask(variable));
+      }
+      break;
+    }
+    case Parameters::Mesh::Adaptation::TreeAMR::ErrorEstimator::vorticity:
+    {
+      TimerOutput::Scope t(computing_timer, "Compute vorticity indicator");
+      const FEValuesExtractors::Vector velocity_extractor(ordering->u_lower);
+      // FIXME: hp handling has to be reworked to avoid these branches
+      if (uses_hp_capabilities())
+        PostProcessingTools::compute_vorticity_indicator(
+          *get_moving_mapping_collection(),
+          *dof_handler,
+          *get_cell_quadrature_collection(),
+          *present_solution,
+          velocity_extractor,
+          cellwise_refinement_criterion);
+      else
+        PostProcessingTools::compute_vorticity_indicator(
+          *moving_mapping,
+          *dof_handler,
+          *quadrature,
+          *present_solution,
+          velocity_extractor,
+          cellwise_refinement_criterion);
+      break;
+    }
+    default:
+      DEAL_II_ASSERT_UNREACHABLE();
   }
 }
 
@@ -1247,6 +1436,11 @@ void NavierStokesSolver<dim, with_moving_mesh>::adapt_mesh()
                                                   with_moving_mesh);
     transient_fixed_point_data.transfer_solution_between_refinements(
       locally_relevant_dofs, nonzero_constraints);
+
+    // The transferred solutions are not discretely divergence-free: do not
+    // extrapolate them with a semi-implicit scheme, run a few BDFk steps
+    // instead
+    time_handler.reset_semi_implicit_history();
   }
 
   // Preconditioner should be assembled again since mesh has changed
@@ -1288,9 +1482,13 @@ void NavierStokesSolver<dim, with_moving_mesh>::save(
   const unsigned int /* version */) const
 {
   ar &(*present_solution);
-  ar & previous_solutions->size();
+  // Saved with the same type as it is loaded in load(), which binary archives
+  // require
+  const unsigned int n_previous_solutions = previous_solutions->size();
+  ar                &n_previous_solutions;
   for (const auto &previous_solution : *previous_solutions)
     ar &previous_solution;
+  ar &previous_auxiliary_states;
 }
 
 template <int dim, bool with_moving_mesh>
@@ -1334,6 +1532,14 @@ void NavierStokesSolver<dim, with_moving_mesh>::load(
     }
   }
 
+  // Empty for a solver without auxiliary state
+  ar &previous_auxiliary_states;
+  AssertThrow(previous_auxiliary_states.empty() ||
+                previous_auxiliary_states.size() == previous_solutions->size(),
+              ExcMessage("The number of previous auxiliary states read from "
+                         "checkpointed data does not match the number of "
+                         "previous solutions."));
+
   local_evaluation_point = *present_solution;
   evaluation_point       = *present_solution;
 }
@@ -1343,61 +1549,97 @@ void NavierStokesSolver<dim, with_moving_mesh>::checkpoint()
 {
   TimerOutput::Scope t(computing_timer, "Write checkpoint");
 
-  pcout << std::endl;
-  pcout << "--- Writing checkpoint... ---" << std::endl << std::endl;
+  const auto        &checkpoint_param = param.checkpoint_restart;
+  const unsigned int time_step        = time_handler.current_time_iteration;
 
-  const std::string tmp_checkpoint_prefix =
-    param.output.output_dir + "tmp." + param.checkpoint_restart.filename;
+  pcout << std::endl;
+  pcout << "--- Writing checkpoint to "
+        << CheckpointTools::checkpoint_directory(param.output.output_dir,
+                                                 checkpoint_param.prefix,
+                                                 time_step)
+        << " ---" << std::endl
+        << std::endl;
+
+  // The checkpoint is written to a temporary directory, which is renamed in
+  // finalize_checkpoint_directory() once all ranks are done writing
+  const std::string directory =
+    CheckpointTools::create_temporary_checkpoint_directory(
+      param.output.output_dir,
+      checkpoint_param.prefix,
+      time_step,
+      mpi_communicator);
 
   {
     // Write a checkpoint file for each rank
     // All ranks will read the same local range for their PETSc vector otherwise
-    std::ofstream checkpoint_file(tmp_checkpoint_prefix + "_rank" +
-                                  std::to_string(mpi_rank));
+    std::ofstream checkpoint_file(directory + "state_rank" +
+                                    std::to_string(mpi_rank),
+                                  std::ios::binary);
     AssertThrow(checkpoint_file,
                 ExcMessage("Could not write to the checkpoint file."));
-    boost::archive::text_oarchive archive(checkpoint_file);
+    boost::archive::binary_oarchive archive(checkpoint_file);
 
     archive << *this;
     archive << time_handler;
+    archive << *postproc_handler;
   }
 
-  triangulation->save(tmp_checkpoint_prefix);
+  triangulation->save(directory + "triangulation");
 
-  replace_temporary_files(param.output.output_dir,
-                          "tmp." + param.checkpoint_restart.filename,
-                          param.checkpoint_restart.filename,
-                          mpi_communicator);
+  CheckpointTools::write_checkpoint_info(directory,
+                                         time_step,
+                                         time_handler.current_time,
+                                         mpi_communicator);
+
+  CheckpointTools::finalize_checkpoint_directory(
+    param.output.output_dir,
+    checkpoint_param.prefix,
+    time_step,
+    checkpoint_param.n_checkpoints_to_keep,
+    mpi_communicator);
 }
 
 template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::restart()
 {
+  const auto       &checkpoint_param = param.checkpoint_restart;
+  const std::string directory =
+    CheckpointTools::find_restart_directory(param.output.output_dir,
+                                            checkpoint_param.prefix,
+                                            checkpoint_param.restart_from,
+                                            mpi_communicator);
+
   pcout << std::endl;
-  pcout << "--- Reading checkpoint... ---" << std::endl << std::endl;
+  pcout << "--- Reading checkpoint from " << directory << " ---" << std::endl
+        << std::endl;
 
-  const std::string checkpoint_prefix =
-    param.output.output_dir + param.checkpoint_restart.filename;
+  CheckpointTools::check_checkpoint_info(directory, mpi_communicator);
 
-  triangulation->load(checkpoint_prefix);
+  MeshTools::load_mesh(*triangulation, directory + "triangulation", param);
 
   // Setup up the dof handler and allocate parallel vectors before loading
   // the stored solutions
   setup_dofs();
 
-  {
-    std::ifstream checkpoint_file(checkpoint_prefix + "_rank" +
-                                  std::to_string(mpi_rank));
-    AssertThrow(checkpoint_file,
-                ExcMessage("Could not read from the checkpoint file."));
-    boost::archive::text_iarchive archive(checkpoint_file);
+  std::ifstream checkpoint_file(directory + "state_rank" +
+                                  std::to_string(mpi_rank),
+                                std::ios::binary);
+  AssertThrow(checkpoint_file,
+              ExcMessage("Could not read from the checkpoint file."));
+  boost::archive::binary_iarchive archive(checkpoint_file);
 
-    archive >> *this;
-    archive >> time_handler;
-  }
+  archive >> *this;
+  archive >> time_handler;
+  archive >> *postproc_handler;
 
-  // Update the time handler
+  // Update the time handler with the parameters of the current simulation
   time_handler.update_parameters_after_restart(param.time_integration);
+
+  // The postprocessing data of a new simulation start from scratch. They are
+  // read above anyway, so that the content of the archive does not depend on
+  // the restarted simulation.
+  if (!time_handler.continues_checkpointed_simulation())
+    postproc_handler->clear_serialized_data();
 }
 
 // Explicit instantiation

@@ -14,16 +14,30 @@ namespace Assembly
      */
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchData<2>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>, ns_laplace_form>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchData<3>,
-                                   CopyDataBase<>>;
+                                   CopyDataBase<>, ns_laplace_form>;
     template class VolumeAssembler<2,
                                    NavierStokesScratch::ScratchData<2>,
                                    CopyDataBase<>, stabilization>;
     template class VolumeAssembler<3,
                                    NavierStokesScratch::ScratchData<3>,
                                    CopyDataBase<>, stabilization>;
+    template class VolumeAssembler<2,
+                                   NavierStokesScratch::ScratchData<2>,
+                                   CopyDataBase<>, divergence_form>;
+    template class VolumeAssembler<3,
+                                   NavierStokesScratch::ScratchData<3>,
+                                   CopyDataBase<>, divergence_form>;
+    template class VolumeAssembler<2,
+                                   NavierStokesScratch::ScratchData<2>,
+                                   CopyDataBase<>,
+                                   stabilization | divergence_form>;
+    template class VolumeAssembler<3,
+                                   NavierStokesScratch::ScratchData<3>,
+                                   CopyDataBase<>,
+                                   stabilization | divergence_form>;
     template class VolumeAssembler<
       2,
       NavierStokesScratch::ScratchDataIncompressibleNSLambda<2>,
@@ -56,16 +70,30 @@ namespace Assembly
      */
     template class MMSTractionAssembler<2,
                                         NavierStokesScratch::ScratchData<2>,
-                                        CopyDataBase<>>;
+                                        CopyDataBase<>, ns_laplace_form>;
     template class MMSTractionAssembler<3,
                                         NavierStokesScratch::ScratchData<3>,
-                                        CopyDataBase<>>;
+                                        CopyDataBase<>, ns_laplace_form>;
     template class MMSTractionAssembler<2,
                                         NavierStokesScratch::ScratchData<2>,
                                         CopyDataBase<>, stabilization>;
     template class MMSTractionAssembler<3,
                                         NavierStokesScratch::ScratchData<3>,
                                         CopyDataBase<>, stabilization>;
+    template class MMSTractionAssembler<2,
+                                        NavierStokesScratch::ScratchData<2>,
+                                        CopyDataBase<>, divergence_form>;
+    template class MMSTractionAssembler<3,
+                                        NavierStokesScratch::ScratchData<3>,
+                                        CopyDataBase<>, divergence_form>;
+    template class MMSTractionAssembler<2,
+                                        NavierStokesScratch::ScratchData<2>,
+                                        CopyDataBase<>,
+                                        stabilization | divergence_form>;
+    template class MMSTractionAssembler<3,
+                                        NavierStokesScratch::ScratchData<3>,
+                                        CopyDataBase<>,
+                                        stabilization | divergence_form>;
     template class MMSTractionAssembler<
       2,
       NavierStokesScratch::ScratchDataIncompressibleNSLambda<2>,

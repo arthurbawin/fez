@@ -4,6 +4,7 @@
 #include <utilities.h>
 
 #include <filesystem>
+#include <system_error>
 
 template <int dim>
 void create_quadrature_rules(
@@ -71,35 +72,6 @@ template void create_quadrature_rules(const Parameters::FiniteElements<2> &,
                                       std::unique_ptr<Quadrature<2>> &,
                                       std::unique_ptr<Quadrature<1>> &);
 
-void replace_temporary_files(const std::string directory,
-                             const std::string temporary_filename_prefix,
-                             const std::string final_filename_prefix,
-                             const MPI_Comm   &mpi_communicator)
-{
-  const unsigned int mpi_rank =
-    Utilities::MPI::this_mpi_process(mpi_communicator);
-  if (mpi_rank == 0)
-  {
-    std::list<std::string> tmp_checkpoint_files;
-    for (const auto &dir_entry : std::filesystem::directory_iterator(directory))
-      if (dir_entry.is_regular_file() &&
-          (dir_entry.path().filename().string().find(
-             temporary_filename_prefix) == 0))
-        tmp_checkpoint_files.push_back(dir_entry.path().filename().string());
-
-    for (const std::string &filename : tmp_checkpoint_files)
-    {
-      const std::string final_filename =
-        directory + final_filename_prefix +
-        filename.substr(temporary_filename_prefix.size(), std::string::npos);
-      std::filesystem::rename(directory + filename, final_filename);
-    }
-  }
-
-  // FIXME: check if this barrier is really needed
-  MPI_Barrier(mpi_communicator);
-}
-
 template <int dim>
 void fill_dofs_to_component(const DoFHandler<dim>      &dof_handler,
                             const IndexSet             &locally_relevant_dofs,
@@ -137,3 +109,142 @@ template void fill_dofs_to_component(const DoFHandler<2> &,
 template void fill_dofs_to_component(const DoFHandler<3> &,
                                      const IndexSet &,
                                      std::vector<unsigned char> &);
+
+void parse_parameter_file(ParameterHandler  &prm,
+                          const std::string &parameter_file,
+                          const bool         skip_undefined,
+                          const bool         assert_mandatory_entries_are_found)
+{
+  namespace fs = std::filesystem;
+
+  const fs::path file = fs::absolute(parameter_file);
+  AssertThrow(fs::is_regular_file(file),
+              ExcMessage("Could not find the parameter file " + file.string()));
+
+  // Restore the working directory when leaving this function. The overload
+  // with an error code does not throw, as required in a destructor.
+  struct WorkingDirectoryRestorer
+  {
+    const fs::path path = fs::current_path();
+    ~WorkingDirectoryRestorer()
+    {
+      std::error_code error;
+      fs::current_path(path, error);
+    }
+  } restorer;
+
+  fs::current_path(file.parent_path());
+  prm.parse_input(file.string(),
+                  /*last_line=*/"",
+                  skip_undefined,
+                  assert_mandatory_entries_are_found);
+}
+
+unsigned int read_problem_dimension(const std::string &parameter_file)
+{
+  ParameterHandler prm;
+
+  // Declare
+  prm.enter_subsection("Dimension");
+  prm.declare_entry("dimension",
+                    "2",
+                    Patterns::Integer(2, 3),
+                    "Problem dimension (2 or 3)",
+                    true);
+  prm.leave_subsection();
+
+  // Read only this structure from the file
+  // Parse will fail if the "Dimension" block is not specified
+  parse_parameter_file(prm,
+                       parameter_file,
+                       /*skip_undefined=*/true,
+                       /*assert_mandatory_entries_are_found=*/true);
+
+  // Parse
+  prm.enter_subsection("Dimension");
+  unsigned int dim = prm.get_integer("dimension");
+  prm.leave_subsection();
+
+  return dim;
+}
+
+void read_number_of_boundary_conditions(
+  const std::string                  &parameter_file,
+  Parameters::BoundaryConditionsData &bc_data)
+{
+  ParameterHandler prm;
+
+  // Declare all possible boundary conditions.
+  // They do not all need to be present in the parameter file.
+  prm.enter_subsection("Fluid boundary conditions");
+  {
+    prm.declare_entry("number",
+                      "0",
+                      Patterns::Integer(),
+                      "Number of boundary conditions for the flow problem "
+                      "(Navier-Stokes equations)");
+  }
+  prm.leave_subsection();
+
+  prm.enter_subsection("Pseudosolid boundary conditions");
+  {
+    prm.declare_entry("number",
+                      "0",
+                      Patterns::Integer(),
+                      "Number of boundary conditions for the pseudosolid mesh "
+                      "movement problem");
+  }
+  prm.leave_subsection();
+
+  prm.enter_subsection("CahnHilliard boundary conditions");
+  {
+    prm.declare_entry("number",
+                      "0",
+                      Patterns::Integer(),
+                      "Number of boundary conditions for two-phase flows with "
+                      "the Cahn-Hilliard Navier-Stokes model");
+  }
+  prm.leave_subsection();
+
+  prm.enter_subsection("Heat boundary conditions");
+  {
+    prm.declare_entry("number",
+                      "0",
+                      Patterns::Integer(),
+                      "Number of boundary conditions for the heat equation");
+  }
+  prm.leave_subsection();
+
+  prm.enter_subsection("Metric tensor fields");
+  {
+    prm.declare_entry("number",
+                      "0",
+                      Patterns::Integer(),
+                      "Number of metric tensor fields");
+  }
+  prm.leave_subsection();
+
+  // Read only these structures from the file
+  parse_parameter_file(prm, parameter_file, /*skip_undefined=*/true);
+
+  // Parse
+  prm.enter_subsection("Fluid boundary conditions");
+  bc_data.n_fluid_bc = prm.get_integer("number");
+  prm.leave_subsection();
+
+  prm.enter_subsection("Pseudosolid boundary conditions");
+  bc_data.n_pseudosolid_bc = prm.get_integer("number");
+  prm.leave_subsection();
+
+  prm.enter_subsection("CahnHilliard boundary conditions");
+  bc_data.n_cahn_hilliard_bc = prm.get_integer("number");
+  prm.leave_subsection();
+
+  prm.enter_subsection("Heat boundary conditions");
+  bc_data.n_heat_bc = prm.get_integer("number");
+  prm.leave_subsection();
+
+  prm.enter_subsection("Metric tensor fields");
+  bc_data.n_metric_fields = prm.get_integer("number");
+  prm.leave_subsection();
+}

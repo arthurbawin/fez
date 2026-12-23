@@ -130,6 +130,18 @@ public:
   virtual void assemble_rhs() = 0;
 
   /**
+   * Check whether the evaluation_point yields a well-defined residual (i.e.,
+   * finite and without NaNs). This is useful, e.g., when the position field is
+   * part of the solution vector, in which case an ill-formed position field may
+   * cause some mesh elements to become invalid (inverted).
+   *
+   * This returns true by default, and is overridden by solvers whose nonlinear
+   * residual has a risk of being ill-defined (e.g., that involves a
+   * MappingFEField, logarithms (ElasticitySolver), etc.).
+   */
+  virtual bool evaluation_point_is_valid() const;
+
+  /**
    * Solve the linear system described by the assembly functions above.
    */
   virtual void solve_linear_system() = 0;
@@ -336,6 +348,15 @@ protected:
   bool preconditioner_rebuilt_at_last_solve;
 
   /**
+   * True if the system matrix holds an assembled Jacobian for the current
+   * mesh. Set by the nonlinear solver after assembling the matrix, and cleared
+   * by the solvers when the matrix is (re)created, e.g., after reading or
+   * adapting the mesh. When false, the nonlinear solver assembles the matrix
+   * regardless of its reassembly heuristic.
+   */
+  bool matrix_is_up_to_date;
+
+  /**
    * Data to perform a space and/or time convergence study
    * Some must be modified during the convergence loop, so store a copy
    */
@@ -356,6 +377,12 @@ protected:
 };
 
 /* ---------------- Template functions ----------------- */
+
+template <typename VectorType>
+bool GenericSolver<VectorType>::evaluation_point_is_valid() const
+{
+  return true;
+}
 
 template <typename VectorType>
 VectorType &GenericSolver<VectorType>::get_evaluation_point()
@@ -436,7 +463,8 @@ void GenericSolver<VectorType>::do_matrix_assembly(
         solver.get_evaluation_point(),
         assemble_local_rhs,
         scratch_data,
-        copy_data);
+        copy_data,
+        solver.get_parameters().nonlinear_solver.finite_difference_scheme);
       copier(copy_data);
     }
   }

@@ -1,0 +1,44 @@
+Number of MPI processes: 4
+Convergence test with manufactured solution:
+Mesh file was changed to 0.msh
+Mesh info:
+ dimension: 3
+ no. of cells: 144
+ boundary indicators: 0(8 faces) 1(8 faces) 2(16 faces) 3(10 faces) 4(10 faces) 5(48 faces) 6(48 faces) 
+ID 0 -> inlet
+ID 1 -> outlet
+ID 2 -> cylinder
+ID 3 -> bottom
+ID 4 -> top
+ID 5 -> front
+ID 6 -> back
+Number of degrees of freedom: 1172
+Convergence test with manufactured solution:
+Mesh file was changed to 1.msh
+Mesh info:
+ dimension: 3
+ no. of cells: 1152
+ boundary indicators: 0(32 faces) 1(32 faces) 2(64 faces) 3(40 faces) 4(40 faces) 5(192 faces) 6(192 faces) 
+ID 0 -> inlet
+ID 1 -> outlet
+ID 2 -> cylinder
+ID 3 -> bottom
+ID 4 -> top
+ID 5 -> front
+ID 6 -> back
+Number of degrees of freedom: 6906
+
+L2_norm
+n_elm n_dof   dt          u               p        
+  144  1172 0.1000 5.7916e-02    - 9.8437e-02    - 
+ 1152  6906 0.0500 9.2079e-03 2.65 2.1708e-02 2.18 
+
+Linfty_norm
+n_elm n_dof   dt          u               p        
+  144  1172 0.1000 5.9906e-02    - 7.6109e-02    - 
+ 1152  6906 0.0500 1.3386e-02 2.16 1.7799e-02 2.10 
+
+H1_seminorm
+n_elm n_dof   dt          u               p        
+  144  1172 0.1000 4.7503e-01    - 7.4243e-01    - 
+ 1152  6906 0.0500 1.5288e-01 1.64 3.6447e-01 1.03 

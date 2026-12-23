@@ -1,0 +1,9 @@
+# Radial kernel manufactured solution for the body-frame solver, with the body
+# free along x and y, on triangles: the base parameters of
+# mms_2d_radial_common.prm, with BDF3.
+
+include mms_2d_radial_common.prm
+
+subsection Time integration
+  set scheme = BDF3
+end

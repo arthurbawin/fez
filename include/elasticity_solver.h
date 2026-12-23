@@ -1,0 +1,264 @@
+#ifndef ELASTICITY_SOLVER_H
+#define ELASTICITY_SOLVER_H
+
+#include <assembly/assembler.h>
+#include <components_ordering.h>
+#include <copy_data.h>
+#include <deal.II/base/convergence_table.h>
+#include <deal.II/base/index_set.h>
+#include <deal.II/base/table_handler.h>
+#include <deal.II/base/utilities.h>
+#include <deal.II/distributed/fully_distributed_tria.h>
+#include <deal.II/dofs/dof_handler.h>
+#include <deal.II/fe/fe_simplex_p.h>
+#include <deal.II/fe/fe_system.h>
+#include <deal.II/fe/mapping_fe.h>
+#include <deal.II/fe/mapping_fe_field.h>
+#include <deal.II/lac/affine_constraints.h>
+#include <generic_solver.h>
+#include <mumps_solver.h>
+#include <parameter_reader.h>
+#include <scratch_data_elasticity.h>
+#include <time_handler.h>
+#include <types.h>
+
+using namespace dealii;
+
+/**
+ * Solve the elasticity equation written for the mesh position x(X) on the
+ * reference configuration :
+ *
+ * - \nabla_X \cdot P(F) + f = 0,   with F = \nabla_X x and J = det(F),
+ *
+ * where P is the first Piola-Kirchhoff stress tensor given by the constitutive
+ * model chosen in the "Physical properties/Pseudosolid 0" subsection :
+ *
+ * - linear elasticity : P(F) = 2\mu\epsilon + \lambda\tr{\epsilon} I. The
+ *   infinitesimal strain tensor \epsilon is written in terms of the mesh
+ *   position, and not in terms of displacement u, and thus writes:
+ *
+ *   \epsilon = (\nabla_X(u) + \nabla_X(u)^T)/2
+ *            = (F + F^T)/2 - I
+ *
+ * - neo-Hookean : P(F) = \mu(F - F^{-T}) + \lambda \ln(J) F^{-T},
+ * - Ogden : P(F) = \mu(F - F^{-T}) + \lambda (1 - J^{-\beta})/\beta F^{-T}.
+ *
+ * The source term f can either be evaluated on the reference configuration X,
+ * or on the current configuration x(X), yielding a nonlinear problem.
+ * For the latter, the nonlinear solver may fail to find a solution if the
+ * source term on the current mesh is too steep. To counteract this, a
+ * continuation method is used, to progressively account for the source term,
+ * and we actually solve :
+ *
+ * - \nabla_X \cdot P(F) + alpha * f(x(X)) = 0.
+ *
+ * This feature is controlled by the "Elasticity" subsection of the
+ * parameter file. The continuation parameter alpha lies in the provided
+ * [min_coeff, max_coeff] bracket, so that the last solved position field
+ * satisfies :
+ *
+ * - \nabla_X \cdot P(F) + max_coeff * f(x(X)) = 0.
+ *
+ */
+template <int dim>
+class ElasticitySolver : public GenericSolver<LA::ParVectorType>
+{
+  using ScratchData = ScratchDataElasticity<dim>;
+  using CopyData    = CopyDataBase<1>;
+  using Assembler   = Assembly::AssemblerBase<ScratchData, CopyData>;
+
+public:
+  /**
+   * Constructor
+   */
+  ElasticitySolver(const ParameterReader<dim> &param);
+
+  virtual ~ElasticitySolver() = default;
+
+public:
+  /**
+   * Solve the elasticity problem
+   */
+  virtual void run() override;
+
+  void reset();
+
+  void set_time();
+
+  void setup_dofs();
+
+  void create_base_constraints(const bool                 homogeneous,
+                               AffineConstraints<double> &constraints);
+
+  void create_zero_constraints();
+  void create_nonzero_constraints();
+
+  virtual AffineConstraints<double> &get_nonzero_constraints() override
+  {
+    return nonzero_constraints;
+  }
+
+  void update_boundary_conditions();
+
+  /**
+   * Create the volume and boundary assemblers for this solver.
+   */
+  void setup_assemblers();
+
+  void create_sparsity_pattern();
+
+  void set_initial_conditions();
+  void set_exact_solution();
+
+  virtual void solve_linear_system() override;
+
+  virtual void assemble_matrix() override;
+
+  void assemble_local_matrix(
+    const typename DoFHandler<dim>::active_cell_iterator &cell,
+    ScratchData                                          &scratchData,
+    CopyData                                             &copy_data);
+
+  void copy_local_to_global_matrix(const CopyData &copy_data);
+
+  void compare_analytical_matrix_with_fd();
+
+  virtual void assemble_rhs() override;
+
+  /**
+   * Check that the position field stored in evaluation_point yields a valid
+   * mesh, that is, that det(grad_X x) is finite and positive at the assembly
+   * quadrature points. This does not guarantee validity elsewhere in the cell.
+   */
+  bool evaluation_point_is_valid() const override;
+
+  void
+  assemble_local_rhs(const typename DoFHandler<dim>::active_cell_iterator &cell,
+                     ScratchData &scratchData,
+                     CopyData    &copy_data);
+
+  void copy_local_to_global_rhs(const CopyData &copy_data);
+
+  void move_mesh();
+
+  void postprocess_solution();
+
+  void compute_errors();
+
+  virtual void output_results();
+
+  /**
+   *
+   */
+  const ParameterReader<dim> &get_parameters() const;
+
+  /**
+   *
+   */
+  const DoFHandler<dim> &get_dof_handler() const;
+
+  /**
+   *
+   */
+  virtual LA::ParVectorType &get_present_solution() override
+  {
+    return present_solution;
+  }
+
+protected:
+  ComponentOrdering ordering;
+
+  ParameterReader<dim> param;
+
+  std::unique_ptr<FESystem<dim>> fe;
+
+  std::unique_ptr<Quadrature<dim>>     quadrature;
+  std::unique_ptr<Quadrature<dim>>     error_quadrature;
+  std::unique_ptr<Quadrature<dim - 1>> face_quadrature;
+  std::unique_ptr<Quadrature<dim - 1>> error_face_quadrature;
+
+  parallel::fullydistributed::Triangulation<dim> triangulation;
+  std::unique_ptr<Mapping<dim>>                  mapping;
+  DoFHandler<dim>                                dof_handler;
+  TimeHandler                                    time_handler; // dummy
+
+  std::unique_ptr<ScratchData>            scratch_data;
+  std::vector<std::unique_ptr<Assembler>> assemblers;
+
+  FEValuesExtractors::Vector position_extractor;
+  ComponentMask              position_mask;
+
+  IndexSet locally_owned_dofs;
+  IndexSet locally_relevant_dofs;
+
+  AffineConstraints<double> zero_constraints;
+  AffineConstraints<double> nonzero_constraints;
+
+  LA::ParMatrixType system_matrix;
+
+  LA::ParVectorType present_solution;
+
+  std::shared_ptr<Function<dim>> source_terms;
+  std::shared_ptr<Function<dim>> exact_solution;
+
+  SolverControl                                          solver_control;
+  std::unique_ptr<PETScWrappers::SparseDirectMUMPSReuse> direct_solver_reuse;
+
+protected:
+  /**
+   * Source term called when performing a convergence study.
+   * This function calls the derivatives functions from the given
+   * pre-set manufactured solution.
+   */
+  class MMSSourceTerm : public Function<dim>
+  {
+  public:
+    MMSSourceTerm(
+      const Parameters::PhysicalProperties<dim> &physical_properties,
+      const ManufacturedSolutions::ManufacturedSolution<dim> &mms)
+      : Function<dim>(dim)
+      , physical_properties(physical_properties)
+      , mms(mms)
+    {}
+
+    /**
+     * Evaluate the manufactured source term f = \nabla_X \cdot P(F_exact), with
+     * F_exact = \nabla_X x_exact, for the chosen constitutive model.
+     */
+    virtual void vector_value(const Point<dim> &p,
+                              Vector<double>   &values) const override;
+
+    /**
+     * Fill the given list of gradients.
+     */
+    virtual void vector_gradient_list(
+      const std::vector<Point<dim>> & /*points*/,
+      std::vector<std::vector<Tensor<1, dim>>> & /*gradients*/) const override
+    {
+      // Do nothing: this function is only there to be able to call
+      // vector_gradient_list in the ScratchData without throwing in debug mode.
+      // Source term gradient is only needed when the source term is evaluated
+      // on the current configuration (mesh), which is never the case for an MMS
+      // source term.
+    }
+
+  protected:
+    const Parameters::PhysicalProperties<dim>              &physical_properties;
+    const ManufacturedSolutions::ManufacturedSolution<dim> &mms;
+  };
+};
+
+/* ---------------- template and inline functions ----------------- */
+
+template <int dim>
+const ParameterReader<dim> &ElasticitySolver<dim>::get_parameters() const
+{
+  return param;
+}
+
+template <int dim>
+const DoFHandler<dim> &ElasticitySolver<dim>::get_dof_handler() const
+{
+  return dof_handler;
+}
+#endif

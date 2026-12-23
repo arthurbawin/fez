@@ -12,9 +12,13 @@
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/grid/manifold_lib.h>
 #include <deal.II/grid/tria_description.h>
+#include <deal.II/numerics/vector_tools.h>
 #include <mesh.h>
 #include <parameter_reader.h>
 #include <parameters.h>
+
+#include <map>
+#include <memory>
 
 namespace MeshTools
 {
@@ -33,6 +37,108 @@ namespace MeshTools
     grid_in.read_msh(input);
   }
 
+  template <int dim>
+  void create_deal_ii_triangulation(Triangulation<dim>   &tria,
+                                    ParameterReader<dim> &param,
+                                    const bool            coarse_only = false);
+
+  /**
+   * Transfinite interpolation manifold for a triangulation created from a
+   * refined copy of a coarse mesh, such as a p::f triangulation.
+   *
+   * deal.II's TransfiniteInterpolationManifold only works on the unrefined
+   * triangulation it was initialized with, which must outlive it. This class
+   * keeps the coarse mesh alive, shared by its clones, and forwards the new
+   * points to its transfinite manifold, as for a p::d triangulation.
+   *
+   * It does not derive from TransfiniteInterpolationManifold, which deal.II
+   * 9.9.0-pre's Triangulation::set_manifold() would replace by its own, whose
+   * cells are all flat on a p::f triangulation.
+   */
+  template <int dim>
+  class CoarseTransfiniteInterpolationManifold : public Manifold<dim>
+  {
+  public:
+    CoarseTransfiniteInterpolationManifold(
+      const std::shared_ptr<const Triangulation<dim>> &coarse_triangulation,
+      const types::manifold_id                         manifold_id)
+      : coarse_triangulation(coarse_triangulation)
+      , manifold_id(manifold_id)
+    {}
+
+    std::unique_ptr<Manifold<dim>> clone() const override
+    {
+      return std::make_unique<CoarseTransfiniteInterpolationManifold>(
+        coarse_triangulation, manifold_id);
+    }
+
+    Point<dim>
+    get_new_point(const ArrayView<const Point<dim>> &surrounding_points,
+                  const ArrayView<const double>     &weights) const override
+    {
+      return coarse_triangulation->get_manifold(manifold_id)
+        .get_new_point(surrounding_points, weights);
+    }
+
+    void get_new_points(const ArrayView<const Point<dim>> &surrounding_points,
+                        const Table<2, double>            &weights,
+                        ArrayView<Point<dim>> new_points) const override
+    {
+      coarse_triangulation->get_manifold(manifold_id)
+        .get_new_points(surrounding_points, weights, new_points);
+    }
+
+  private:
+    const std::shared_ptr<const Triangulation<dim>> coarse_triangulation;
+    const types::manifold_id                        manifold_id;
+  };
+
+  /**
+   * Attach the manifolds of @p source, except the flat ones, to @p target.
+   *
+   * A transfinite manifold is replaced by a
+   * CoarseTransfiniteInterpolationManifold, on the coarse mesh of the deal.II
+   * preset set in @p param. @p source must be refined from this preset mesh.
+   */
+  template <int dim>
+  void copy_manifolds(const Triangulation<dim> &source,
+                      Triangulation<dim>       &target,
+                      ParameterReader<dim>     &param)
+  {
+    std::shared_ptr<Triangulation<dim>> coarse_tria;
+
+    for (const auto id : source.get_manifold_ids())
+      if (id != numbers::flat_manifold_id)
+      {
+        if (dynamic_cast<const TransfiniteInterpolationManifold<dim> *>(
+              &source.get_manifold(id)))
+        {
+          if (!coarse_tria)
+          {
+            coarse_tria = std::make_shared<Triangulation<dim>>();
+            create_deal_ii_triangulation(*coarse_tria, param, true);
+          }
+          target.set_manifold(
+            id, CoarseTransfiniteInterpolationManifold<dim>(coarse_tria, id));
+        }
+        else
+          target.set_manifold(id, source.get_manifold(id));
+      }
+  }
+
+  /**
+   * Return true if the mesh is created with a deal.II preset.
+   */
+  template <int spacedim>
+  bool uses_deal_ii_mesh(const ParameterReader<spacedim> &param)
+  {
+    return param.mesh.deal_ii_preset_mesh != "none" ||
+           param.mesh.use_deal_ii_cube_mesh ||
+           (param.mms_param.enable && param.mms_param.use_deal_ii_cube_mesh) ||
+           (param.mms_param.enable &&
+            param.mms_param.use_deal_ii_holed_plate_mesh);
+  }
+
   /**
    * FIXME: the whole mesh is first read on all processes, then partitioned
    * and distributed. This won't work for really big meshes.
@@ -40,7 +146,8 @@ namespace MeshTools
   template <int dim, int spacedim>
   void partition_and_create_parallel_mesh(
     Triangulation<dim>                                    &serial_triangulation,
-    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation)
+    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    ParameterReader<spacedim>                             &param)
   {
     MPI_Comm comm = triangulation.get_mpi_communicator();
 
@@ -56,13 +163,55 @@ namespace MeshTools
       TriangulationDescription::Utilities::
         create_description_from_triangulation(serial_triangulation, comm);
 
-    // Add manifolds
-    for (const auto id : serial_triangulation.get_manifold_ids())
-      if (id != numbers::flat_manifold_id)
-        triangulation.set_manifold(id, serial_triangulation.get_manifold(id));
+    copy_manifolds(serial_triangulation, triangulation, param);
 
     // Create a fully distributed triangulation
     triangulation.create_triangulation(description);
+
+    /**
+     * Faces between ghost cells and the cells not stored on this process are at
+     * the boundary of the local triangulation, where deal.II gives them the
+     * default boundary id 0. Functions looping over the ghost cells, such as
+     * VectorTools::interpolate_boundary_values(), would treat them as the
+     * boundary 0 of the domain. Give them an id matching no boundary instead.
+     */
+    const types::boundary_id partition_boundary_id =
+      numbers::internal_face_boundary_id - 1;
+    for (const auto &cell : triangulation.active_cell_iterators())
+      if (!cell->is_artificial())
+        for (const auto f : cell->face_indices())
+          if (cell->face(f)->at_boundary() &&
+              !serial_triangulation.create_cell_iterator(cell->id())
+                 ->face(f)
+                 ->at_boundary())
+            cell->face(f)->set_boundary_id(partition_boundary_id);
+  }
+
+  /**
+   * Match the faces of each pair of periodic boundaries on the coarsest level
+   * of @p tria, and register them with Triangulation::add_periodicity().
+   *
+   * A parallel::distributed::Triangulation requires this before any
+   * refinement. A parallel::fullydistributed::Triangulation requires it on the
+   * serial triangulation it is created from, so that the cells across the
+   * periodic boundaries are in the ghost layer, and again on itself once
+   * created or loaded.
+   */
+  template <int dim, int spacedim>
+  void
+  add_periodicity(Triangulation<dim, spacedim>                        &tria,
+                  const std::vector<BoundaryConditions::PeriodicPair> &pairs)
+  {
+    if (pairs.empty())
+      return;
+
+    std::vector<GridTools::PeriodicFacePair<
+      typename Triangulation<dim, spacedim>::cell_iterator>>
+      periodic_faces;
+    for (const auto &pair : pairs)
+      GridTools::collect_periodic_faces(
+        tria, pair.first_id, pair.second_id, pair.direction, periodic_faces);
+    tria.add_periodicity(periodic_faces);
   }
 
   /**
@@ -134,13 +283,41 @@ namespace MeshTools
     }
   }
 
+  /**
+   * Convert @p tria to simplices, keeping its manifolds except the transfinite
+   * ones. GridGenerator::convert_hypercube_to_simplex_mesh() keeps the manifold
+   * ids but makes all manifolds flat, so they are saved and attached again.
+   *
+   * Transfinite manifolds are built on the quad/hex coarse cells of @p tria,
+   * which the conversion replaces by simplices, so their cells stay flat: the
+   * vertices they placed in prior refinements are kept, but later refinements
+   * place new vertices on straight edges. On coarse meshes, a curved edge/face
+   * next to such a flat cell can invert it with a high-order mapping (e.g. the
+   * outer edge of the shell of the uniform channel with cylinder).
+   */
+  template <int dim>
+  void convert_to_simplices_with_manifolds(Triangulation<dim> &tria,
+                                           const unsigned int  n_divisions)
+  {
+    std::map<types::manifold_id, std::unique_ptr<Manifold<dim>>> manifolds;
+    for (const auto id : tria.get_manifold_ids())
+      if (id != numbers::flat_manifold_id &&
+          !dynamic_cast<const TransfiniteInterpolationManifold<dim> *>(
+            &tria.get_manifold(id)))
+        manifolds[id] = tria.get_manifold(id).clone();
+
+    GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
+
+    for (const auto &[id, manifold] : manifolds)
+      tria.set_manifold(id, *manifold);
+  }
+
   template <int dim>
   void create_cube(Triangulation<dim> &tria,
                    Parameters::Mesh   &mesh_param,
                    const double        min_corner,
                    const double        max_corner,
-                   const unsigned int  refinements_per_direction,
-                   const bool          convert_to_tets = false)
+                   const unsigned int  refinements_per_direction)
   {
     GridGenerator::subdivided_hyper_cube(
       tria, refinements_per_direction, min_corner, max_corner, true);
@@ -185,20 +362,13 @@ namespace MeshTools
       mesh_param.name2id.insert({"z_min", 5});
       mesh_param.name2id.insert({"z_max", 6});
     }
-
-    if (convert_to_tets)
-    {
-      const unsigned int n_divisions = (dim == 2) ? 2u : 6u;
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
-    }
   }
 
   template <int dim>
   void create_rectangle(Triangulation<dim> &tria,
                         Parameters::Mesh   &mesh_param,
                         const std::string  &parameters,
-                        const unsigned int  refinement,
-                        const bool          convert_to_tets = false)
+                        const unsigned int  refinement)
   {
     // Parse the "repetitions" part of the parameters and
     // multiply by the global refinement (for e.g. convergence studies)
@@ -253,20 +423,12 @@ namespace MeshTools
       mesh_param.name2id.insert({"z_min", 4});
       mesh_param.name2id.insert({"z_max", 5});
     }
-
-    if (convert_to_tets)
-    {
-      const unsigned int n_divisions = (dim == 2) ? 2u : 6u;
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
-    }
   }
 
   template <int dim>
   void create_uniform_channel_with_cylinder(Triangulation<dim> &tria,
                                             Parameters::Mesh   &mesh_param,
-                                            const std::string  &parameters,
-                                            const unsigned int  refinement,
-                                            const bool convert_to_tets = false)
+                                            const std::string  &parameters)
   {
     auto blocks = Utilities::split_string_list(parameters, ':');
 
@@ -288,8 +450,6 @@ namespace MeshTools
     if (blocks[6] == "false")
       tria.set_manifold(1, FlatManifold<dim>());
 
-    tria.refine_global(refinement);
-
     // Use the boundary pattern obtained with "colorize = true" for
     // uniform_channel_with_cylinder (see also grid_generator.h).
     mesh_param.id2name.insert({0, "inlet"});
@@ -309,20 +469,12 @@ namespace MeshTools
       mesh_param.name2id.insert({"front", 5});
       mesh_param.name2id.insert({"back", 6});
     }
-
-    if (convert_to_tets)
-    {
-      const unsigned int n_divisions = (dim == 2) ? 2u : 6u;
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
-    }
   }
 
   template <int dim>
   void create_backward_facing_step(Triangulation<dim> &tria,
                                    Parameters::Mesh   &mesh_param,
-                                   const std::string  &parameters,
-                                   const unsigned int  refinement,
-                                   const bool          convert_to_tets = false)
+                                   const std::string  &parameters)
   {
     auto blocks = Utilities::split_string_list(parameters, ':');
 
@@ -370,21 +522,11 @@ namespace MeshTools
           else
             cell->face(f)->set_all_boundary_ids(mesh_param.name2id.at("walls"));
         }
-
-    tria.refine_global(refinement);
-
-    if (convert_to_tets)
-    {
-      const unsigned int n_divisions = (dim == 2) ? 2u : 6u;
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
-    }
   }
 
   template <int dim>
   void create_holed_plate(Triangulation<dim> &tria,
-                          Parameters::Mesh   &mesh_param,
-                          const unsigned int  refinement_level,
-                          const bool          convert_to_tets = false)
+                          Parameters::Mesh   &mesh_param)
   {
     GridGenerator::plate_with_a_hole(tria,
                                      0.15,
@@ -399,8 +541,6 @@ namespace MeshTools
                                      1.,
                                      4,
                                      true);
-
-    tria.refine_global(refinement_level);
 
     // Use the boundary pattern obtained with "colorize = true"
     mesh_param.id2name.insert({0, "x_min"});
@@ -419,12 +559,6 @@ namespace MeshTools
       mesh_param.id2name.insert({6, "z_max"});
       mesh_param.name2id.insert({"z_min", 5});
       mesh_param.name2id.insert({"z_max", 6});
-    }
-
-    if (convert_to_tets)
-    {
-      const unsigned int n_divisions = (dim == 2) ? 2u : 6u;
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, n_divisions);
     }
   }
 
@@ -500,16 +634,12 @@ namespace MeshTools
   template <int dim>
   void create_lgpi_geometry(Triangulation<dim> &tria,
                             Parameters::Mesh   &mesh_param,
-                            const std::string  &parameters,
-                            const unsigned int  refinement,
-                            const bool          convert_to_tets = false);
+                            const std::string  &parameters);
 
   template <>
   void create_lgpi_geometry(Triangulation<2>  &tria,
                             Parameters::Mesh  &mesh_param,
-                            const std::string &parameters,
-                            const unsigned int refinement,
-                            const bool         convert_to_tets)
+                            const std::string &parameters)
   {
     // The pattern checks the number of blocks and values, and that the counts
     // are non-negative integers.
@@ -662,28 +792,45 @@ namespace MeshTools
       mesh_param.id2name.insert({0, "boundary"});
       mesh_param.name2id.insert({"boundary", 0});
     }
-
-    tria.refine_global(refinement);
-
-    if (convert_to_tets)
-      GridGenerator::convert_hypercube_to_simplex_mesh(tria, tria, 2u);
   }
 
   template <>
   void create_lgpi_geometry(Triangulation<3> &,
                             Parameters::Mesh &,
-                            const std::string &,
-                            const unsigned int,
-                            const bool)
+                            const std::string &)
   {
     DEAL_II_NOT_IMPLEMENTED();
   }
 
+  /**
+   * Create the deal.II preset mesh set in @p param. With @p coarse_only, the
+   * presets built from a coarse mesh (all but the cube and the rectangle,
+   * whose refinement is their number of subdivisions) are not refined, and the
+   * mesh is not converted to simplices.
+   */
   template <int dim>
   void create_deal_ii_triangulation(Triangulation<dim>   &tria,
-                                    ParameterReader<dim> &param)
+                                    ParameterReader<dim> &param,
+                                    const bool            coarse_only)
   {
-    const bool convert_to_simplices = !param.finite_elements.use_quads;
+    const bool convert_to_simplices =
+      !coarse_only && !param.finite_elements.use_quads;
+
+    // Number of global refinements of the presets built from a coarse mesh (0
+    // for the cube and the rectangle, refined by their number of subdivisions)
+    unsigned int n_global_refinements =
+      coarse_only ? 0 :
+                    (param.mms_param.enable ? param.mms_param.mesh_suffix :
+                                              param.mesh.refinement_level);
+
+    const std::vector<BoundaryConditions::PeriodicPair> periodic_pairs =
+      param.get_periodic_boundary_pairs();
+    AssertThrow(periodic_pairs.empty() ||
+                  (param.mesh.deal_ii_preset_mesh != "backward facing step" &&
+                   param.mesh.deal_ii_preset_mesh != "lgpi"),
+                ExcMessage("The deal.II preset mesh \"" +
+                           param.mesh.deal_ii_preset_mesh +
+                           "\" has no periodic boundaries."));
 
     if (param.mesh.deal_ii_preset_mesh == "cube" ||
         param.mesh.use_deal_ii_cube_mesh ||
@@ -698,12 +845,8 @@ namespace MeshTools
              static_cast<unsigned int>(
                std::pow(2, param.mms_param.mesh_suffix + 1)) :
              param.mesh.refinement_level);
-      create_cube(tria,
-                  param.mesh,
-                  min_corner,
-                  max_corner,
-                  refinement_level,
-                  convert_to_simplices);
+      create_cube(tria, param.mesh, min_corner, max_corner, refinement_level);
+      n_global_refinements = 0;
     }
     else if (param.mesh.deal_ii_preset_mesh == "rectangle")
     {
@@ -717,52 +860,29 @@ namespace MeshTools
       create_rectangle(tria,
                        param.mesh,
                        param.mesh.deal_ii_mesh_param,
-                       refinement_level,
-                       convert_to_simplices);
+                       refinement_level);
+      n_global_refinements = 0;
     }
     else if (param.mesh.deal_ii_preset_mesh == "holed plate" ||
              param.mms_param.use_deal_ii_holed_plate_mesh)
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
-      create_holed_plate(tria,
-                         param.mesh,
-                         refinement_level,
-                         convert_to_simplices);
+      create_holed_plate(tria, param.mesh);
     }
     else if (param.mesh.deal_ii_preset_mesh == "uniform channel with cylinder")
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
       create_uniform_channel_with_cylinder(tria,
                                            param.mesh,
-                                           param.mesh.deal_ii_mesh_param,
-                                           refinement_level,
-                                           convert_to_simplices);
+                                           param.mesh.deal_ii_mesh_param);
     }
     else if (param.mesh.deal_ii_preset_mesh == "backward facing step")
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
       create_backward_facing_step(tria,
                                   param.mesh,
-                                  param.mesh.deal_ii_mesh_param,
-                                  refinement_level,
-                                  convert_to_simplices);
+                                  param.mesh.deal_ii_mesh_param);
     }
     else if (param.mesh.deal_ii_preset_mesh == "lgpi")
     {
-      const unsigned int refinement_level = param.mms_param.enable ?
-                                              param.mms_param.mesh_suffix :
-                                              param.mesh.refinement_level;
-      create_lgpi_geometry(tria,
-                           param.mesh,
-                           param.mesh.deal_ii_mesh_param,
-                           refinement_level,
-                           convert_to_simplices);
+      create_lgpi_geometry(tria, param.mesh, param.mesh.deal_ii_mesh_param);
     }
     else
     {
@@ -770,6 +890,19 @@ namespace MeshTools
                   ExcMessage("Mesh creation for deal.II preset geometry \"" +
                              param.mesh.deal_ii_preset_mesh +
                              "\" is not implemented."));
+    }
+
+    // Matched on the coarse mesh, before its refinement
+    if (!convert_to_simplices)
+      add_periodicity(tria, periodic_pairs);
+
+    tria.refine_global(n_global_refinements);
+
+    if (convert_to_simplices)
+    {
+      convert_to_simplices_with_manifolds(tria, (dim == 2) ? 2u : 6u);
+      // Conversion creates a new coarse mesh: rematch periodic faces
+      add_periodicity(tria, periodic_pairs);
     }
   }
 
@@ -885,10 +1018,9 @@ namespace MeshTools
     }
   }
 
-  template <int dim>
-  void check_single_boundary_condition(
-    const BoundaryConditions::BoundaryCondition &bc,
-    const ParameterReader<dim>                  &param)
+  template <int dim, typename BCType>
+  void check_single_boundary_condition(const BCType               &bc,
+                                       const ParameterReader<dim> &param)
   {
     // Check that boundary id given in parameter file exists in the mesh
     AssertThrow(param.mesh.id2name.count(bc.id) == 1,
@@ -1046,13 +1178,7 @@ namespace MeshTools
       tria = &triangulation;
     }
 
-    bool use_deal_ii_mesh =
-      param.mesh.deal_ii_preset_mesh != "none" ||
-      param.mesh.use_deal_ii_cube_mesh ||
-      (param.mms_param.enable && param.mms_param.use_deal_ii_cube_mesh) ||
-      (param.mms_param.enable && param.mms_param.use_deal_ii_holed_plate_mesh);
-
-    if (use_deal_ii_mesh)
+    if (uses_deal_ii_mesh(param))
     {
       create_deal_ii_triangulation(*tria, param);
 
@@ -1101,13 +1227,19 @@ namespace MeshTools
       read_gmsh_physical_names(param.mesh.filename,
                                param.mesh.id2name,
                                param.mesh.name2id);
+
+      // Add periodicity
+      add_periodicity(*tria, param.get_periodic_boundary_pairs());
     }
 
     if (dynamic_cast<
           const parallel::fullydistributed::Triangulation<dim, spacedim> *>(
           &triangulation))
     {
-      partition_and_create_parallel_mesh(*tria, triangulation);
+      partition_and_create_parallel_mesh(*tria, triangulation, param);
+
+      // Set periodic faces on the p::f::t as well
+      add_periodicity(triangulation, param.get_periodic_boundary_pairs());
     }
 
     if (param.debug.write_partition_pos_gmsh)
@@ -1117,11 +1249,42 @@ namespace MeshTools
     check_boundary_conditions_compatibility(param);
   }
 
+  template <int dim, int spacedim>
+  void load_mesh(
+    parallel::DistributedTriangulationBase<dim, spacedim> &triangulation,
+    const std::string                                     &filename,
+    ParameterReader<spacedim>                             &param)
+  {
+    if (uses_deal_ii_mesh(param))
+    {
+      // Same mesh as in read_mesh(), only for its manifolds
+      Triangulation<dim> serial_triangulation;
+      create_deal_ii_triangulation(serial_triangulation, param);
+      copy_manifolds(serial_triangulation, triangulation, param);
+    }
+
+    triangulation.load(filename);
+
+    // As in read_mesh(), so that the next checkpoint also keeps the cells
+    // across the periodic boundaries in the ghost layers
+    add_periodicity(triangulation, param.get_periodic_boundary_pairs());
+  }
+
   template void
   read_mesh(parallel::DistributedTriangulationBase<2> &triangulation,
             ParameterReader<2>                        &param);
 
   template void
   read_mesh(parallel::DistributedTriangulationBase<3> &triangulation,
+            ParameterReader<3>                        &param);
+
+  template void
+  load_mesh(parallel::DistributedTriangulationBase<2> &triangulation,
+            const std::string                         &filename,
+            ParameterReader<2>                        &param);
+
+  template void
+  load_mesh(parallel::DistributedTriangulationBase<3> &triangulation,
+            const std::string                         &filename,
             ParameterReader<3>                        &param);
 } // namespace MeshTools

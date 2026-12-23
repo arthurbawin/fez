@@ -1,5 +1,8 @@
 
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/dofs/dof_tools.h>
+#include <deal.II/fe/mapping.h>
+#include <deal.II/hp/mapping_collection.h>
 #include <mesh_and_dof_tools.h>
 
 template <int dim>
@@ -61,3 +64,43 @@ template std::set<Point<2>, PointComparator<2>>
 get_mesh_vertices_on_boundary(const DoFHandler<2> &, const types::boundary_id);
 template std::set<Point<3>, PointComparator<3>>
 get_mesh_vertices_on_boundary(const DoFHandler<3> &, const types::boundary_id);
+
+template <int dim, typename MappingType>
+std::map<types::global_dof_index, Point<dim>>
+map_dofs_to_support_points_by_component(const MappingType     &mapping,
+                                        const DoFHandler<dim> &dof_handler,
+                                        const ComponentMask   &mask)
+{
+  const unsigned int n_components =
+    dof_handler.get_fe_collection().n_components();
+  AssertThrow(mask.size() == 0 || mask.size() == n_components,
+              ExcDimensionMismatch(mask.size(), n_components));
+
+  std::map<types::global_dof_index, Point<dim>> support_points;
+  for (unsigned int c = 0; c < n_components; ++c)
+    if (mask.size() == 0 || mask[c])
+    {
+      ComponentMask component_mask(n_components, false);
+      component_mask.set(c, true);
+      support_points.merge(DoFTools::map_dofs_to_support_points(
+        mapping, dof_handler, component_mask));
+    }
+  return support_points;
+}
+
+template std::map<types::global_dof_index, Point<2>>
+map_dofs_to_support_points_by_component(const Mapping<2> &,
+                                        const DoFHandler<2> &,
+                                        const ComponentMask &);
+template std::map<types::global_dof_index, Point<3>>
+map_dofs_to_support_points_by_component(const Mapping<3> &,
+                                        const DoFHandler<3> &,
+                                        const ComponentMask &);
+template std::map<types::global_dof_index, Point<2>>
+map_dofs_to_support_points_by_component(const hp::MappingCollection<2> &,
+                                        const DoFHandler<2> &,
+                                        const ComponentMask &);
+template std::map<types::global_dof_index, Point<3>>
+map_dofs_to_support_points_by_component(const hp::MappingCollection<3> &,
+                                        const DoFHandler<3> &,
+                                        const ComponentMask &);

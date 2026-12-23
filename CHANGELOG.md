@@ -4,7 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
-## [Unreleased]
+## [0.0.0] 2026-12-23
+
+### Added
+Add regression tests for ScalarFunctionFromComponents. [#124](https://github.com/arthurbawin/fez/pull/124)
 
 ### Changed
 Refactor the handling of boundary conditions, part 2: pressure nullspace check for incompressible solvers, refactor BC classes as in deal.II, common functions for temperature and Cahn-Hilliard boundary conditions, pressure constraints grouped in apply_pressure_constraints(), use switch in apply_*_boundary_conditions(), group BC parameter checks. [#156](https://github.com/arthurbawin/fez/pull/156)

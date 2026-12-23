@@ -832,10 +832,14 @@ namespace MeshTools
                            param.mesh.deal_ii_preset_mesh +
                            "\" has no periodic boundaries."));
 
+    // The cube and rectangle have only flat manifolds, and can be rotated
+    bool is_cube_or_rectangle = false;
+
     if (param.mesh.deal_ii_preset_mesh == "cube" ||
         param.mesh.use_deal_ii_cube_mesh ||
         param.mms_param.use_deal_ii_cube_mesh)
     {
+      is_cube_or_rectangle = true;
       const double       min_corner = (dim == 2) ? 0. : 0.;
       const double       max_corner = 1.;
       const unsigned int refinement_level =
@@ -850,6 +854,7 @@ namespace MeshTools
     }
     else if (param.mesh.deal_ii_preset_mesh == "rectangle")
     {
+      is_cube_or_rectangle = true;
       const unsigned int refinement_level =
         param.with_tree_based_adaptation() ?
           param.mesh.refinement_level :
@@ -890,6 +895,25 @@ namespace MeshTools
                   ExcMessage("Mesh creation for deal.II preset geometry \"" +
                              param.mesh.deal_ii_preset_mesh +
                              "\" is not implemented."));
+    }
+
+    // Rotation, before matching the periodic faces and refining
+    const double rotation_angle = param.mesh.rotation_angle;
+    if (rotation_angle != 0.)
+    {
+      AssertThrow(is_cube_or_rectangle,
+                  ExcMessage("Only the cube and rectangle presets can be "
+                             "rotated: the manifolds of the other presets "
+                             "would not be rotated with the mesh."));
+      AssertThrow(periodic_pairs.empty(),
+                  ExcMessage("A rotated preset cannot have periodic "
+                             "boundaries, whose translation must be along a "
+                             "coordinate direction."));
+      const double angle = rotation_angle * numbers::PI / 180.;
+      if constexpr (dim == 2)
+        GridTools::rotate(angle, tria);
+      else
+        GridTools::rotate(param.mesh.rotation_axis, angle, tria);
     }
 
     // Matched on the coarse mesh, before its refinement

@@ -100,6 +100,11 @@ namespace Parameters
     std::string  deal_ii_mesh_param;
     unsigned int refinement_level;
 
+    // Rotation of the cube and rectangle presets: angle in degrees, and axis in
+    // 3D (unit vector)
+    double       rotation_angle;
+    Tensor<1, 3> rotation_axis;
+
     // Name of each mesh physical entities
     std::map<types::boundary_id, std::string> id2name;
     std::map<std::string, types::boundary_id> name2id;

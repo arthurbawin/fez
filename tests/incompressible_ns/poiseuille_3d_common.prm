@@ -1,5 +1,5 @@
 # Base parameters of the 3D plane Poiseuille flow tests, included by the
-# poiseuille_3d_01 test (and by poiseuille_3d_rotated_common.prm), which
+# poiseuille_3d_01 and _02 tests, which
 # override some entries after the include statement. Not a test on its own (no
 # .output file).
 #

@@ -142,6 +142,15 @@ namespace Parameters
         "1",
         Patterns::Integer(),
         "Level of uniform refinement if using deal.II's meshing routines");
+      prm.declare_entry(
+        "rotation angle",
+        "0",
+        Patterns::Double(),
+        "Angle in degrees for (ccw) whole mesh rotation");
+      prm.declare_entry("rotation axis",
+                        "0, 0, 1",
+                        Patterns::List(Patterns::Double(), 3, 3, ","),
+                        "Axis of the mesh rotation, in 3D");
       prm.enter_subsection("Adaptation");
       {
         DECLARE_VERBOSITY_PARAM(prm, "verbose")
@@ -271,6 +280,14 @@ namespace Parameters
       deal_ii_preset_mesh   = prm.get("dealii preset mesh");
       deal_ii_mesh_param    = prm.get("dealii mesh parameters");
       refinement_level      = prm.get_integer("refinement level");
+      rotation_angle =
+        prm.get_double("rotation angle");
+      rotation_axis =
+        parse_rank_1_tensor<3>(prm.get("rotation axis"));
+      AssertThrow(rotation_axis.norm() > 0.,
+                  ExcMessage("The rotation axis of the deal.II presets must "
+                             "be nonzero."));
+      rotation_axis /= rotation_axis.norm();
       prm.enter_subsection("Adaptation");
       {
         READ_VERBOSITY_PARAM(prm, adaptation.verbosity)

@@ -42,18 +42,21 @@
  * not covered here.
  */
 
-using BCType = BoundaryConditions::FluidBCType;
+using BCType     = BoundaryConditions::FluidBCType;
+using Components = BoundaryConditions::DirichletComponents;
 
 /**
- * A combination of boundary conditions: a description and the type on each
+ * A combination of boundary conditions: a description, the type on each
  * boundary of the colorized hypercube (x_min, x_max, y_min, y_max, z_min,
- * z_max). Periodic boundaries are paired with the opposite boundary.
+ * z_max), and the Dirichlet components of input_function and exact_solution
+ * (all by default). Periodic boundaries are paired with the opposite boundary.
  */
 template <int dim>
 struct Case
 {
-  std::string                 name;
-  std::array<BCType, 2 * dim> types;
+  std::string                    name;
+  std::array<BCType, 2 * dim>    types;
+  std::array<Components, 2 *dim> components = {};
 };
 
 template <int dim>
@@ -75,8 +78,9 @@ void check_case(const Case<dim> &c)
   std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> fluid_bc;
   for (unsigned int id = 0; id < 2 * dim; ++id)
   {
-    fluid_bc[id].id   = id;
-    fluid_bc[id].type = c.types[id];
+    fluid_bc[id].id                   = id;
+    fluid_bc[id].type                 = c.types[id];
+    fluid_bc[id].dirichlet_components = c.components[id];
 
     // Periodic faces
     if (c.types[id] == BCType::periodic)
@@ -218,7 +222,31 @@ int main(int argc, char **argv)
     {"periodic in x, no_slip and outflow in y",
      {BCType::periodic, BCType::periodic, BCType::no_slip, BCType::outflow}},
     {"periodic in x and y",
-     {BCType::periodic, BCType::periodic, BCType::periodic, BCType::periodic}}};
+     {BCType::periodic, BCType::periodic, BCType::periodic, BCType::periodic}},
+    {"channel with normal input_function",
+     {BCType::input_function,
+      BCType::input_function,
+      BCType::no_slip,
+      BCType::no_slip},
+     {Components::all, Components::normal, Components::all, Components::all}},
+    {"channel with tangential input_function",
+     {BCType::input_function,
+      BCType::input_function,
+      BCType::no_slip,
+      BCType::no_slip},
+     {Components::all,
+      Components::tangential,
+      Components::all,
+      Components::all}},
+    {"normal exact_solution everywhere",
+     {BCType::exact_solution,
+      BCType::exact_solution,
+      BCType::exact_solution,
+      BCType::exact_solution},
+     {Components::normal,
+      Components::normal,
+      Components::normal,
+      Components::normal}}};
   for (const auto &c : cases_2d)
     check_case(c);
 
@@ -265,7 +293,20 @@ int main(int argc, char **argv)
       BCType::periodic,
       BCType::periodic,
       BCType::periodic,
-      BCType::periodic}}};
+      BCType::periodic}},
+    {"channel with tangential input_function",
+     {BCType::input_function,
+      BCType::input_function,
+      BCType::no_slip,
+      BCType::no_slip,
+      BCType::slip,
+      BCType::slip},
+     {Components::all,
+      Components::tangential,
+      Components::all,
+      Components::all,
+      Components::all,
+      Components::all}}};
   for (const auto &c : cases_3d)
     check_case(c);
 

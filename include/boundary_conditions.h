@@ -139,6 +139,20 @@ namespace BoundaryConditions
   };
 
   /**
+   * Which component(s) of a vector field should be strongly prescribed by a
+   * Dirichlet condition, when using an input_function or exact_solution.
+   */
+  enum class DirichletComponents
+  {
+    // The whole vector: u = g
+    all,
+    // The normal component: u dot n = g dot n.
+    normal,
+    // The tangential components: u x n = g x n.
+    tangential
+  };
+
+  /**
    * Return the name of the physics whose boundary condition types are the
    * values of @p BCEnumType.
    */
@@ -162,8 +176,9 @@ namespace BoundaryConditions
 
     /**
      * Declare the parameters of this boundary condition. The base class
-     * declares those common to all physics (id, name, type, periodic pairing),
-     * and the derived classes add those of their physics.
+     * declares those common to all physics (id, name, type, periodic pairing,
+     * Dirichlet components of a vector-valued physics), and the derived classes
+     * add those of their physics.
      */
     virtual void declare_parameters(ParameterHandler &prm);
 
@@ -194,6 +209,10 @@ namespace BoundaryConditions
     // coordinate direction of the translation between the two
     types::boundary_id periodic_id;
     unsigned int       periodic_direction;
+
+    // Components set by input_function and exact_solution, for vector-valued
+    // fields. Unused for scalar fields.
+    DirichletComponents dirichlet_components = DirichletComponents::all;
   };
 
   /**
@@ -311,12 +330,13 @@ namespace BoundaryConditions
     const typename BCType::Type                 type);
 
   /**
-   * Return true if a fluid boundary condition of type @p type prescribes the
-   * normal velocity, strongly or weakly. The types which do not prescribe it,
-   * except periodic, set the pressure level through a natural traction term
-   * or a Dirichlet pressure.
+   * Return true if the fluid boundary condition @p bc prescribes the
+   * normal velocity, strongly or weakly. The boundary conditions which do not
+   * prescribe it, except periodic, set the pressure level through a natural
+   * traction term or a Dirichlet pressure.
    */
-  bool constrains_normal_velocity(const FluidBCType type);
+  template <int dim>
+  bool constrains_normal_velocity(const FluidBC<dim> &bc);
 
   /**
    * Return true if the fluid boundary conditions @p fluid_bc leave the pressure
@@ -525,8 +545,7 @@ namespace BoundaryConditions
     const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc)
   {
     for (const auto &[id, bc] : fluid_bc)
-      if (bc.type != FluidBCType::periodic &&
-          !constrains_normal_velocity(bc.type))
+      if (bc.type != FluidBCType::periodic && !constrains_normal_velocity(bc))
         return false;
     return true;
   }

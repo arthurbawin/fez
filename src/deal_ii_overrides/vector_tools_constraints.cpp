@@ -22,6 +22,7 @@
 #include <deal_ii_overrides/vector_tools_constraints.h>
 
 #include <array>
+#include <cmath>
 #include <vector>
 
 namespace DealIIOverrides
@@ -30,9 +31,9 @@ namespace DealIIOverrides
   {
     template <int dim>
     void compute_nonzero_tangential_flux_constraints(
-      const DoFHandler<dim>                                     &dof_handler,
-      const unsigned int                                         first_vector_component,
-      const std::set<types::boundary_id>                        &boundary_ids,
+      const DoFHandler<dim>              &dof_handler,
+      const unsigned int                  first_vector_component,
+      const std::set<types::boundary_id> &boundary_ids,
       const std::map<types::boundary_id, const Function<dim> *> &function_map,
       AffineConstraints<double>                                 &constraints,
       const Mapping<dim>                                        &mapping,
@@ -149,7 +150,7 @@ namespace DealIIOverrides
         for (unsigned int d = 0; d < dim; ++d)
           if (d != k && !constraints.is_constrained(dofs[d]))
           {
-            if (weights[d] != 0.)
+            if (std::abs(weights[d]) > 1e-13)
               constraints.add_constraint(dofs[d],
                                          {{dofs[k], -weights[d]}},
                                          g[d] + weights[d] * g[k]);

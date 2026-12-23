@@ -62,9 +62,9 @@ namespace DealIIOverrides
      */
     template <int dim>
     void compute_nonzero_tangential_flux_constraints(
-      const DoFHandler<dim>                                     &dof_handler,
-      const unsigned int                                         first_vector_component,
-      const std::set<types::boundary_id>                        &boundary_ids,
+      const DoFHandler<dim>              &dof_handler,
+      const unsigned int                  first_vector_component,
+      const std::set<types::boundary_id> &boundary_ids,
       const std::map<types::boundary_id, const Function<dim> *> &function_map,
       AffineConstraints<double>                                 &constraints,
       const Mapping<dim>                                        &mapping,

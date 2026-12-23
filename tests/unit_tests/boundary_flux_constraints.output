@@ -199,3 +199,15 @@ DEAL::  fix       vertex residual no_flux=0.0e+00 mms=0.0e+00
 DEAL::redundant scale 1.0e+06 translated incompatible
 DEAL::  per wall  vertex residual no_flux=0.0e+00 mms=-9.6e-08
 DEAL::  fix       vertex throws ExcMessage( "Incompatible flux conditions at a boundary intersection.")
+DEAL::2D oblique wall 10 deal.II u x n = g x n violated
+DEAL::2D oblique wall 10 fix     u = g satisfied
+DEAL::2D oblique wall 11 deal.II u x n = g x n violated
+DEAL::2D oblique wall 11 fix     u = g satisfied
+DEAL::2D oblique all walls fix u = g satisfied
+DEAL::2D oblique all walls homogeneous inhomogeneities zero
+DEAL::3D oblique wall 10 deal.II u x n = g x n violated
+DEAL::3D oblique wall 10 fix     u = g satisfied
+DEAL::3D oblique wall 11 deal.II u x n = g x n violated
+DEAL::3D oblique wall 11 fix     u = g satisfied
+DEAL::3D oblique all walls fix u = g satisfied
+DEAL::3D oblique all walls homogeneous inhomogeneities zero

@@ -4,6 +4,7 @@
 #include <deal.II/base/utilities.h>
 #include <deal.II/fe/mapping.h>
 #include <deal.II/grid/grid_tools_geometry.h>
+#include <deal_ii_overrides/vector_tools_constraints.h>
 
 #include <algorithm>
 #include <limits>
@@ -236,11 +237,14 @@ namespace BoundaryConditions
     const ComponentMask              velocity_mask =
       dof_handler.get_fe().component_mask(velocity);
 
+    // Prescribed flux data, storing its scale as for the mesh position flux
+    const Functions::ZeroFunction<dim> zero_velocity(dim);
+    FunctionWithMagnitude<dim>         mms_velocity(exact_velocity);
+
     std::set<types::boundary_id> no_flux_boundaries;
     std::set<types::boundary_id> no_tangential_flow_boundaries;
     std::map<types::boundary_id, const Function<dim> *>
-                                 velocity_normal_flux_functions;
-    std::set<types::boundary_id> velocity_tangential_flux_boundaries;
+      velocity_normal_flux_functions;
     std::map<types::boundary_id, const Function<dim> *>
       velocity_tangential_flux_functions;
 
@@ -300,11 +304,15 @@ namespace BoundaryConditions
           no_tangential_flow_boundaries.insert(bc.id);
           break;
         case FluidBCType::exact_normal_tangential:
+        {
           // Enforce both the normal and tangential flux to be well-posed
-          velocity_normal_flux_functions[bc.id] = &exact_velocity;
-          velocity_tangential_flux_boundaries.insert(bc.id);
-          velocity_tangential_flux_functions[bc.id] = &exact_velocity;
+          const Function<dim> *fun =
+            homogeneous ? static_cast<const Function<dim> *>(&zero_velocity) :
+                          &mms_velocity;
+          velocity_normal_flux_functions[bc.id]     = fun;
+          velocity_tangential_flux_functions[bc.id] = fun;
           break;
+        }
         // The following boundary conditions are treated elsewhere:
         case FluidBCType::periodic:
           // Added by apply_periodic_boundary_conditions()
@@ -361,6 +369,13 @@ namespace BoundaryConditions
       add_independent_flux_constraints(boundary_constraints, flux_constraints);
     }
 
+    // Use the same tolerance scale on all ranks so they agree on whether shared
+    // boundary constraints are compatible.
+    const auto prescribed_velocity_scale = [&]() {
+      return Utilities::MPI::max(mms_velocity.get_magnitude(),
+                                 dof_handler.get_mpi_communicator());
+    };
+
     // Add prescribed normal flux constraints
     for (const auto &[id, fun] : velocity_normal_flux_functions)
     {
@@ -374,18 +389,28 @@ namespace BoundaryConditions
         boundary_constraints,
         mapping,
         /*use_manifold_for_normal=*/false);
-      add_independent_flux_constraints(boundary_constraints, flux_constraints);
+      add_independent_flux_constraints(boundary_constraints,
+                                       flux_constraints,
+                                       prescribed_velocity_scale());
     }
 
-    // Add nonzero tangential flux velocity constraints
-    VectorTools::compute_nonzero_tangential_flux_constraints(
-      dof_handler,
-      u_lower,
-      velocity_tangential_flux_boundaries,
-      velocity_tangential_flux_functions,
-      constraints,
-      mapping,
-      /*use_manifold_for_normal=*/false);
+    // Add prescribed tangential flux constraints
+    for (const auto &[id, fun] : velocity_tangential_flux_functions)
+    {
+      boundary_constraints.reinit(constraints.get_locally_owned_indices(),
+                                  constraints.get_local_lines());
+      DealIIOverrides::VectorTools::compute_nonzero_tangential_flux_constraints(
+        dof_handler,
+        u_lower,
+        {id},
+        {{id, fun}},
+        boundary_constraints,
+        mapping,
+        /*use_manifold_for_normal=*/false);
+      add_independent_flux_constraints(boundary_constraints,
+                                       flux_constraints,
+                                       prescribed_velocity_scale());
+    }
 
     // Keep the existing precedence of strong Dirichlet constraints.
     if (flux_constraints.n_constraints() > 0)

@@ -655,6 +655,157 @@ void compare_redundant_conditions()
       }
 }
 
+// Linear vector field without zero component on the walls, used as the
+// prescribed velocity g of exact_normal_tangential.
+template <int dim>
+class LinearVelocity : public Function<dim>
+{
+public:
+  LinearVelocity()
+    : Function<dim>(dim)
+  {}
+  double value(const Point<dim> &p, const unsigned int component) const override
+  {
+    return 1. + component + p[(component + 1) % dim] - .5 * p[component];
+  }
+};
+
+// Prescribed normal and tangential velocity (exact_normal_tangential) on the
+// oblique walls of the L-shaped domain, with the linear data g above:
+//
+//  - per wall: for each of walls 10 and 11, alone.
+//      deal.II: VectorTools::compute_nonzero_tangential_flux_constraints. The
+//               tangential condition u x n = g x n is violated: deal.II writes
+//               u_d = (n_d/n_k) u_k + g_d instead of
+//               u_d = (n_d/n_k) u_k + g_d - (n_d/n_k) g_k.
+//      fix:     apply_velocity_boundary_conditions, which must give u = g.
+//  - all walls: walls 10, 11 (and 12 in 3D) together with the fix, where the
+//    conditions of the walls are redundant at the corner and edges. Must give
+//    u = g, and zero inhomogeneities when homogeneous.
+//
+// The residuals are taken at the vertices of the walls, after distributing a
+// constant vector.
+template <int dim>
+void check_exact_normal_tangential()
+{
+  Triangulation<dim> tria;
+  GridGenerator::hyper_L(tria, -1., 1., false);
+  for (const auto &cell : tria.active_cell_iterators())
+    for (const auto &face : cell->face_iterators())
+      if (face->at_boundary())
+        for (unsigned int d = 0; d < dim; ++d)
+          if (std::abs(face->center()[d]) < 1e-12)
+            face->set_boundary_id(10 + d);
+  const Tensor<2, dim> A = linear_map<dim>(Geometry::oblique);
+  Tensor<1, dim>       translation;
+  for (unsigned int d = 0; d < dim; ++d)
+    translation[d] = std::array<double, 3>{{.4, .2, .3}}[d];
+  GridTools::transform(
+    [&](const Point<dim> &p) { return Point<dim>(A * p + translation); }, tria);
+  const Tensor<2, dim> A_inverse = invert(A);
+
+  FESystem<dim>   fe(FE_Q<dim>(1), dim);
+  DoFHandler<dim> dofs(tria);
+  dofs.distribute_dofs(fe);
+  MappingQ1<dim>      mapping;
+  LinearVelocity<dim> g;
+
+  // Largest |u - g| at the vertices of the walls @p walls, or of its
+  // tangential part (I - n n)(u - g) for a single wall if @p tangential_only.
+  const auto largest_residual = [&](const AffineConstraints<double>    &c,
+                                    const std::set<types::boundary_id> &walls,
+                                    const bool tangential_only) {
+    Vector<double> values(dofs.n_dofs());
+    values = 7.;
+    c.distribute(values);
+    double residual = 0.;
+    for (const auto &cell : dofs.active_cell_iterators())
+      for (const auto &face : cell->face_iterators())
+        if (face->at_boundary() && walls.count(face->boundary_id()))
+          for (unsigned int v = 0; v < face->n_vertices(); ++v)
+          {
+            Tensor<1, dim> u_minus_g;
+            for (unsigned int d = 0; d < dim; ++d)
+              u_minus_g[d] = values[face->vertex_dof_index(v, d)] -
+                             g.value(face->vertex(v), d);
+            if (tangential_only)
+            {
+              Tensor<1, dim> normal;
+              for (unsigned int j = 0; j < dim; ++j)
+                normal[j] = A_inverse[face->boundary_id() - 10][j];
+              normal /= normal.norm();
+              u_minus_g -= (u_minus_g * normal) * normal;
+            }
+            residual = std::max(residual, u_minus_g.norm());
+          }
+    return residual;
+  };
+  const auto apply_fix = [&](const std::set<types::boundary_id> &walls,
+                             const bool                          homogeneous,
+                             AffineConstraints<double>          &c) {
+    std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> bcs;
+    for (const auto id : walls)
+    {
+      bcs[id].id   = id;
+      bcs[id].type = BoundaryConditions::FluidBCType::exact_normal_tangential;
+    }
+    BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+      homogeneous, 0, dim, dofs, mapping, bcs, g, g, c);
+    c.close();
+  };
+  const auto satisfied = [](const double residual) {
+    return residual < 1e-10 ? "satisfied" : "violated";
+  };
+
+  for (const types::boundary_id wall : {10, 11})
+  {
+    AffineConstraints<double> dealii_constraints;
+    VectorTools::compute_nonzero_tangential_flux_constraints(
+      dofs, 0, {wall}, {{wall, &g}}, dealii_constraints, mapping, false);
+    dealii_constraints.close();
+    deallog << dim << "D oblique wall " << wall
+            << " deal.II u x n = g x n "
+            << satisfied(largest_residual(dealii_constraints, {wall}, true))
+            << std::endl;
+
+    AffineConstraints<double> constraints;
+    apply_fix({wall}, false, constraints);
+    deallog << dim << "D oblique wall " << wall << " fix     u = g "
+            << satisfied(largest_residual(constraints, {wall}, false))
+            << std::endl;
+  }
+
+  std::set<types::boundary_id> walls;
+  for (unsigned int d = 0; d < dim; ++d)
+    walls.insert(10 + d);
+  for (const bool homogeneous : {false, true})
+  {
+    AffineConstraints<double> constraints;
+    try
+    {
+      apply_fix(walls, homogeneous, constraints);
+    }
+    catch (const ExceptionBase &e)
+    {
+      deallog << dim << "D oblique all walls throws " << e.get_exc_name()
+              << std::endl;
+      continue;
+    }
+    if (homogeneous)
+    {
+      bool zero = true;
+      for (const auto &line : constraints.get_lines())
+        zero = zero && line.inhomogeneity == 0.;
+      deallog << dim << "D oblique all walls homogeneous inhomogeneities "
+              << (zero ? "zero" : "nonzero") << std::endl;
+    }
+    else
+      deallog << dim << "D oblique all walls fix u = g "
+              << satisfied(largest_residual(constraints, walls, false))
+              << std::endl;
+  }
+}
+
 int main(int argc, char **argv)
 {
   Utilities::MPI::MPI_InitFinalize mpi(argc, argv, 1);
@@ -663,5 +814,7 @@ int main(int argc, char **argv)
   compare_dimension<2>();
   compare_dimension<3>();
   compare_redundant_conditions();
+  check_exact_normal_tangential<2>();
+  check_exact_normal_tangential<3>();
   return 0;
 }

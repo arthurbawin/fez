@@ -410,15 +410,6 @@ namespace BoundaryConditions
                                zero_velocity,
                                DirichletComponents::tangential);
           break;
-        case FluidBCType::exact_normal_tangential:
-          // Enforce both the normal and tangential flux to be well-posed
-          flux_constraints.add(bc.id,
-                               exact_velocity,
-                               DirichletComponents::normal);
-          flux_constraints.add(bc.id,
-                               exact_velocity,
-                               DirichletComponents::tangential);
-          break;
         // The following boundary conditions are treated elsewhere:
         case FluidBCType::periodic:
           // Added by apply_periodic_boundary_conditions()
@@ -431,8 +422,6 @@ namespace BoundaryConditions
         case FluidBCType::outflow:
           // Weak imposition (nothing to do)
         case FluidBCType::weak_pressure:
-          // Weak imposition
-        case FluidBCType::exact_neumann:
           // Weak imposition
           break;
         case FluidBCType::none:
@@ -509,12 +498,10 @@ namespace BoundaryConditions
         case FluidBCType::slip:
         case FluidBCType::no_tangential_flow:
         case FluidBCType::body_frame_far_field:
-        case FluidBCType::exact_normal_tangential:
         case FluidBCType::no_tangential_flow_with_weak_pressure:
         case FluidBCType::weak_no_slip:
         case FluidBCType::outflow:
         case FluidBCType::weak_pressure:
-        case FluidBCType::exact_neumann:
           break;
         case FluidBCType::none:
           DEAL_II_ASSERT_UNREACHABLE();

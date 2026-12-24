@@ -830,17 +830,13 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
       const auto &face = cell->face(i_face);
       if (face->at_boundary())
       {
-        // Traction prescribed by the exact solution (exact_neumann), or on the
-        // free components of a partial Dirichlet condition (exact solution or
-        // user data, see Assembly::IncompressibleNavierStokes::
-        // TractionAssembler)
+        // Traction prescribed on the free components of a partial Dirichlet
+        // condition (exact solution or user data, see
+        // Assembly::IncompressibleNavierStokes::TractionAssembler)
         const auto &fluid_bc =
           this->param.fluid_bc.at(scratch_data.face_boundary_id[i_face]);
-        const bool is_partial_dirichlet =
-          fluid_bc.dirichlet_components !=
-          BoundaryConditions::DirichletComponents::all;
-        if (fluid_bc.type == BoundaryConditions::FluidBCType::exact_neumann ||
-            is_partial_dirichlet)
+        if (fluid_bc.dirichlet_components !=
+            BoundaryConditions::DirichletComponents::all)
         {
           for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
           {
@@ -868,9 +864,8 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
               sigma_dot_n = (tau - p_exact * identity_tensor) * n;
             }
 
-            if (is_partial_dirichlet)
-              sigma_dot_n = BoundaryConditions::project_onto_free_components(
-                fluid_bc.dirichlet_components, n, sigma_dot_n);
+            sigma_dot_n = BoundaryConditions::project_onto_free_components(
+              fluid_bc.dirichlet_components, n, sigma_dot_n);
 
             const auto &phi_u_face = scratch_data.phi_u_face[i_face][q];
 

@@ -39,15 +39,15 @@ namespace BoundaryConditions
     periodic,
     // Zero velocity
     no_slip,
-    // Zero normal velocity
+    // Zero normal velocity and zero tangential (pseudo-)traction: shorthand for
+    // input_function with "dirichlet components = normal" and zero data
     slip,
-    // Zero tangential velocity
+    // Zero tangential velocity and zero normal (pseudo-)traction: shorthand for
+    // input_function with "dirichlet components = tangential" and zero data
     no_tangential_flow,
     // Velocity equal to the far-field velocity (given constant functions) minus
     // the rigid-body velocity
     body_frame_far_field,
-    // Normal and tangential velocity set to those of the exact velocity
-    exact_normal_tangential,
     // Impose p strongly via interpolation constraint
     dirichlet_pressure,
 
@@ -60,14 +60,12 @@ namespace BoundaryConditions
 
     // Zero velocity enforced with a Lagrange multiplier
     weak_no_slip,
-    // Zero traction or do-nothing, depending on the viscous term
+    // Zero traction or do-nothing, depending on the viscous term: shorthand
+    // for input_function with "dirichlet components = none" and zero data,
+    // except in the body-frame solver, which adds its outflow term on it
     outflow,
     // Impose -p*n weakly via surface integral (traction)
-    weak_pressure,
-    // Natural boundary term of the momentum equation set to that of the exact
-    // solution, imposed weakly: (-p_ex I + nu grad(u_ex)) n in Laplacian form,
-    // the traction sigma_ex n in divergence form and for compressible flows
-    exact_neumann
+    weak_pressure
   };
 
   /**

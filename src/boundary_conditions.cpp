@@ -28,20 +28,14 @@ namespace BoundaryConditions
                 {"slip", FluidBCType::slip},
                 {"no_tangential_flow", FluidBCType::no_tangential_flow},
                 {"body_frame_far_field", FluidBCType::body_frame_far_field},
-                {"exact_normal_tangential",
-                 FluidBCType::exact_normal_tangential},
                 {"dirichlet_pressure", FluidBCType::dirichlet_pressure},
                 {"no_tangential_flow_with_weak_pressure",
                  FluidBCType::no_tangential_flow_with_weak_pressure},
                 {"weak_no_slip", FluidBCType::weak_no_slip},
                 {"outflow", FluidBCType::outflow},
                 {"weak_pressure", FluidBCType::weak_pressure},
-                {"exact_neumann", FluidBCType::exact_neumann},
                 // Former names
-                {"velocity_mms", FluidBCType::exact_solution},
-                {"velocity_flux_mms", FluidBCType::exact_normal_tangential},
-                {"open_mms", FluidBCType::exact_neumann},
-                {"pressure_mms", FluidBCType::exact_neumann}};
+                {"velocity_mms", FluidBCType::exact_solution}};
       else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
         return {{"input_function", PseudosolidBCType::input_function},
                 {"exact_solution", PseudosolidBCType::exact_solution},
@@ -97,7 +91,6 @@ namespace BoundaryConditions
       case FluidBCType::no_slip:
       case FluidBCType::slip:
       case FluidBCType::body_frame_far_field:
-      case FluidBCType::exact_normal_tangential:
       case FluidBCType::weak_no_slip:
         return true;
       case FluidBCType::periodic:
@@ -106,7 +99,6 @@ namespace BoundaryConditions
       case FluidBCType::no_tangential_flow_with_weak_pressure:
       case FluidBCType::outflow:
       case FluidBCType::weak_pressure:
-      case FluidBCType::exact_neumann:
         return false;
       case FluidBCType::none:
         break;

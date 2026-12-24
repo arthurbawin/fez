@@ -208,16 +208,16 @@ DEAL::3D position homogeneous    inhomogeneities zero
 DEAL::3D fluid    nonhomogeneous inhomogeneities nonzero
 DEAL::3D fluid    homogeneous    inhomogeneities zero
 DEAL::2D oblique wall 10 deal.II u x n = g x n violated
-DEAL::2D oblique wall 10 fix     u = g satisfied
+DEAL::2D oblique wall 10 fix     u x n = g x n satisfied
 DEAL::2D oblique wall 11 deal.II u x n = g x n violated
-DEAL::2D oblique wall 11 fix     u = g satisfied
-DEAL::2D oblique all walls fix u = g satisfied
+DEAL::2D oblique wall 11 fix     u x n = g x n satisfied
+DEAL::2D oblique all walls fix u x n = g x n satisfied
 DEAL::2D oblique all walls homogeneous inhomogeneities zero
 DEAL::3D oblique wall 10 deal.II u x n = g x n violated
-DEAL::3D oblique wall 10 fix     u = g satisfied
+DEAL::3D oblique wall 10 fix     u x n = g x n satisfied
 DEAL::3D oblique wall 11 deal.II u x n = g x n violated
-DEAL::3D oblique wall 11 fix     u = g satisfied
-DEAL::3D oblique all walls fix u = g satisfied
+DEAL::3D oblique wall 11 fix     u x n = g x n satisfied
+DEAL::3D oblique all walls fix u x n = g x n satisfied
 DEAL::3D oblique all walls homogeneous inhomogeneities zero
 DEAL::2D velocity input_function normal: n . (u - g) = 0 satisfied, free components 1, homogeneous inhomogeneities zero
 DEAL::2D velocity input_function tangential: (I - n n)(u - g) = 0 satisfied, free components 1, homogeneous inhomogeneities zero

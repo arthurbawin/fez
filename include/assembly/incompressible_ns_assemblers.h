@@ -148,10 +148,10 @@ namespace Assembly
      * with t the pseudo-traction (-p I + nu grad(u)) n in Laplacian form or
      * the traction \sigma(u, p) n in divergence form.
      *
-     * For "exact_neumann" boundary conditions, t = t_exact is computed from the
-     * exact solution. For "input_function" and "exact_solution" boundaries, t
-     * is the projection onto free components of the user-provided traction (for
-     * input_function) or of t_exact (for exact_solution).
+     * For "input_function" and "exact_solution" boundaries, t is the
+     * projection onto free components of the user-provided traction (for
+     * input_function) or of the traction t_exact of the exact solution (for
+     * exact_solution).
      *
      * FIXME: On moving meshes, the dependence of the face measure and normal on
      * the mesh position is not included in the Jacobian matrix.
@@ -236,8 +236,7 @@ namespace Assembly
           ordering, coupling_table));
 
       // Assign the relevant boundary assemblers
-      if (has_boundary_condition(param.fluid_bc, FluidBCType::exact_neumann) ||
-          has_partial_dirichlet_condition(param.fluid_bc))
+      if (has_partial_dirichlet_condition(param.fluid_bc))
       {
         assemblers.emplace_back(
           std::make_unique<

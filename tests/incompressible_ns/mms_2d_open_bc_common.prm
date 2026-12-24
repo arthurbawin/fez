@@ -3,7 +3,8 @@
 # statement. Not a test on its own (no .output file).
 #
 # Unit square, exact solution on x_min and x_max, exact (pseudo-)traction on
-# y_min and y_max (exact_neumann), Laplacian viscous term.
+# y_min and y_max (exact_solution with "dirichlet components = none"),
+# Laplacian viscous term.
 
 subsection Dimension
   set dimension = 2
@@ -79,15 +80,17 @@ subsection Fluid boundary conditions
   end
 
   subsection boundary 2
-    set id   = 3
-    set name = y_min
-    set type = exact_neumann
+    set id                   = 3
+    set name                 = y_min
+    set type                 = exact_solution
+    set dirichlet components = none
   end
 
   subsection boundary 3
-    set id   = 4
-    set name = y_max
-    set type = exact_neumann
+    set id                   = 4
+    set name                 = y_max
+    set type                 = exact_solution
+    set dirichlet components = none
   end
 end
 

@@ -87,7 +87,6 @@ void NSSolverBodyFrame<dim>::check_parameters() const
         bc.type != BoundaryConditions::FluidBCType::dirichlet_pressure &&
         bc.type != BoundaryConditions::FluidBCType::
                      no_tangential_flow_with_weak_pressure &&
-        bc.type != BoundaryConditions::FluidBCType::exact_neumann &&
         bc.dirichlet_components == BoundaryConditions::DirichletComponents::all,
       ExcMessage("The fluid boundary condition on boundary " +
                  std::to_string(bc.id) +

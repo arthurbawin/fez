@@ -1,13 +1,12 @@
 
 DEAL::2D no_slip everywhere: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
 DEAL::2D slip everywhere: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
-DEAL::2D exact_solution in x, exact_normal_tangential in y: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
 DEAL::2D input_function, exact_solution, no_slip, slip: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
 DEAL::2D channel with outflow: constant pressure admissible yes, in kernel no, nullspace no, predicted no
 DEAL::2D channel with no_tangential_flow: constant pressure admissible yes, in kernel no, nullspace no, predicted no
 DEAL::2D channel with no_tangential_flow_with_weak_pressure: constant pressure admissible yes, in kernel no, nullspace no, predicted no
 DEAL::2D channel with weak_pressure: constant pressure admissible yes, in kernel no, nullspace no, predicted no
-DEAL::2D channel with exact_neumann: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D channel with none exact_solution: constant pressure admissible yes, in kernel no, nullspace no, predicted no
 DEAL::2D channel with dirichlet_pressure: constant pressure admissible no, in kernel no, nullspace no, predicted no
 DEAL::2D periodic in x, no_slip and slip in y: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
 DEAL::2D periodic in x, no_slip and outflow in y: constant pressure admissible yes, in kernel no, nullspace no, predicted no

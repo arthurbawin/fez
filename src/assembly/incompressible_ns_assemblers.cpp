@@ -508,12 +508,9 @@ namespace Assembly
         {
           const auto &fluid_bc = param.fluid_bc.at(sd.face_boundary_id[i_face]);
 
-          // Traction prescribed by the exact solution, or on the free
-          // components of a partial Dirichlet condition
-          const bool is_partial_dirichlet =
-            fluid_bc.dirichlet_components != DirichletComponents::all;
-          if (fluid_bc.type != FluidBCType::exact_neumann &&
-              !is_partial_dirichlet)
+          // Traction prescribed on the free components of a partial Dirichlet
+          // condition
+          if (fluid_bc.dirichlet_components == DirichletComponents::all)
             continue;
 
           auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
@@ -551,11 +548,10 @@ namespace Assembly
                 sigma_dot_n += nu * transpose(grad_u_exact) * n;
             }
 
-            if (is_partial_dirichlet)
-              sigma_dot_n =
-                project_onto_free_components(fluid_bc.dirichlet_components,
-                                             n,
-                                             sigma_dot_n);
+            sigma_dot_n =
+              project_onto_free_components(fluid_bc.dirichlet_components,
+                                           n,
+                                           sigma_dot_n);
 
             const auto &phi_u = sd.phi_u_face[i_face][q];
 

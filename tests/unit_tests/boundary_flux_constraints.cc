@@ -663,7 +663,8 @@ void compare_redundant_conditions()
 // data is the constant vector (1, ..., 1):
 //  - position: slip on wall 10 (x . n = X . n = .4) and exact_slip on wall 11
 //    (x . n = 1).
-//  - fluid: exact_normal_tangential on walls 10 and 11 (u = (1, ..., 1)).
+//  - fluid: exact_solution with "dirichlet components" tangential on wall 10
+//    and normal on wall 11 (u = (1, ..., 1)).
 // Each case logs whether the constraints have a nonzero inhomogeneity: they do
 // when nonhomogeneous, and must not when homogeneous.
 template <int dim>
@@ -708,9 +709,11 @@ void check_homogeneous()
         std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> bcs;
         for (const types::boundary_id id : {10, 11})
         {
-          bcs[id].id = id;
-          bcs[id].type =
-            BoundaryConditions::FluidBCType::exact_normal_tangential;
+          bcs[id].id   = id;
+          bcs[id].type = BoundaryConditions::FluidBCType::exact_solution;
+          bcs[id].dirichlet_components =
+            (id == 10) ? BoundaryConditions::DirichletComponents::tangential :
+                         BoundaryConditions::DirichletComponents::normal;
         }
         BoundaryConditions::apply_velocity_boundary_conditions<dim>(
           homogeneous, 0, dim, dofs, mapping, bcs, data, data, constraints);
@@ -779,23 +782,25 @@ make_oblique_l_shaped_domain(Triangulation<dim> &tria)
   return normals;
 }
 
-// Prescribed normal and tangential velocity (exact_normal_tangential) on the
-// oblique walls of the L-shaped domain, with the linear data g above:
+// Prescribed tangential velocity (exact_solution with "dirichlet components =
+// tangential") on the oblique walls of the L-shaped domain, with the linear
+// data g above:
 //
 //  - per wall: for each of walls 10 and 11, alone.
 //      deal.II: VectorTools::compute_nonzero_tangential_flux_constraints. The
 //               tangential condition u x n = g x n is violated: deal.II writes
 //               u_d = (n_d/n_k) u_k + g_d instead of
 //               u_d = (n_d/n_k) u_k + g_d - (n_d/n_k) g_k.
-//      fix:     apply_velocity_boundary_conditions, which must give u = g.
+//      fix:     apply_velocity_boundary_conditions, which must satisfy it.
 //  - all walls: walls 10, 11 (and 12 in 3D) together with the fix, where the
-//    conditions of the walls are redundant at the corner and edges. Must give
-//    u = g, and zero inhomogeneities when homogeneous.
+//    conditions of the walls meet at the corner (and are redundant at the
+//    corner and edges in 3D). Must satisfy u x n = g x n on each wall, and
+//    give zero inhomogeneities when homogeneous.
 //
 // The residuals are taken at the vertices of the walls, after distributing a
 // constant vector.
 template <int dim>
-void check_exact_normal_tangential()
+void check_oblique_tangential()
 {
   Triangulation<dim>                tria;
   const std::vector<Tensor<1, dim>> normals =
@@ -807,11 +812,10 @@ void check_exact_normal_tangential()
   MappingQ1<dim>      mapping;
   LinearVelocity<dim> g;
 
-  // Largest |u - g| at the vertices of the walls @p walls, or of its
-  // tangential part (I - n n)(u - g) for a single wall if @p tangential_only.
+  // Largest tangential part (I - n n)(u - g) at the vertices of the walls
+  // @p walls, with n the normal of the wall of each face
   const auto largest_residual = [&](const AffineConstraints<double>    &c,
-                                    const std::set<types::boundary_id> &walls,
-                                    const bool tangential_only) {
+                                    const std::set<types::boundary_id> &walls) {
     Vector<double> values(dofs.n_dofs());
     values = 7.;
     c.distribute(values);
@@ -825,11 +829,8 @@ void check_exact_normal_tangential()
             for (unsigned int d = 0; d < dim; ++d)
               u_minus_g[d] = values[face->vertex_dof_index(v, d)] -
                              g.value(face->vertex(v), d);
-            if (tangential_only)
-            {
-              const Tensor<1, dim> &normal = normals[face->boundary_id() - 10];
-              u_minus_g -= (u_minus_g * normal) * normal;
-            }
+            const Tensor<1, dim> &normal = normals[face->boundary_id() - 10];
+            u_minus_g -= (u_minus_g * normal) * normal;
             residual = std::max(residual, u_minus_g.norm());
           }
     return residual;
@@ -841,7 +842,9 @@ void check_exact_normal_tangential()
     for (const auto id : walls)
     {
       bcs[id].id   = id;
-      bcs[id].type = BoundaryConditions::FluidBCType::exact_normal_tangential;
+      bcs[id].type = BoundaryConditions::FluidBCType::exact_solution;
+      bcs[id].dirichlet_components =
+        BoundaryConditions::DirichletComponents::tangential;
     }
     BoundaryConditions::apply_velocity_boundary_conditions<dim>(
       homogeneous, 0, dim, dofs, mapping, bcs, g, g, c);
@@ -858,14 +861,13 @@ void check_exact_normal_tangential()
       dofs, 0, {wall}, {{wall, &g}}, dealii_constraints, mapping, false);
     dealii_constraints.close();
     deallog << dim << "D oblique wall " << wall << " deal.II u x n = g x n "
-            << satisfied(largest_residual(dealii_constraints, {wall}, true))
+            << satisfied(largest_residual(dealii_constraints, {wall}))
             << std::endl;
 
     AffineConstraints<double> constraints;
     apply_fix({wall}, false, constraints);
-    deallog << dim << "D oblique wall " << wall << " fix     u = g "
-            << satisfied(largest_residual(constraints, {wall}, false))
-            << std::endl;
+    deallog << dim << "D oblique wall " << wall << " fix     u x n = g x n "
+            << satisfied(largest_residual(constraints, {wall})) << std::endl;
   }
 
   std::set<types::boundary_id> walls;
@@ -893,9 +895,8 @@ void check_exact_normal_tangential()
               << (zero ? "zero" : "nonzero") << std::endl;
     }
     else
-      deallog << dim << "D oblique all walls fix u = g "
-              << satisfied(largest_residual(constraints, walls, false))
-              << std::endl;
+      deallog << dim << "D oblique all walls fix u x n = g x n "
+              << satisfied(largest_residual(constraints, walls)) << std::endl;
   }
 }
 
@@ -1079,8 +1080,8 @@ int main(int argc, char **argv)
   compare_redundant_conditions();
   check_homogeneous<2>();
   check_homogeneous<3>();
-  check_exact_normal_tangential<2>();
-  check_exact_normal_tangential<3>();
+  check_oblique_tangential<2>();
+  check_oblique_tangential<3>();
   check_partial_dirichlet<2>();
   check_partial_dirichlet<3>();
   return 0;

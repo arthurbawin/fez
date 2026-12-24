@@ -2,6 +2,7 @@
 #include <boundary_conditions.h>
 #include <utilities.h>
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace BoundaryConditions
@@ -27,20 +28,14 @@ namespace BoundaryConditions
                 {"slip", FluidBCType::slip},
                 {"no_tangential_flow", FluidBCType::no_tangential_flow},
                 {"body_frame_far_field", FluidBCType::body_frame_far_field},
-                {"exact_normal_tangential",
-                 FluidBCType::exact_normal_tangential},
                 {"dirichlet_pressure", FluidBCType::dirichlet_pressure},
                 {"no_tangential_flow_with_weak_pressure",
                  FluidBCType::no_tangential_flow_with_weak_pressure},
                 {"weak_no_slip", FluidBCType::weak_no_slip},
                 {"outflow", FluidBCType::outflow},
                 {"weak_pressure", FluidBCType::weak_pressure},
-                {"exact_neumann", FluidBCType::exact_neumann},
                 // Former names
-                {"velocity_mms", FluidBCType::exact_solution},
-                {"velocity_flux_mms", FluidBCType::exact_normal_tangential},
-                {"open_mms", FluidBCType::exact_neumann},
-                {"pressure_mms", FluidBCType::exact_neumann}};
+                {"velocity_mms", FluidBCType::exact_solution}};
       else if constexpr (std::is_same_v<BCEnumType, PseudosolidBCType>)
         return {{"input_function", PseudosolidBCType::input_function},
                 {"exact_solution", PseudosolidBCType::exact_solution},
@@ -71,18 +66,31 @@ namespace BoundaryConditions
         static_assert(!std::is_same_v<BCEnumType, BCEnumType>,
                       "No type names for this boundary condition type enum.");
     }
+
+    /**
+     * Return true if the physics of @p BCEnumType has a vector-valued unknown,
+     * whose Dirichlet conditions can prescribe only some components.
+     */
+    template <typename BCEnumType>
+    constexpr bool is_vector_valued()
+    {
+      return std::is_same_v<BCEnumType, FluidBCType> ||
+             std::is_same_v<BCEnumType, PseudosolidBCType>;
+    }
   } // namespace
 
-  bool constrains_normal_velocity(const FluidBCType type)
+  template <int dim>
+  bool constrains_normal_velocity(const FluidBC<dim> &bc)
   {
-    switch (type)
+    switch (bc.type)
     {
       case FluidBCType::input_function:
       case FluidBCType::exact_solution:
+        return bc.dirichlet_components == DirichletComponents::all ||
+               bc.dirichlet_components == DirichletComponents::normal;
       case FluidBCType::no_slip:
       case FluidBCType::slip:
       case FluidBCType::body_frame_far_field:
-      case FluidBCType::exact_normal_tangential:
       case FluidBCType::weak_no_slip:
         return true;
       case FluidBCType::periodic:
@@ -91,7 +99,6 @@ namespace BoundaryConditions
       case FluidBCType::no_tangential_flow_with_weak_pressure:
       case FluidBCType::outflow:
       case FluidBCType::weak_pressure:
-      case FluidBCType::exact_neumann:
         return false;
       case FluidBCType::none:
         break;
@@ -131,6 +138,14 @@ namespace BoundaryConditions
                       "none",
                       Patterns::Selection(names),
                       "Type of " + physics_str + " boundary condition");
+
+    if constexpr (is_vector_valued<BCEnumType>())
+      prm.declare_entry(
+        "dirichlet components",
+        "all",
+        Patterns::Selection("all|normal|tangential|none"),
+        "Components of the vector prescribed strongly by an input_function or "
+        "exact_solution boundary condition (none: velocity only).");
   }
 
   template <typename BCEnumType>
@@ -157,23 +172,51 @@ namespace BoundaryConditions
         physics_str +
         " boundary conditions is smaller than "
         "the specified \"number\" field.");
-    for (const auto &[name, value] : get_bc_type_names<BCEnumType>())
-      if (name == parsed_type)
-      {
-        type = value;
-        return;
-      }
+    const TypeNames<BCEnumType> type_names = get_bc_type_names<BCEnumType>();
+    const auto                  type_name  = std::find_if(type_names.begin(),
+                                        type_names.end(),
+                                        [&](const auto &entry) {
+                                          return entry.first == parsed_type;
+                                        });
     // The Selection pattern of the "type" entry only accepts the names above
-    DEAL_II_ASSERT_UNREACHABLE();
+    Assert(type_name != type_names.end(), ExcInternalError());
+    type = type_name->second;
+
+    if constexpr (is_vector_valued<BCEnumType>())
+    {
+      const std::string components = prm.get("dirichlet components");
+      AssertThrow(components == "all" || type == Type::input_function ||
+                    type == Type::exact_solution,
+                  ExcMessage("The " + physics_str +
+                             " boundary condition for boundary " +
+                             std::to_string(id) +
+                             " sets \"dirichlet components = " + components +
+                             "\", which is only supported for the "
+                             "input_function and exact_solution types."));
+      // Without any strong component, the mesh position would be free on
+      // this boundary
+      AssertThrow(
+        (components != "none" || std::is_same_v<BCEnumType, FluidBCType>),
+        ExcMessage("The " + physics_str + " boundary condition for boundary " +
+                   std::to_string(id) +
+                   " sets \"dirichlet components = none\", which is "
+                   "only supported for the fluid velocity."));
+      dirichlet_components =
+        (components == "normal")     ? DirichletComponents::normal :
+        (components == "tangential") ? DirichletComponents::tangential :
+        (components == "none")       ? DirichletComponents::none :
+                                       DirichletComponents::all;
+    }
   }
 
   template <int dim>
   FluidBC<dim>::FluidBC()
   {
-    u = std::make_shared<Functions::ParsedFunction<dim>>();
-    v = std::make_shared<Functions::ParsedFunction<dim>>();
-    w = std::make_shared<Functions::ParsedFunction<dim>>();
-    p = std::make_shared<Functions::ParsedFunction<dim>>();
+    u        = std::make_shared<Functions::ParsedFunction<dim>>();
+    v        = std::make_shared<Functions::ParsedFunction<dim>>();
+    w        = std::make_shared<Functions::ParsedFunction<dim>>();
+    p        = std::make_shared<Functions::ParsedFunction<dim>>();
+    traction = std::make_shared<Functions::ParsedFunction<dim>>(dim);
     angular_velocity =
       std::make_shared<Functions::ParsedFunction<dim>>((dim == 2) ? 1 : dim);
   }
@@ -198,6 +241,10 @@ namespace BoundaryConditions
 
     prm.enter_subsection("p");
     p->declare_parameters(prm);
+    prm.leave_subsection();
+
+    prm.enter_subsection("traction");
+    traction->declare_parameters(prm, dim);
     prm.leave_subsection();
 
     prm.declare_entry(
@@ -246,6 +293,23 @@ namespace BoundaryConditions
     p->parse_parameters(prm);
     prm.leave_subsection();
 
+    prm.enter_subsection("traction");
+    traction->parse_parameters(prm);
+    const bool has_traction_data =
+      Utilities::split_string_list(prm.get("Function expression"), ';') !=
+      std::vector<std::string>(dim, "0");
+    prm.leave_subsection();
+
+    // Only provide traction if there are free components
+    AssertThrow(!has_traction_data ||
+                  (type == FluidBCType::input_function &&
+                   dirichlet_components != DirichletComponents::all),
+                ExcMessage("The fluid boundary condition for boundary " +
+                           std::to_string(id) +
+                           " sets a nonzero traction, which is only used by "
+                           "the input_function type with \"dirichlet "
+                           "components\" normal, tangential or none."));
+
     weak_no_slip_tolerance = prm.get_double("weak no slip tolerance");
 
     prm.enter_subsection("rigid body rotation");
@@ -267,6 +331,7 @@ namespace BoundaryConditions
     v->set_time(new_time);
     w->set_time(new_time);
     p->set_time(new_time);
+    traction->set_time(new_time);
     angular_velocity->set_time(new_time);
   }
 
@@ -369,4 +434,6 @@ namespace BoundaryConditions
   template class CahnHilliardBC<3>;
   template class HeatBC<2>;
   template class HeatBC<3>;
+  template bool constrains_normal_velocity(const FluidBC<2> &);
+  template bool constrains_normal_velocity(const FluidBC<3> &);
 } // namespace BoundaryConditions

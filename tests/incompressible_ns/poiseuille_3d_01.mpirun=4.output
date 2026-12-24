@@ -1,0 +1,72 @@
+Number of MPI processes: 4
+Convergence test with manufactured solution:
+Mesh file was changed to 0.msh
+Number of degrees of freedom: 1356
+
+Forces on boundary with id 0 computed with method : stress_vector
+Fx = -3.5000000000e-01
+Fy = -5.0000000000e-02
+Fz = +1.4738668918e-18
+Forces on boundary with id 1 computed with method : stress_vector
+Fx = +0.0000000000e+00
+Fy = +0.0000000000e+00
+Fz = +0.0000000000e+00
+Forces on boundary with id 2 computed with method : stress_vector
+Fx = +0.0000000000e+00
+Fy = +0.0000000000e+00
+Fz = +0.0000000000e+00
+Forces on boundary with id 3 computed with method : stress_vector
+Fx = +6.2500000000e-03
+Fy = +0.0000000000e+00
+Fz = +0.0000000000e+00
+Forces on boundary with id 4 computed with method : stress_vector
+Fx = +0.0000000000e+00
+Fy = +0.0000000000e+00
+Fz = +0.0000000000e+00
+Forces on boundary with id 5 computed with method : stress_vector
+Fx = +2.0322394371e-19
+Fy = +0.0000000000e+00
+Fz = +0.0000000000e+00
+Newton iter.  0:          nonlinear residual = 1.01967527e-01
+Newton iter.  1:          nonlinear residual = 1.73030371e-02	(M)
+Newton iter.  2:          nonlinear residual = 3.72036900e-05	(M)
+Newton iter.  3:          nonlinear residual = 1.34858076e-10	(M)
+Newton iter.  4:          nonlinear residual = 2.40930633e-16	(M)
+Stopping because residual is below prescribed tolerance (1.00e-13)
+
+Forces on boundary with id 0 computed with method : stress_vector
+Fx = -6.5000000000e-01
+Fy = -5.0000000000e-02
+Fz = +1.1717762067e-17
+Forces on boundary with id 1 computed with method : stress_vector
+Fx = +2.5000000000e-01
+Fy = +5.0000000000e-02
+Fz = +9.5649423641e-18
+Forces on boundary with id 2 computed with method : stress_vector
+Fx = -1.8540915212e-17
+Fy = -1.8000000000e+00
+Fz = -5.0570463696e-17
+Forces on boundary with id 3 computed with method : stress_vector
+Fx = +4.0000000000e-01
+Fy = +1.8000000000e+00
+Fz = -1.0287807431e-17
+Forces on boundary with id 4 computed with method : stress_vector
+Fx = -4.8901222378e-17
+Fy = +4.8078686768e-17
+Fz = -1.8000000000e+00
+Forces on boundary with id 5 computed with method : stress_vector
+Fx = +4.0584675897e-17
+Fy = +2.5242157287e-17
+Fz = +1.8000000000e+00
+
+L2_norm
+n_elm n_dof      u            p       
+  192  1356 1.5463e-16 - 2.7586e-16 - 
+
+Linfty_norm
+n_elm n_dof      u            p       
+  192  1356 8.8818e-16 - 1.7764e-15 - 
+
+H1_seminorm
+n_elm n_dof      u            p       
+  192  1356 2.2700e-15 - 2.5306e-15 - 

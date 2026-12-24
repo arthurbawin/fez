@@ -489,6 +489,8 @@ namespace NavierStokesScratch
       n_faces, std::vector<double>(n_faces_q_points));
     present_face_pressure_values.resize(n_faces,
                                         std::vector<double>(n_faces_q_points));
+    face_input_traction_values.resize(
+      n_faces, std::vector<Tensor<1, dim>>(n_faces_q_points));
 
 #if defined(LAGRANGE_MULTIPLIER_WITH_SOURCE_TERM)
     face_velocity_source_term.resize(

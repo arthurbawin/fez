@@ -1,0 +1,48 @@
+Number of MPI processes: 4
+Convergence test with manufactured solution:
+Mesh file was changed to 0.msh
+Number of degrees of freedom: 197
+
+Forces on boundary with id 0 computed with method : stress_vector
+Fx = -9.0000000000e-01
+Fy = -1.0000000000e-01
+Forces on boundary with id 1 computed with method : stress_vector
+Fx = +0.0000000000e+00
+Fy = +0.0000000000e+00
+Forces on boundary with id 2 computed with method : stress_vector
+Fx = +1.2500000000e-02
+Fy = +0.0000000000e+00
+Forces on boundary with id 3 computed with method : stress_vector
+Fx = +0.0000000000e+00
+Fy = +0.0000000000e+00
+Newton iter.  0:          nonlinear residual = 3.80424905e-01
+Newton iter.  1:          nonlinear residual = 6.37567567e-02	(M)
+Newton iter.  2:          nonlinear residual = 8.90438527e-05	(M)
+Newton iter.  3:          nonlinear residual = 1.33075825e-10	(M)
+Newton iter.  4:          nonlinear residual = 5.16244591e-16	(M)
+Stopping because residual is below prescribed tolerance (1.00e-13)
+
+Forces on boundary with id 0 computed with method : stress_vector
+Fx = -1.3000000000e+00
+Fy = -1.0000000000e-01
+Forces on boundary with id 1 computed with method : stress_vector
+Fx = +5.0000000000e-01
+Fy = +1.0000000000e-01
+Forces on boundary with id 2 computed with method : stress_vector
+Fx = -9.1712479548e-18
+Fy = -3.6000000000e+00
+Forces on boundary with id 3 computed with method : stress_vector
+Fx = +8.0000000000e-01
+Fy = +3.6000000000e+00
+
+L2_norm
+n_elm n_dof      u            p       
+   32   197 1.6125e-16 - 4.3161e-16 - 
+
+Linfty_norm
+n_elm n_dof      u            p       
+   32   197 4.4409e-16 - 1.3323e-15 - 
+
+H1_seminorm
+n_elm n_dof      u            p       
+   32   197 1.6531e-15 - 2.5559e-15 - 

@@ -173,10 +173,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::check_solver_parameters() const
   // Pressure nullspace
   if (is_incompressible())
   {
-    const bool has_nullspace =
-      BoundaryConditions::pressure_is_defined_up_to_a_constant(
-        param.fluid_bc) &&
-      !param.mms.set_field_as_solution.at("pressure");
+    const bool has_nullspace   = pressure_has_nullspace();
     const bool fixes_nullspace = param.bc_data.fix_pressure_constant ||
                                  param.bc_data.enforce_zero_mean_pressure;
     AssertThrow(
@@ -200,6 +197,48 @@ void NavierStokesSolver<dim, with_moving_mesh>::check_solver_parameters() const
   AssertThrow(!with_moving_mesh || param.get_periodic_boundary_pairs().empty(),
               ExcMessage("Periodic boundaries are not supported with a "
                          "moving mesh, whose position is not periodic."));
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim,
+                        with_moving_mesh>::check_boundary_flux_compatibility()
+  const
+{
+  if constexpr (running_in_debug_mode())
+  {
+    // The flux through weak_no_slip boundaries is not in the constraints,
+    // so don't check when there are such boundaries
+    if (!pressure_has_nullspace() ||
+        BoundaryConditions::has_boundary_condition(
+          param.fluid_bc, BoundaryConditions::FluidBCType::weak_no_slip))
+      return;
+
+    const auto [imbalance, scale] = BoundaryConditions::compute_flux_imbalance(
+      *dof_handler,
+      uses_hp_capabilities() ? *get_moving_mapping_collection() :
+                               hp::MappingCollection<dim>(*moving_mapping),
+      uses_hp_capabilities() ? *get_cell_quadrature_collection() :
+                               hp::QCollection<dim>(*quadrature),
+      uses_hp_capabilities() ? *get_face_quadrature_collection() :
+                               hp::QCollection<dim - 1>(*face_quadrature),
+      ordering->u_lower,
+      ordering->p_lower,
+      param.fluid_bc,
+      nonzero_constraints,
+      *source_terms);
+
+    AssertThrow(std::abs(imbalance) <= 1e-2 * scale,
+                ExcMessage("The net flux of the prescribed velocity through "
+                           "the boundary, which prescribes the normal velocity "
+                           "everywhere, differs from the integral of the mass "
+                           "source by " +
+                           std::to_string(imbalance) + " (scale " +
+                           std::to_string(scale) +
+                           "). This might violate the incompressibility "
+                           "constraint, which requires int u.n = int f_p: "
+                           "check the velocity boundary conditions and the "
+                           "source term."));
+  }
 }
 
 template <int dim, bool with_moving_mesh>
@@ -366,6 +405,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
 
   create_zero_constraints();
   create_nonzero_constraints();
+  check_boundary_flux_compatibility();
   create_sparsity_pattern();
 
   /**

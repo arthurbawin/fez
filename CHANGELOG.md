@@ -4,17 +4,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [0.0.0] 2026-12-24
+
+### Changed
+Refactor the handling of boundary conditions, part 3: partial Dirichlet conditions on the velocity and mesh position, weak traction on the free velocity components, deal.II override for tangential flux constraints, flux constraints added one boundary at a time, remove `exact_normal_tangential`, `open_mms` and `pressure_mms`, reject traction data that is not used, debug check of the net flux of the prescribed velocity when the pressure is defined up to a constant. [#159](https://github.com/arthurbawin/fez/pull/159)
+
+### Fixed
+Homogeneous flux constraints (Newton corrections) of the mesh position `slip` and `exact_slip` boundary conditions now have zero inhomogeneities. [#159](https://github.com/arthurbawin/fez/pull/159)
+
 ## [0.0.0] 2026-12-23
 
 ### Added
 Add regression tests for ScalarFunctionFromComponents. [#124](https://github.com/arthurbawin/fez/pull/124)
 
-### Changed
 Refactor the handling of boundary conditions, part 2: pressure nullspace check for incompressible solvers, refactor BC classes as in deal.II, common functions for temperature and Cahn-Hilliard boundary conditions, pressure constraints grouped in apply_pressure_constraints(), use switch in apply_*_boundary_conditions(), group BC parameter checks. [#156](https://github.com/arthurbawin/fez/pull/156)
 
 Refactor the handling of boundary conditions, part 1: split boundary_conditions.h into boundary_condition_tools.h, use one BC type enumeration per physics type, rename and group the MMS BC types. [#155](https://github.com/arthurbawin/fez/pull/155)
 
-### Fixed
 Return 0 in ScalarFunctionFromComponents instead of throwing for remaining components. [#156](https://github.com/arthurbawin/fez/pull/156)
 
 ## [0.0.0] 2026-12-22

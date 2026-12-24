@@ -83,15 +83,17 @@ subsection Fluid boundary conditions
   end
 
   subsection boundary 2
-    set id   = 3
-    set name = y_min
-    set type = exact_neumann
+    set id                   = 3
+    set name                 = y_min
+    set type                 = exact_solution
+    set dirichlet components = none
   end
 
   subsection boundary 3
-    set id   = 4
-    set name = y_max
-    set type = exact_neumann
+    set id                   = 4
+    set name                 = y_max
+    set type                 = exact_solution
+    set dirichlet components = none
   end
 end
 

@@ -1,0 +1,35 @@
+# Manufactured solution of mms_2d_partial_dirichlet in the unit square rotated
+# by 30 degrees, with the normal velocity prescribed on all four walls: the
+# pressure is only defined up to a constant and has a zero mean. Each corner
+# joins two oblique walls whose normal conditions fix the whole velocity there.
+#
+# Run in serial and on 4 ranks, with the same output: with the zero mean, the
+# constraints of the ranks are merged by make_consistent_in_parallel(), also at
+# the corner nodes that a rank only sees through ghost cells.
+
+include mms_2d_partial_dirichlet_common.prm
+
+subsection Mesh
+  set rotation angle = 30
+end
+
+subsection Fluid boundary conditions
+  set enforce zero mean pressure = true
+
+  subsection boundary 0
+    set dirichlet components = normal
+  end
+
+  subsection boundary 1
+    set dirichlet components = normal
+  end
+
+  subsection boundary 3
+    set dirichlet components = normal
+  end
+end
+
+# The exact pressure is not zero-mean in the rotated square
+subsection Manufactured solution
+  set subtract mean pressure = true
+end

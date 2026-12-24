@@ -1,0 +1,10 @@
+# Manufactured solution of mms_2d_partial_dirichlet in the unit square rotated
+# by 30 degrees: the normal and tangential conditions of y_min and y_max act on
+# walls which are not normal to a coordinate axis, where each constraint couples
+# the velocity components.
+
+include mms_2d_partial_dirichlet_common.prm
+
+subsection Mesh
+  set rotation angle = 30
+end

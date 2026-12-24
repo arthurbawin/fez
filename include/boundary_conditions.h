@@ -4,6 +4,7 @@
 #include <deal.II/base/parameter_handler.h>
 #include <deal.II/base/parsed_function.h>
 #include <deal.II/base/point.h>
+#include <deal.II/base/tensor.h>
 #include <deal.II/base/types.h>
 #include <utilities.h>
 
@@ -38,15 +39,15 @@ namespace BoundaryConditions
     periodic,
     // Zero velocity
     no_slip,
-    // Zero normal velocity
+    // Zero normal velocity and zero tangential (pseudo-)traction: shorthand for
+    // input_function with "dirichlet components = normal" and zero data
     slip,
-    // Zero tangential velocity
+    // Zero tangential velocity and zero normal (pseudo-)traction: shorthand for
+    // input_function with "dirichlet components = tangential" and zero data
     no_tangential_flow,
     // Velocity equal to the far-field velocity (given constant functions) minus
     // the rigid-body velocity
     body_frame_far_field,
-    // Normal and tangential velocity set to those of the exact velocity
-    exact_normal_tangential,
     // Impose p strongly via interpolation constraint
     dirichlet_pressure,
 
@@ -59,14 +60,12 @@ namespace BoundaryConditions
 
     // Zero velocity enforced with a Lagrange multiplier
     weak_no_slip,
-    // Zero traction or do-nothing, depending on the viscous term
+    // Zero traction or do-nothing, depending on the viscous term: shorthand
+    // for input_function with "dirichlet components = none" and zero data,
+    // except in the body-frame solver, which adds its outflow term on it
     outflow,
     // Impose -p*n weakly via surface integral (traction)
-    weak_pressure,
-    // Natural boundary term of the momentum equation set to that of the exact
-    // solution, imposed weakly: (-p_ex I + nu grad(u_ex)) n in Laplacian form,
-    // the traction sigma_ex n in divergence form and for compressible flows
-    exact_neumann
+    weak_pressure
   };
 
   /**
@@ -139,6 +138,28 @@ namespace BoundaryConditions
   };
 
   /**
+   * Which component(s) of a vector field should be strongly prescribed by a
+   * Dirichlet condition, when using an input_function or exact_solution.
+   *
+   * For the velocity, the free components get the natural boundary condition
+   * from either the prescribed traction, or the traction of the exact solution.
+   * The pseudosolid is fictitious, so its stress has no physical meaning, and
+   * only homogeneous natural condition are set for the mesh position's free
+   * components (i.e., nothing is done).
+   */
+  enum class DirichletComponents
+  {
+    // The whole vector: u = g
+    all,
+    // The normal component: u dot n = g dot n.
+    normal,
+    // The tangential components: u x n = g x n.
+    tangential,
+    // No component (velocity only): traction is prescribed for all components.
+    none
+  };
+
+  /**
    * Return the name of the physics whose boundary condition types are the
    * values of @p BCEnumType.
    */
@@ -162,8 +183,9 @@ namespace BoundaryConditions
 
     /**
      * Declare the parameters of this boundary condition. The base class
-     * declares those common to all physics (id, name, type, periodic pairing),
-     * and the derived classes add those of their physics.
+     * declares those common to all physics (id, name, type, periodic pairing,
+     * Dirichlet components of a vector-valued physics), and the derived classes
+     * add those of their physics.
      */
     virtual void declare_parameters(ParameterHandler &prm);
 
@@ -194,6 +216,10 @@ namespace BoundaryConditions
     // coordinate direction of the translation between the two
     types::boundary_id periodic_id;
     unsigned int       periodic_direction;
+
+    // Components set by input_function and exact_solution, for vector-valued
+    // fields. Unused for scalar fields.
+    DirichletComponents dirichlet_components = DirichletComponents::all;
   };
 
   /**
@@ -219,6 +245,15 @@ namespace BoundaryConditions
     std::shared_ptr<Functions::ParsedFunction<dim>> v;
     std::shared_ptr<Functions::ParsedFunction<dim>> w;
     std::shared_ptr<Functions::ParsedFunction<dim>> p;
+
+    /**
+     * Imposed traction on the free components of an input_function boundary.
+     *
+     * The traction is the natural boundary term of the momentum equation,
+     * which depends on the form of the viscous term: (-p I + nu grad(u)) n in
+     * Laplacian form, the traction sigma(u, p) n in divergence form.
+     */
+    std::shared_ptr<Functions::ParsedFunction<dim>> traction;
 
     // Tolerance on no slip enforcement with a Lagrange multiplier
     double weak_no_slip_tolerance;
@@ -302,6 +337,15 @@ namespace BoundaryConditions
     const typename BCType::Type                 type);
 
   /**
+   * Return true if @p boundary_conditions contains at least one Dirichlet
+   * condition prescribing only some components of the vector-valued field, or
+   * none of them ("dirichlet components" normal, tangential or none).
+   */
+  template <typename BCType>
+  bool has_partial_dirichlet_condition(
+    const std::map<types::boundary_id, BCType> &boundary_conditions);
+
+  /**
    * Return the ids of the boundaries of @p boundary_conditions with a boundary
    * condition of the provided @p type.
    */
@@ -311,12 +355,13 @@ namespace BoundaryConditions
     const typename BCType::Type                 type);
 
   /**
-   * Return true if a fluid boundary condition of type @p type prescribes the
-   * normal velocity, strongly or weakly. The types which do not prescribe it,
-   * except periodic, set the pressure level through a natural traction term
-   * or a Dirichlet pressure.
+   * Return true if the fluid boundary condition @p bc prescribes the
+   * normal velocity, strongly or weakly. The boundary conditions which do not
+   * prescribe it, except periodic, set the pressure level through a natural
+   * traction term or a Dirichlet pressure.
    */
-  bool constrains_normal_velocity(const FluidBCType type);
+  template <int dim>
+  bool constrains_normal_velocity(const FluidBC<dim> &bc);
 
   /**
    * Return true if the fluid boundary conditions @p fluid_bc leave the pressure
@@ -333,6 +378,19 @@ namespace BoundaryConditions
   template <int dim>
   bool pressure_is_defined_up_to_a_constant(
     const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc);
+
+  /**
+   * Return the orthogonal projection of the boundary vector @p t onto the
+   * components left free by a Dirichlet condition prescribing @p components.
+   * This is the part of a traction t that a partial Dirichlet condition
+   * prescribes weakly, through the natural boundary term of the momentum
+   * equation.
+   */
+  template <int dim>
+  Tensor<1, dim>
+  project_onto_free_components(const DirichletComponents components,
+                               const Tensor<1, dim>     &n,
+                               const Tensor<1, dim>     &t);
 
   /**
    * A pair of periodic boundaries, and their periodic direction.
@@ -509,6 +567,16 @@ namespace BoundaryConditions
   }
 
   template <typename BCType>
+  inline bool has_partial_dirichlet_condition(
+    const std::map<types::boundary_id, BCType> &boundary_conditions)
+  {
+    for (const auto &[id, bc] : boundary_conditions)
+      if (bc.dirichlet_components != DirichletComponents::all)
+        return true;
+    return false;
+  }
+
+  template <typename BCType>
   inline std::set<types::boundary_id> get_boundary_ids(
     const std::map<types::boundary_id, BCType> &boundary_conditions,
     const typename BCType::Type                 type)
@@ -525,10 +593,32 @@ namespace BoundaryConditions
     const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc)
   {
     for (const auto &[id, bc] : fluid_bc)
-      if (bc.type != FluidBCType::periodic &&
-          !constrains_normal_velocity(bc.type))
+      if (bc.type != FluidBCType::periodic && !constrains_normal_velocity(bc))
         return false;
     return true;
+  }
+
+  template <int dim>
+  inline Tensor<1, dim>
+  project_onto_free_components(const DirichletComponents components,
+                               const Tensor<1, dim>     &n,
+                               const Tensor<1, dim>     &t)
+  {
+    switch (components)
+    {
+      case DirichletComponents::all:
+        return Tensor<1, dim>();
+      case DirichletComponents::normal:
+        // (I - n \otimes n) * t
+        return t - (t * n) * n;
+      case DirichletComponents::tangential:
+        // (t \cdot n) * n
+        return (t * n) * n;
+      case DirichletComponents::none:
+        return t;
+    }
+    DEAL_II_ASSERT_UNREACHABLE();
+    return Tensor<1, dim>();
   }
 
   inline bool PeriodicPair::operator==(const PeriodicPair &other) const

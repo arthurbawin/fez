@@ -830,34 +830,47 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
       const auto &face = cell->face(i_face);
       if (face->at_boundary())
       {
-        // Open boundary condition with prescribed manufactured solution
-        if (this->param.fluid_bc.at(scratch_data.face_boundary_id[i_face])
-              .type == BoundaryConditions::FluidBCType::exact_neumann)
+        // Traction prescribed on the free components of a partial Dirichlet
+        // condition (exact solution or user data, see
+        // Assembly::IncompressibleNavierStokes::TractionAssembler)
+        const auto &fluid_bc =
+          this->param.fluid_bc.at(scratch_data.face_boundary_id[i_face]);
+        if (fluid_bc.dirichlet_components !=
+            BoundaryConditions::DirichletComponents::all)
         {
           for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
           {
             const double face_JxW = scratch_data.face_JxW_moving[i_face][q];
             const auto  &n        = scratch_data.face_normals_moving[i_face][q];
 
-            const auto &grad_u_exact =
-              scratch_data.exact_face_velocity_gradients[i_face][q];
-            const auto div_u_exact =
-              scratch_data.exact_face_velocity_divergences[i_face][q];
-            const double p_exact =
-              scratch_data.exact_face_pressure_values[i_face][q];
+            // Traction sigma n = (-p I + tau) n
+            Tensor<1, dim> sigma_dot_n;
+            if (fluid_bc.type ==
+                BoundaryConditions::FluidBCType::input_function)
+              sigma_dot_n = scratch_data.face_input_traction_values[i_face][q];
+            else
+            {
+              const auto &grad_u_exact =
+                scratch_data.exact_face_velocity_gradients[i_face][q];
+              const auto div_u_exact =
+                scratch_data.exact_face_velocity_divergences[i_face][q];
+              const double p_exact =
+                scratch_data.exact_face_pressure_values[i_face][q];
 
-            const SymmetricTensor<2, dim> D = symmetrize(grad_u_exact);
-            const SymmetricTensor<2, dim> tau =
-              2.0 * mu * D - 2.0 / 3.0 * mu * div_u_exact * identity_tensor;
+              const SymmetricTensor<2, dim> D = symmetrize(grad_u_exact);
+              const SymmetricTensor<2, dim> tau =
+                2.0 * mu * D - 2.0 / 3.0 * mu * div_u_exact * identity_tensor;
+
+              sigma_dot_n = (tau - p_exact * identity_tensor) * n;
+            }
+
+            sigma_dot_n = BoundaryConditions::project_onto_free_components(
+              fluid_bc.dirichlet_components, n, sigma_dot_n);
 
             const auto &phi_u_face = scratch_data.phi_u_face[i_face][q];
 
             for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-            {
-              local_rhs(i) -=
-                ((p_exact * identity_tensor - tau) * n * phi_u_face[i]) *
-                face_JxW;
-            }
+              local_rhs(i) -= -(sigma_dot_n * phi_u_face[i]) * face_JxW;
           }
         }
 

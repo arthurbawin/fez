@@ -87,9 +87,10 @@ subsection Fluid boundary conditions
   end
 
   subsection boundary 2
-    set id   = 3
-    set name = Open
-    set type = exact_neumann
+    set id                   = 3
+    set name                 = Open
+    set type                 = exact_solution
+    set dirichlet components = none
   end
 end
 

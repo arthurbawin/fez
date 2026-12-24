@@ -80,13 +80,14 @@ void NSSolverBodyFrame<dim>::check_parameters() const
       has_body = true;
 
     // With a moving body, a prescribed pressure or traction would apply to
-    // the modified pressure, not to the physical pressure.
+    // the modified pressure, not to the physical pressure. Partial Dirichlet
+    // conditions prescribe the traction on their free components.
     AssertThrow(
       bc.type != BoundaryConditions::FluidBCType::weak_pressure &&
         bc.type != BoundaryConditions::FluidBCType::dirichlet_pressure &&
         bc.type != BoundaryConditions::FluidBCType::
                      no_tangential_flow_with_weak_pressure &&
-        bc.type != BoundaryConditions::FluidBCType::exact_neumann,
+        bc.dirichlet_components == BoundaryConditions::DirichletComponents::all,
       ExcMessage("The fluid boundary condition on boundary " +
                  std::to_string(bc.id) +
                  " prescribes the pressure or the traction, which is not "

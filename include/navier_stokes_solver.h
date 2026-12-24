@@ -116,6 +116,14 @@ public:
   void check_solver_parameters() const;
 
   /**
+   * For incompressible solvers, check in debug if the velocity prescribed on
+   * the boundary has a net flux that differs from the integral of the mass
+   * source while the pressure is only defined up to a constant, which violates
+   * the incompressibility constraints.
+   */
+  void check_boundary_flux_compatibility() const;
+
+  /**
    * Initialize data requiring information from the derived solver, such as the
    * names of the model variables in addition to velocity, pressure and mesh
    * position. These data cannot be initialized in the base class constructor,
@@ -648,6 +656,11 @@ protected:
   virtual bool is_incompressible() const;
 
   /**
+   * Return true if the pressure is only defined up to a constant.
+   */
+  bool pressure_has_nullspace() const;
+
+  /**
    * Return the finite element collection used by this solver.
    *
    * This function, as well as the get_*_collection functions below, is not pure
@@ -864,6 +877,15 @@ template <int dim, bool with_moving_mesh>
 bool NavierStokesSolver<dim, with_moving_mesh>::is_incompressible() const
 {
   return true;
+}
+
+template <int dim, bool with_moving_mesh>
+bool NavierStokesSolver<dim, with_moving_mesh>::pressure_has_nullspace() const
+{
+  return is_incompressible() &&
+         BoundaryConditions::pressure_is_defined_up_to_a_constant(
+           param.fluid_bc) &&
+         !param.mms.set_field_as_solution.at("pressure");
 }
 
 template <int dim, bool with_moving_mesh>

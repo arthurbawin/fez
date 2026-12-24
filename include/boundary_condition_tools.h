@@ -5,6 +5,8 @@
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/component_mask.h>
 #include <deal.II/fe/mapping.h>
+#include <deal.II/hp/mapping_collection.h>
+#include <deal.II/hp/q_collection.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/lac/vector.h>
 #include <deal.II/numerics/vector_tools.h>
@@ -136,6 +138,29 @@ namespace BoundaryConditions
                               &cahn_hilliard_bc,
     const Function<dim>       &exact_solution,
     AffineConstraints<double> &constraints);
+
+  /**
+   * Return the imbalance (int g_h \cdot n - int f_p) between the net discrete
+   * flux through the non-periodic boundaries of @p fluid_bc of the velocity g
+   * that the (closed) @p constraints impose on the boundary, and the integral
+   * of the pressure component f_p of @p source, the right-hand side of
+   * div u = f_p. Also return the scale (int |g_h| + int |f_p|) of these terms.
+   *
+   * When every non-periodic boundary prescribes the normal velocity, a nonzero
+   * imbalance violates the incompressibility constraint, so this function can
+   * be used to check the compatibility of these boundary conditions.
+   */
+  template <int dim>
+  std::pair<double, double> compute_flux_imbalance(
+    const DoFHandler<dim>            &dof_handler,
+    const hp::MappingCollection<dim> &mapping_collection,
+    const hp::QCollection<dim>       &quadrature_collection,
+    const hp::QCollection<dim - 1>   &face_quadrature_collection,
+    const unsigned int                u_lower,
+    const unsigned int                p_lower,
+    const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc,
+    const AffineConstraints<double>                  &constraints,
+    const Function<dim>                              &source);
 
   /**
    * Fix the pressure level by constraining a single pressure dof. This dof is

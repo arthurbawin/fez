@@ -100,9 +100,10 @@ subsection Fluid boundary conditions
   end
 
   subsection boundary 5
-    set id   = 6
-    set name = z_max
-    set type = exact_neumann
+    set id                   = 6
+    set name                 = z_max
+    set type                 = exact_solution
+    set dirichlet components = none
   end
 end
 

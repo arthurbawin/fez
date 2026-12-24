@@ -10,7 +10,7 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 Add regression tests for ScalarFunctionFromComponents. [#124](https://github.com/arthurbawin/fez/pull/124)
 
 ### Changed
-Refactor the handling of boundary conditions, part 3: partial Dirichlet conditions on the velocity and mesh position, weak traction on the free velocity components, deal.II override for tangential flux constraints, flux constraints added one boundary at a time, remove `exact_normal_tangential`, `open_mms` and `pressure_mms`. [#159](https://github.com/arthurbawin/fez/pull/159)
+Refactor the handling of boundary conditions, part 3: partial Dirichlet conditions on the velocity and mesh position, weak traction on the free velocity components, deal.II override for tangential flux constraints, flux constraints added one boundary at a time, remove `exact_normal_tangential`, `open_mms` and `pressure_mms`, reject traction data that is not used, debug check of the net flux of the prescribed velocity when the pressure is defined up to a constant. [#159](https://github.com/arthurbawin/fez/pull/159)
 
 ### Fixed
 Homogeneous flux constraints (Newton corrections) of the mesh position `slip` and `exact_slip` boundary conditions now have zero inhomogeneities. [#159](https://github.com/arthurbawin/fez/pull/159)

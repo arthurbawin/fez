@@ -127,6 +127,28 @@ namespace BoundaryConditions
     const Function<3> &,
     AffineConstraints<double> &);
 
+  template std::pair<double, double> compute_flux_imbalance(
+    const DoFHandler<2> &,
+    const hp::MappingCollection<2> &,
+    const hp::QCollection<2> &,
+    const hp::QCollection<1> &,
+    const unsigned int,
+    const unsigned int,
+    const std::map<types::boundary_id, FluidBC<2>> &,
+    const AffineConstraints<double> &,
+    const Function<2> &);
+
+  template std::pair<double, double> compute_flux_imbalance(
+    const DoFHandler<3> &,
+    const hp::MappingCollection<3> &,
+    const hp::QCollection<3> &,
+    const hp::QCollection<2> &,
+    const unsigned int,
+    const unsigned int,
+    const std::map<types::boundary_id, FluidBC<3>> &,
+    const AffineConstraints<double> &,
+    const Function<3> &);
+
   template void constrain_pressure_point(const DoFHandler<2> &,
                                          const IndexSet &,
                                          const Mapping<2> &,

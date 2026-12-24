@@ -1,4 +1,5 @@
 #include <boundary_condition_tools.h>
+#include <deal.II/base/function_parser.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
@@ -6,6 +7,7 @@
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/lac/vector.h>
+#include <deal.II/physics/transformations.h>
 
 #include <array>
 #include <cmath>
@@ -1070,6 +1072,119 @@ void check_partial_dirichlet()
   }
 }
 
+/**
+ * Check compute_flux_imbalance() in the unit square or cube rotated by 30
+ * degrees, with Q2 velocity:
+ * - the quadratic data g = (x^2, y^2) in 2D, or (x^2, y^2, z^2) in 3D,
+ *   prescribed by its normal component on all walls (exact_solution), is
+ *   interpolated exactly, and its net flux balances the source f_p = div g;
+ * - a uniform inward normal velocity prescribed on the last wall alone, with
+ *   no_slip on the other walls (inflow without outflow) and no source, has a
+ *   flux of a single sign, so that its imbalance and scale are equal in
+ *   magnitude.
+ */
+template <int dim>
+void check_prescribed_flux()
+{
+  using BoundaryConditions::DirichletComponents;
+  using BoundaryConditions::FluidBCType;
+
+  Triangulation<dim> tria;
+  GridGenerator::hyper_cube(tria, 0., 1., /*colorize=*/true);
+  const double   angle = numbers::PI / 6.;
+  Tensor<2, dim> rotation;
+  if constexpr (dim == 2)
+  {
+    GridTools::rotate(angle, tria);
+    rotation = Physics::Transformations::Rotations::rotation_matrix_2d(angle);
+  }
+  else
+  {
+    const Tensor<1, 3> axis = Point<3>(1., 2., 3.) / std::sqrt(14.);
+    GridTools::rotate(axis, angle, tria);
+    rotation =
+      Physics::Transformations::Rotations::rotation_matrix_3d(axis, angle);
+  }
+  tria.refine_global(dim == 2 ? 2 : 1);
+
+  FESystem<dim>   fe(FE_Q<dim>(2), dim);
+  DoFHandler<dim> dofs(tria);
+  dofs.distribute_dofs(fe);
+  const MappingQ1<dim> mapping;
+
+  FunctionParser<dim> quadratic(dim);
+  quadratic.initialize(FunctionParser<dim>::default_variable_names(),
+                       dim == 2 ? "x*x; y*y" : "x*x; y*y; z*z",
+                       {});
+  // Velocity and pressure components, f_p = div g
+  FunctionParser<dim> divergence(dim + 1);
+  divergence.initialize(FunctionParser<dim>::default_variable_names(),
+                        dim == 2 ? "0; 0; 2*x + 2*y" :
+                                   "0; 0; 0; 2*x + 2*y + 2*z",
+                        {});
+  const Functions::ZeroFunction<dim> no_source(dim + 1);
+
+  // Inward normal of the last wall, -R e_{dim-1}. The walls with lower ids
+  // prescribe the shared nodes (the first constraint is kept), so the inflow
+  // velocity vanishes on the other walls.
+  std::vector<double> inward_normal(dim);
+  for (unsigned int d = 0; d < dim; ++d)
+    inward_normal[d] = -rotation[d][dim - 1];
+  const Functions::ConstantFunction<dim> inflow(inward_normal);
+
+  // Return the ratio |imbalance| / scale of the velocity prescribed by
+  // exact_solution data @p g on the last wall, and by @p type on the other
+  // walls, with @p components on all walls and source @p f
+  const auto flux_ratio = [&](const FluidBCType         type,
+                              const DirichletComponents components,
+                              const Function<dim>      &g,
+                              const Function<dim>      &f) {
+    std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> fluid_bc;
+    for (unsigned int id = 0; id < 2 * dim; ++id)
+    {
+      fluid_bc[id].id   = id;
+      fluid_bc[id].type =
+        (id == 2 * dim - 1) ? FluidBCType::exact_solution : type;
+      fluid_bc[id].dirichlet_components = components;
+    }
+
+      AffineConstraints<double> constraints;
+      BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+        false, 0, dim, dofs, mapping, fluid_bc, g, g, constraints);
+      constraints.close();
+
+      const auto [imbalance, scale] =
+        BoundaryConditions::compute_flux_imbalance<dim>(
+          dofs,
+          hp::MappingCollection<dim>(mapping),
+          hp::QCollection<dim>(QGauss<dim>(4)),
+          hp::QCollection<dim - 1>(QGauss<dim - 1>(4)),
+          0,
+          dim,
+          fluid_bc,
+          constraints,
+          f);
+      return std::abs(imbalance) / scale;
+    };
+
+  deallog << dim
+          << "D quadratic data with source div g, normal on all walls: "
+             "imbalance "
+          << (flux_ratio(FluidBCType::exact_solution,
+                         DirichletComponents::normal,
+                         quadratic,
+                         divergence) < 1e-12 ?
+                "zero" :
+                "nonzero")
+          << std::endl;
+  deallog << dim << "D inflow without outflow: |imbalance| / scale = "
+          << format(flux_ratio(FluidBCType::no_slip,
+                               DirichletComponents::all,
+                               inflow,
+                               no_source))
+          << std::endl;
+}
+
 int main(int argc, char **argv)
 {
   Utilities::MPI::MPI_InitFinalize mpi(argc, argv, 1);
@@ -1084,5 +1199,7 @@ int main(int argc, char **argv)
   check_oblique_tangential<3>();
   check_partial_dirichlet<2>();
   check_partial_dirichlet<3>();
+  check_prescribed_flux<2>();
+  check_prescribed_flux<3>();
   return 0;
 }

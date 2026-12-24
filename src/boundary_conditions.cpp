@@ -295,7 +295,20 @@ namespace BoundaryConditions
 
     prm.enter_subsection("traction");
     traction->parse_parameters(prm);
+    const bool has_traction_data =
+      Utilities::split_string_list(prm.get("Function expression"), ';') !=
+      std::vector<std::string>(dim, "0");
     prm.leave_subsection();
+
+    // Only provide traction if there are free components
+    AssertThrow(!has_traction_data ||
+                  (type == FluidBCType::input_function &&
+                   dirichlet_components != DirichletComponents::all),
+                ExcMessage("The fluid boundary condition for boundary " +
+                           std::to_string(id) +
+                           " sets a nonzero traction, which is only used by "
+                           "the input_function type with \"dirichlet "
+                           "components\" normal, tangential or none."));
 
     weak_no_slip_tolerance = prm.get_double("weak no slip tolerance");
 

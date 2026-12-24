@@ -243,3 +243,7 @@ DEAL::3D velocity no_slip normal: rejected
 DEAL::3D velocity input_function none: 0 constraints
 DEAL::3D velocity exact_solution none: 0 constraints
 DEAL::3D position input_function none: rejected
+DEAL::2D quadratic data with source div g, normal on all walls: imbalance zero
+DEAL::2D inflow without outflow: |imbalance| / scale = 1.0e+00
+DEAL::3D quadratic data with source div g, normal on all walls: imbalance zero
+DEAL::3D inflow without outflow: |imbalance| / scale = 1.0e+00

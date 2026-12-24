@@ -200,8 +200,9 @@ void NavierStokesSolver<dim, with_moving_mesh>::check_solver_parameters() const
 }
 
 template <int dim, bool with_moving_mesh>
-void NavierStokesSolver<dim, with_moving_mesh>::
-  check_boundary_flux_compatibility() const
+void NavierStokesSolver<dim,
+                        with_moving_mesh>::check_boundary_flux_compatibility()
+  const
 {
   if constexpr (running_in_debug_mode())
   {

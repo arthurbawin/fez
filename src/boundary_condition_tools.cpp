@@ -715,22 +715,22 @@ namespace BoundaryConditions
 
   template <int dim>
   std::pair<double, double> compute_flux_imbalance(
-    const DoFHandler<dim>                            &dof_handler,
-    const hp::MappingCollection<dim>                 &mapping_collection,
-    const hp::QCollection<dim>                       &quadrature_collection,
-    const hp::QCollection<dim - 1>                   &face_quadrature_collection,
-    const unsigned int                                u_lower,
-    const unsigned int                                p_lower,
+    const DoFHandler<dim>            &dof_handler,
+    const hp::MappingCollection<dim> &mapping_collection,
+    const hp::QCollection<dim>       &quadrature_collection,
+    const hp::QCollection<dim - 1>   &face_quadrature_collection,
+    const unsigned int                u_lower,
+    const unsigned int                p_lower,
     const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc,
     const AffineConstraints<double>                  &constraints,
     const Function<dim>                              &source)
   {
-    hp::FEValues<dim>     hp_fe_values(mapping_collection,
+    hp::FEValues<dim>                hp_fe_values(mapping_collection,
                                    dof_handler.get_fe_collection(),
                                    quadrature_collection,
                                    update_quadrature_points |
                                      update_JxW_values);
-    hp::FEFaceValues<dim> hp_fe_face_values(mapping_collection,
+    hp::FEFaceValues<dim>            hp_fe_face_values(mapping_collection,
                                             dof_handler.get_fe_collection(),
                                             face_quadrature_collection,
                                             update_values |
@@ -761,7 +761,7 @@ namespace BoundaryConditions
         dof_indices.resize(cell->get_fe().n_dofs_per_cell());
         cell->get_dof_indices(dof_indices);
         dof_values.resize(dof_indices.size());
-        
+
         // Get g's dof values by distributing into a zero vector:
         // each dof takes its inhomogeneity if constrained, and zero otherwise.
         for (unsigned int i = 0; i < dof_indices.size(); ++i)
@@ -776,12 +776,12 @@ namespace BoundaryConditions
             const auto &fe_face_values =
               hp_fe_face_values.get_present_fe_values();
             g.resize(fe_face_values.n_quadrature_points);
-            fe_face_values[velocity]
-              .get_function_values_from_local_dof_values(dof_values, g);
+            fe_face_values[velocity].get_function_values_from_local_dof_values(
+              dof_values, g);
             for (const auto q : fe_face_values.quadrature_point_indices())
             {
-              balance[0] += g[q] * fe_face_values.normal_vector(q) *
-                            fe_face_values.JxW(q);
+              balance[0] +=
+                g[q] * fe_face_values.normal_vector(q) * fe_face_values.JxW(q);
               balance[1] += g[q].norm() * fe_face_values.JxW(q);
             }
           }

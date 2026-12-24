@@ -152,12 +152,12 @@ namespace BoundaryConditions
    */
   template <int dim>
   std::pair<double, double> compute_flux_imbalance(
-    const DoFHandler<dim>                            &dof_handler,
-    const hp::MappingCollection<dim>                 &mapping_collection,
-    const hp::QCollection<dim>                       &quadrature_collection,
-    const hp::QCollection<dim - 1>                   &face_quadrature_collection,
-    const unsigned int                                u_lower,
-    const unsigned int                                p_lower,
+    const DoFHandler<dim>            &dof_handler,
+    const hp::MappingCollection<dim> &mapping_collection,
+    const hp::QCollection<dim>       &quadrature_collection,
+    const hp::QCollection<dim - 1>   &face_quadrature_collection,
+    const unsigned int                u_lower,
+    const unsigned int                p_lower,
     const std::map<types::boundary_id, FluidBC<dim>> &fluid_bc,
     const AffineConstraints<double>                  &constraints,
     const Function<dim>                              &source);

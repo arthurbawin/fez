@@ -1142,30 +1142,30 @@ void check_prescribed_flux()
     std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> fluid_bc;
     for (unsigned int id = 0; id < 2 * dim; ++id)
     {
-      fluid_bc[id].id   = id;
+      fluid_bc[id].id = id;
       fluid_bc[id].type =
         (id == 2 * dim - 1) ? FluidBCType::exact_solution : type;
       fluid_bc[id].dirichlet_components = components;
     }
 
-      AffineConstraints<double> constraints;
-      BoundaryConditions::apply_velocity_boundary_conditions<dim>(
-        false, 0, dim, dofs, mapping, fluid_bc, g, g, constraints);
-      constraints.close();
+    AffineConstraints<double> constraints;
+    BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+      false, 0, dim, dofs, mapping, fluid_bc, g, g, constraints);
+    constraints.close();
 
-      const auto [imbalance, scale] =
-        BoundaryConditions::compute_flux_imbalance<dim>(
-          dofs,
-          hp::MappingCollection<dim>(mapping),
-          hp::QCollection<dim>(QGauss<dim>(4)),
-          hp::QCollection<dim - 1>(QGauss<dim - 1>(4)),
-          0,
-          dim,
-          fluid_bc,
-          constraints,
-          f);
-      return std::abs(imbalance) / scale;
-    };
+    const auto [imbalance, scale] =
+      BoundaryConditions::compute_flux_imbalance<dim>(
+        dofs,
+        hp::MappingCollection<dim>(mapping),
+        hp::QCollection<dim>(QGauss<dim>(4)),
+        hp::QCollection<dim - 1>(QGauss<dim - 1>(4)),
+        0,
+        dim,
+        fluid_bc,
+        constraints,
+        f);
+    return std::abs(imbalance) / scale;
+  };
 
   deallog << dim
           << "D quadratic data with source div g, normal on all walls: "

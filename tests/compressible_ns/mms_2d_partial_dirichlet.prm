@@ -1,0 +1,16 @@
+# Manufactured solution of mms_2d_pressure_bc with partial Dirichlet conditions
+# on y_min (normal velocity) and y_max (tangential velocity), instead of the
+# exact traction alone: the face term of the compressible solver prescribes
+# the exact traction (-p I + tau) n on the free components only.
+
+include mms_2d_pressure_bc.prm
+
+subsection Fluid boundary conditions
+  subsection boundary 2
+    set dirichlet components = normal
+  end
+
+  subsection boundary 3
+    set dirichlet components = tangential
+  end
+end

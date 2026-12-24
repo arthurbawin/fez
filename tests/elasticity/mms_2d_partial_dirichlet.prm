@@ -1,0 +1,34 @@
+# Manufactured solution of mms_2d with the normal mesh position prescribed on
+# y_min and y_max, whose nodes slide along the walls. The exact shear stress
+# mu (dx/dy + dy/dx) vanishes on both walls, so the homogeneous natural
+# condition on the free tangential component holds. The term 0.05*(1 - y)
+# translates the y_min wall to y = 0.05, normally to itself, with
+# exact_solution data; the y_max wall stays at y = 1, with input_function data.
+
+include mms_2d.prm
+
+subsection Pseudosolid boundary conditions
+  subsection boundary 2
+    set dirichlet components = normal
+  end
+
+  subsection boundary 3
+    set type                 = input_function
+    set dirichlet components = normal
+
+    subsection x
+      set Function expression = x
+    end
+
+    subsection y
+      set Function expression = y
+    end
+  end
+end
+
+subsection Exact solution
+  subsection exact mesh displacement
+    set Function constants  = amplitude=0.1
+    set Function expression = x + amplitude*sin(pi*x)*cos(pi*y); y + amplitude*cos(pi*x)*sin(pi*y) + 0.05*(1 - y)
+  end
+end

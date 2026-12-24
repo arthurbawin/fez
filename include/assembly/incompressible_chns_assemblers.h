@@ -158,8 +158,7 @@ namespace Assembly
       AssertThrow(!has_partial_dirichlet_condition(param.fluid_bc),
                   ExcMessage("Partial Dirichlet conditions on the velocity "
                              "(\"dirichlet components\" normal, tangential or "
-                             "none) "
-                             "are not implemented for the Cahn-Hilliard "
+                             "none) are not implemented for the Cahn-Hilliard "
                              "Navier-Stokes solver."));
 
       // Assign the volume assembler

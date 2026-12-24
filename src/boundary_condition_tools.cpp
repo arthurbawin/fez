@@ -373,31 +373,34 @@ namespace BoundaryConditions
           switch (bc.dirichlet_components)
           {
             case DirichletComponents::all:
-            {
               dirichlet_fun = &input_velocity;
               break;
-            }
             case DirichletComponents::normal:
             case DirichletComponents::tangential:
-            {
               flux_constraints.add(
                 bc.id, *bc.u, *bc.v, *bc.w, bc.dirichlet_components);
               break;
-            }
             case DirichletComponents::none:
               // Traction only, assembled weakly
               break;
-            default:
-              DEAL_II_ASSERT_UNREACHABLE();
           }
           break;
         case FluidBCType::exact_solution:
-          if (bc.dirichlet_components == DirichletComponents::all)
-            dirichlet_fun = &exact_solution;
-          else if (bc.dirichlet_components != DirichletComponents::none)
-            flux_constraints.add(bc.id,
-                                 exact_velocity,
-                                 bc.dirichlet_components);
+          switch (bc.dirichlet_components)
+          {
+            case DirichletComponents::all:
+              dirichlet_fun = &exact_solution;
+              break;
+            case DirichletComponents::normal:
+            case DirichletComponents::tangential:
+              flux_constraints.add(bc.id,
+                                   exact_velocity,
+                                   bc.dirichlet_components);
+              break;
+            case DirichletComponents::none:
+              // Traction only, assembled weakly
+              break;
+          }
           break;
         case FluidBCType::slip:
           flux_constraints.add(bc.id,
@@ -544,19 +547,37 @@ namespace BoundaryConditions
           dirichlet_fun = &fixed_mesh;
           break;
         case PseudosolidBCType::input_function:
-          if (bc.dirichlet_components != DirichletComponents::all)
-            flux_constraints.add(
-              bc.id, *bc.x, *bc.y, *bc.z, bc.dirichlet_components);
-          else
-            dirichlet_fun = &input_position;
+          switch (bc.dirichlet_components)
+          {
+            case DirichletComponents::all:
+              dirichlet_fun = &input_position;
+              break;
+            case DirichletComponents::normal:
+            case DirichletComponents::tangential:
+              flux_constraints.add(
+                bc.id, *bc.x, *bc.y, *bc.z, bc.dirichlet_components);
+              break;
+            case DirichletComponents::none:
+              // Rejected when reading the parameters
+              DEAL_II_ASSERT_UNREACHABLE();
+          }
           break;
         case PseudosolidBCType::exact_solution:
-          if (bc.dirichlet_components != DirichletComponents::all)
-            flux_constraints.add(bc.id,
-                                 exact_mesh_position,
-                                 bc.dirichlet_components);
-          else
-            dirichlet_fun = &exact_solution;
+          switch (bc.dirichlet_components)
+          {
+            case DirichletComponents::all:
+              dirichlet_fun = &exact_solution;
+              break;
+            case DirichletComponents::normal:
+            case DirichletComponents::tangential:
+              flux_constraints.add(bc.id,
+                                   exact_mesh_position,
+                                   bc.dirichlet_components);
+              break;
+            case DirichletComponents::none:
+              // Rejected when reading the parameters
+              DEAL_II_ASSERT_UNREACHABLE();
+          }
           break;
         case PseudosolidBCType::slip:
           flux_constraints.add(bc.id,

@@ -7,6 +7,7 @@
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/lac/affine_constraints.h>
 #include <deal.II/numerics/solution_transfer.h>
+#include <deal.II/numerics/vector_tools.h>
 #include <metric_field.h>
 #include <parameter_reader.h>
 #include <time_handler.h>

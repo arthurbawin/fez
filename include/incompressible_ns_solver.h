@@ -4,6 +4,7 @@
 #include <assembly/assembler.h>
 #include <copy_data.h>
 #include <deal.II/fe/fe_values_extractors.h>
+#include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <linear_solver.h>
 #include <navier_stokes_solver.h>
 #include <scratch_data.h>
@@ -80,6 +81,16 @@ public:
    * constraints.
    */
   virtual void create_sparsity_pattern() override;
+
+  /**
+   * Add to @dsp some additional matrix couplings that are not created by the
+   * cell-wise couplings of create_sparsity_pattern(). This is used for instance
+   * to add the rows of global unknowns coupled to a whole boundary. Does
+   * nothing by default.
+   */
+  virtual void
+  add_solver_specific_sparsity_entries(DynamicSparsityPattern & /* dsp */)
+  {}
 
   /**
    * Assemble the linearized Jacobian matrix at the current evaluation point
@@ -172,6 +183,8 @@ protected:
    * Return whether this solver uses hp capabilities.
    */
   virtual bool uses_hp_capabilities() const override { return false; };
+
+  virtual bool supports_semi_implicit_schemes() const override { return true; }
 
 protected:
   std::unique_ptr<FESystem<dim>> fe;
@@ -272,12 +285,14 @@ protected:
       const double                               time,
       const ComponentOrdering                   &ordering,
       const Parameters::PhysicalProperties<dim> &physical_properties,
+      const Parameters::NavierStokes            &navier_stokes,
       const ManufacturedSolutions::ManufacturedSolution<dim> &mms)
       : Function<dim>(ordering.n_components, time)
       , n_components(ordering.n_components)
       , u_lower(ordering.u_lower)
       , p_lower(ordering.p_lower)
       , physical_properties(physical_properties)
+      , navier_stokes(navier_stokes)
       , mms(mms)
     {}
 
@@ -300,6 +315,7 @@ protected:
     const unsigned int                         u_lower;
     const unsigned int                         p_lower;
     const Parameters::PhysicalProperties<dim> &physical_properties;
+    const Parameters::NavierStokes            &navier_stokes;
     // MMS cannot be const since its internal time must be updated
     ManufacturedSolutions::ManufacturedSolution<dim> mms;
   };

@@ -1,0 +1,5 @@
+# Manufactured solution with partial Dirichlet conditions and the Laplacian
+# viscous term: the base parameters of mms_2d_partial_dirichlet_common.prm,
+# unchanged.
+
+include mms_2d_partial_dirichlet_common.prm

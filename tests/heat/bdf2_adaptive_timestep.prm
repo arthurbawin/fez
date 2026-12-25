@@ -17,11 +17,12 @@ subsection Mesh
 end
 
 subsection Time integration
-  set verbosity = verbose
-  set dt        = 0.1
-  set t_initial = 0
-  set t_end     = 2.
-  set scheme    = BDF2
+  set verbosity        = verbose
+  set dt               = 0.1
+  set t_initial        = 0
+  set t_end            = 2.
+  set scheme           = BDF2
+  set bdf start method = exact solution
 
   subsection Adaptation
     set verbosity = verbose
@@ -84,25 +85,25 @@ subsection Heat boundary conditions
   subsection boundary 0
     set id   = 0
     set name = x_min
-    set type = dirichlet_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 1
     set name = x_max
-    set type = dirichlet_mms
+    set type = exact_solution
   end
 
   subsection boundary 2
     set id   = 2
     set name = y_min
-    set type = dirichlet_mms
+    set type = exact_solution
   end
 
   subsection boundary 3
     set id   = 3
     set name = y_max
-    set type = dirichlet_mms
+    set type = exact_solution
   end
 end
 

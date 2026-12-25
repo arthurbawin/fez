@@ -68,6 +68,8 @@ namespace Assembly
       virtual void assemble_rhs(const ScratchData &scratch_data,
                                 CopyData          &copy_data) const override;
 
+      virtual bool uses_face_data() const override { return true; }
+
     public:
       const ParameterReader<dim> &param;
       const ComponentOrdering    &ordering;
@@ -92,7 +94,7 @@ namespace Assembly
         &assemblers)
     {
       if (has_boundary_condition(param.fluid_bc,
-                                 BoundaryConditions::Type::weak_no_slip))
+                                 BoundaryConditions::FluidBCType::weak_no_slip))
       {
         assemblers.emplace_back(
           std::make_unique<

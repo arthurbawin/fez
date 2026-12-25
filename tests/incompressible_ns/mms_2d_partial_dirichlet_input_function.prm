@@ -1,0 +1,46 @@
+# Same problem as mms_2d_partial_dirichlet, with the exact data given as
+# input_function data: normal velocity prescribed on y_min, tangential velocity
+# on y_max, and the exact pseudo-traction t = (-p I + nu grad(u)) n on the free
+# components, given in the traction function:
+# - on y_min, n = (0, -1): tangential traction t_x = -nu du/dy;
+# - on y_max, n = (0, 1): normal traction t_y = -p_ex + nu dv/dy.
+# The components of the traction function on the constrained part are not used
+# (set to 100).
+
+include mms_2d_partial_dirichlet_common.prm
+
+subsection Fluid boundary conditions
+  subsection boundary 2
+    set type = input_function
+
+    subsection u
+      set Function expression = sin(pi*x)*cos(pi*y) + (1+y)*(1+y)
+    end
+
+    subsection v
+      set Function expression = -cos(pi*x)*sin(pi*y) + x*x
+    end
+
+    subsection traction
+      set Function constants  = nu=9.8765
+      set Function expression = nu*(pi*sin(pi*x)*sin(pi*y) - 2*(1+y)); 100
+    end
+  end
+
+  subsection boundary 3
+    set type = input_function
+
+    subsection u
+      set Function expression = sin(pi*x)*cos(pi*y) + (1+y)*(1+y)
+    end
+
+    subsection v
+      set Function expression = -cos(pi*x)*sin(pi*y) + x*x
+    end
+
+    subsection traction
+      set Function constants  = nu=9.8765
+      set Function expression = 100; -cos(pi*x)*sin(pi*y) - x - nu*pi*cos(pi*x)*cos(pi*y)
+    end
+  end
+end

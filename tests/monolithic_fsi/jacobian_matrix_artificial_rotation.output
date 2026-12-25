@@ -18,7 +18,7 @@ Max diff between displacements is +8.88178420e-16 +0.00000000e+00
 
 
 Time step 1 - Advancing to t = +1.00000000e-01.
-Max absolute error analytical vs fd matrix is +9.56924948e-07
+Analytical and finite differences matrices match
 
 Checking consistency between lambda integral and position BC:
 Integral of lambda on cylinder is -9.85948494e-02 +7.81376139e-04

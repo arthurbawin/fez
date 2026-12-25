@@ -1,0 +1,9 @@
+# Manufactured solution with open boundaries and the divergence viscous term:
+# the exact traction sigma(u, p) n on y_min and y_max.
+
+include mms_2d_open_bc_common.prm
+
+subsection Navier Stokes
+  # Viscous term 2 nu D(u) : D(v)
+  set viscous term = divergence
+end

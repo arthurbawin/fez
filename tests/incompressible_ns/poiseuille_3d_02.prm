@@ -1,0 +1,77 @@
+# Rotated 3D plane Poiseuille flow with the Laplacian viscous term, a tangential
+# outlet (u x n = 0, normal traction -p0) and a normal inlet: only the normal
+# inflow u . n is prescribed, the tangential pseudo-traction (grad(u) n) being
+# zero since u does not vary along the flow. All the partial conditions are on
+# oblique boundaries, and the inlet one is inhomogeneous.
+#
+# The flow of poiseuille_3d_common.prm with the mesh rotated by 30 degrees
+# about the axis (1, 2, 3) / sqrt(14), so that no boundary is normal to a
+# coordinate axis: x = R xi, with xi the coordinates of the box and
+#
+#       | r00 r01 r02 |   |  0.875595017799836  -0.3817526348378421  0.2959700839586161  |
+#   R = | r10 r11 r12 | = |  0.420031090899431   0.9043038598460277 -0.07621293686382875 |
+#       | r20 r21 r22 |   | -0.2385523998662326  0.1910483050485956  0.9521519299230138  |
+#
+# The exact velocity is u = U (1 - eta^2/h^2) R e_1, with
+# eta = xi_2 = r01 x + r11 y + r21 z, and the cells are affine, so the solution
+# is still in the Q2-Q1 space. The Cartesian data is the rotated data of
+# poiseuille_3d_common.prm: the inlet velocity, and the outlet traction
+# -p0 n = -p0 R e_1.
+#
+# Exact forces of the fluid on each boundary: R times those of
+# poiseuille_3d_common.prm,
+# - inlet (0):      (-5.5004912983e-01, -3.1823540208e-01,  1.4550664466e-01);
+# - outlet (1):     ( 1.9981112271e-01,  1.5022296572e-01, -5.0085684714e-02);
+# - centerline (2): ( 6.8715474271e-01, -1.6277469477e+00, -3.4388694909e-01);
+# - wall (3):       (-3.3691673559e-01,  1.7957593841e+00,  2.4846598914e-01);
+# - z_min (4):      (-5.3274615113e-01,  1.3718328635e-01, -1.7138734739e+00);
+# - z_max (5):      ( 5.3274615113e-01, -1.3718328635e-01,  1.7138734739e+00).
+
+include poiseuille_3d_common.prm
+
+subsection Mesh
+  set rotation angle = 30
+  set rotation axis  = 1, 2, 3
+end
+
+subsection Fluid boundary conditions
+  subsection boundary 0
+    set dirichlet components = normal
+
+    subsection u
+      set Function constants  = r00=0.875595017799836, r01=-0.3817526348378421, r11=0.9043038598460277, r21=0.1910483050485956
+      set Function expression = (1 - 4*(r01*x + r11*y + r21*z)^2)*r00
+    end
+
+    subsection v
+      set Function constants  = r10=0.420031090899431, r01=-0.3817526348378421, r11=0.9043038598460277, r21=0.1910483050485956
+      set Function expression = (1 - 4*(r01*x + r11*y + r21*z)^2)*r10
+    end
+
+    subsection w
+      set Function constants  = r20=-0.2385523998662326, r01=-0.3817526348378421, r11=0.9043038598460277, r21=0.1910483050485956
+      set Function expression = (1 - 4*(r01*x + r11*y + r21*z)^2)*r20
+    end
+  end
+
+  subsection boundary 1
+    # Normal traction -p0 n = -p0 R e_1
+    subsection traction
+      set Function expression = -0.875595017799836; -0.420031090899431; 0.2385523998662326
+    end
+  end
+end
+
+# Exact solution u = (1 - 4 eta^2) R e_1, p = 1 + 0.8 (2 - xi), with
+# xi = r00 x + r10 y + r20 z and eta = r01 x + r11 y + r21 z
+subsection Exact solution
+  subsection exact velocity
+    set Function constants  = r00=0.875595017799836, r10=0.420031090899431, r20=-0.2385523998662326, r01=-0.3817526348378421, r11=0.9043038598460277, r21=0.1910483050485956
+    set Function expression = (1 - 4*(r01*x + r11*y + r21*z)^2)*r00; (1 - 4*(r01*x + r11*y + r21*z)^2)*r10; (1 - 4*(r01*x + r11*y + r21*z)^2)*r20
+  end
+
+  subsection exact pressure
+    set Function constants  = r00=0.875595017799836, r10=0.420031090899431, r20=-0.2385523998662326
+    set Function expression = 1 + 0.8*(2 - (r00*x + r10*y + r20*z))
+  end
+end

@@ -142,6 +142,14 @@ namespace Parameters
         "1",
         Patterns::Integer(),
         "Level of uniform refinement if using deal.II's meshing routines");
+      prm.declare_entry("rotation angle",
+                        "0",
+                        Patterns::Double(),
+                        "Angle in degrees for (ccw) whole mesh rotation");
+      prm.declare_entry("rotation axis",
+                        "0, 0, 1",
+                        Patterns::List(Patterns::Double(), 3, 3, ","),
+                        "Axis of the mesh rotation, in 3D");
       prm.enter_subsection("Adaptation");
       {
         DECLARE_VERBOSITY_PARAM(prm, "verbose")
@@ -202,6 +210,11 @@ namespace Parameters
                             Patterns::Selection("fixed number|fixed fraction"),
                             "Refinement strategy used by deal.II's "
                             "refine_and_coarsen routines");
+          prm.declare_entry(
+            "error estimator",
+            "kelly",
+            Patterns::Selection("kelly|vorticity"),
+            "Cellwise criterion for refinement and coarsening.");
           prm.declare_entry(
             "variables for adaptation",
             "velocity",
@@ -266,6 +279,12 @@ namespace Parameters
       deal_ii_preset_mesh   = prm.get("dealii preset mesh");
       deal_ii_mesh_param    = prm.get("dealii mesh parameters");
       refinement_level      = prm.get_integer("refinement level");
+      rotation_angle        = prm.get_double("rotation angle");
+      rotation_axis         = parse_rank_1_tensor<3>(prm.get("rotation axis"));
+      AssertThrow(rotation_axis.norm() > 0.,
+                  ExcMessage("The rotation axis of the deal.II presets must "
+                             "be nonzero."));
+      rotation_axis /= rotation_axis.norm();
       prm.enter_subsection("Adaptation");
       {
         READ_VERBOSITY_PARAM(prm, adaptation.verbosity)
@@ -317,6 +336,16 @@ namespace Parameters
                         ExcMessage(
                           "Unexpected mesh adaptation refinement strategy: " +
                           parsed_strategy));
+          const std::string parsed_estimator = prm.get("error estimator");
+          if (parsed_estimator == "kelly")
+            t.error_estimator = Adaptation::TreeAMR::ErrorEstimator::kelly;
+          else if (parsed_estimator == "vorticity")
+            t.error_estimator = Adaptation::TreeAMR::ErrorEstimator::vorticity;
+          else
+            AssertThrow(false,
+                        ExcMessage("Unexpected mesh adaptation error "
+                                   "estimator: " +
+                                   parsed_estimator));
           const auto parsed_variable_list =
             Utilities::split_string_list(prm.get("variables for adaptation"),
                                          ",");
@@ -552,6 +581,11 @@ namespace Parameters
         declare_postprocessing_file_boundary(prm);
       }
       prm.leave_subsection();
+      prm.enter_subsection("rigid body motion");
+      {
+        declare_postprocessing_file(prm);
+      }
+      prm.leave_subsection();
       prm.enter_subsection("slicing");
       {
         declare_postprocessing_file_boundary(prm);
@@ -707,6 +741,11 @@ namespace Parameters
       prm.enter_subsection("structure position");
       {
         read_postprocessing_file_boundary(prm, structure_position);
+      }
+      prm.leave_subsection();
+      prm.enter_subsection("rigid body motion");
+      {
+        read_postprocessing_file(prm, rigid_body_motion);
       }
       prm.leave_subsection();
       prm.enter_subsection("slicing");
@@ -1195,9 +1234,27 @@ namespace Parameters
         prm.declare_entry(
           "decrease tolerance",
           "0.",
-          Patterns::Double(),
+          Patterns::Double(0.),
           "If the norm of the current residual is higher than this value times "
-          "the previous residual norm, reassemble the matrix.");
+          "the previous residual norm, reassemble the matrix. Must be in "
+          "[0, 1): 0 assembles the matrix at each Newton iteration. The matrix "
+          "is assembled at the first Newton iteration of each time step, "
+          "unless \"reuse across time steps\" is enabled.");
+        prm.declare_entry(
+          "reuse across time steps",
+          "false",
+          Patterns::Bool(),
+          "At the first Newton iteration of a time step, reuse the matrix of "
+          "the previous time step if the contraction (ratio of residual norms) "
+          "of the last Newton step solved with it, plus the relative change of "
+          "the leading BDF coefficient since its assembly (time step or BDF "
+          "order changes), is at most \"decrease tolerance\".");
+        prm.declare_entry(
+          "max time steps with same matrix",
+          "0",
+          Patterns::Integer(0),
+          "With \"reuse across time steps\", maximum number of time steps "
+          "solved with the same matrix (0: no limit).");
       }
       prm.leave_subsection();
       prm.declare_entry("compare jacobian matrix with finite differences",
@@ -1220,6 +1277,11 @@ namespace Parameters
                         Patterns::Bool(),
                         "Write mesh elements for which the analytic jacobian "
                         "differs from its approximation to a Gmsh's .pos file");
+      prm.declare_entry(
+        "finite differences scheme",
+        "forward",
+        Patterns::Selection("forward|centered"),
+        "Scheme of the finite differences approximation of the jacobian.");
     }
     prm.leave_subsection();
   }
@@ -1243,7 +1305,17 @@ namespace Parameters
       prm.leave_subsection();
       prm.enter_subsection("reassembly heuristic");
       {
-        reassembly_decrease_tol = prm.get_double("decrease tolerance");
+        matrix_reassembly.decrease_tolerance =
+          prm.get_double("decrease tolerance");
+        AssertThrow(matrix_reassembly.decrease_tolerance < 1.,
+                    ExcMessage(
+                      "The decrease tolerance of the reassembly heuristic must "
+                      "be in [0, 1). To reuse the matrix across time steps, "
+                      "enable \"reuse across time steps\" instead."));
+        matrix_reassembly.reuse_across_time_steps =
+          prm.get_bool("reuse across time steps");
+        matrix_reassembly.max_time_steps =
+          prm.get_integer("max time steps with same matrix");
       }
       prm.leave_subsection();
       compare_jacobian_with_finite_differences =
@@ -1253,6 +1325,10 @@ namespace Parameters
       analytical_jacobian_relative_tolerance =
         prm.get_double("analytical_jacobian_relative_tolerance");
       write_problematic_elements = prm.get_bool("write problematic elements");
+      finite_difference_scheme =
+        prm.get("finite differences scheme") == "centered" ?
+          FiniteDifferenceScheme::centered :
+          FiniteDifferenceScheme::forward;
     }
     prm.leave_subsection();
   }
@@ -1371,18 +1447,38 @@ namespace Parameters
                         "End of the simulation time interval");
       prm.declare_entry("scheme",
                         "stationary",
-                        Patterns::Selection("stationary|BDF1|BDF2"),
+                        Patterns::Selection(
+                          "stationary|BDF1|BDF2|BDF3|SBDF1|SBDF2|SBDF3"),
                         "Time stepping scheme (default is stationary)");
       prm.declare_entry("bdf start method",
-                        "initial condition",
-                        Patterns::Selection("initial condition|BDF1"),
-                        "Starting method for BDF schemes of order > 1.");
+                        "BDF1",
+                        Patterns::Selection(
+                          "BDF1|BDF1 extrapolated|exact solution"),
+                        "Starting method for BDF schemes of order k > 1. See "
+                        "info in parameters.h.");
       prm.declare_entry(
         "bdf start step ratio",
         "0.1",
         Patterns::Double(0.),
-        "If using BDF1 as starting method for the BDF2, the first step is set "
-        "to this vlue times the initial time step");
+        "With the BDF1 starting method, the first step is set to this value "
+        "times the initial time step");
+      prm.declare_entry("bdf start extrapolation levels",
+                        "0",
+                        Patterns::Integer(0, 3),
+                        "Levels of Richardson extraplations to start the BDF "
+                        "methods. 0 selects the order of the "
+                        "BDF scheme minus 1 (1 for BDF2, 2 for BDF3)");
+      prm.declare_entry(
+        "initial guess extrapolation degree",
+        "0",
+        Patterns::Integer(0),
+        "Degree of the polynomial extrapolation in time of the previous "
+        "solutions used as initial guess for the nonlinear solver: 0 starts "
+        "from the previous solution, k > 0 uses the k + 1 previous solutions "
+        "of the BDF scheme, so that k is at most the order of the scheme "
+        "minus 1 (1, linear extrapolation, with BDF2, 2 with BDF3). The degree "
+        "is lowered during the first steps of the simulation, until enough "
+        "previous solutions are available");
       DECLARE_VERBOSITY_PARAM(prm, "verbose")
 
       // Time adaptation parameters
@@ -1417,6 +1513,25 @@ namespace Parameters
           "1e-1",
           Patterns::Double(),
           "Minimum ratio allowed between decreasing time steps");
+        prm.declare_entry(
+          "safety factor",
+          "1.",
+          Patterns::Double(0., 1.),
+          "Factor multiplying the time step ratio proposed by the adaptation "
+          "strategy, so that the next step aims below the target error or CFL");
+        prm.declare_entry(
+          "min timestep increase",
+          "1.",
+          Patterns::Double(1.),
+          "The time step is increased only if the proposed ratio between the "
+          "next and current time steps is at least this value, and kept "
+          "otherwise. Decreases are always applied.");
+        prm.declare_entry(
+          "min steps between increases",
+          "0",
+          Patterns::Integer(0),
+          "The time step is increased only if at least this number of steps "
+          "were done since the last change of time step");
         prm.declare_entry("required times",
                           "",
                           Patterns::List(Patterns::Double()),
@@ -1431,6 +1546,33 @@ namespace Parameters
                             "Target temporal error for variable " +
                               std::string(SolverInfo::variable_names[i]));
         }
+        prm.declare_entry(
+          "error norm",
+          "max",
+          Patterns::Selection("max|weighted rms"),
+          "Norm of the BDF truncation error estimate. max: the error of each "
+          "variable is the maximum over its dofs, compared with its target "
+          "error. weighted rms: root mean square over the dofs of the error "
+          "variables of e_i / (absolute tolerance + relative tolerance |u_i|), "
+          "compared with 1");
+        prm.declare_entry("relative tolerance",
+                          "1e-3",
+                          Patterns::Double(0.),
+                          "Relative tolerance of the weighted rms error norm");
+        prm.declare_entry("absolute tolerance",
+                          "1e-3",
+                          Patterns::Double(0.),
+                          "Absolute tolerance of the weighted rms error norm "
+                          "(> 0)");
+        prm.declare_entry(
+          "error variables",
+          "",
+          Patterns::List(Patterns::Selection(
+            std::string(SolverInfo::variable_names_for_param))),
+          "Comma-separated list of the variables in the weighted rms error "
+          "norm (empty: all variables of the solver). For incompressible "
+          "flows, the pressure is an algebraic variable and is usually left "
+          "out");
         prm.declare_entry("reject timestep with large error",
                           "false",
                           Patterns::Bool(),
@@ -1488,18 +1630,32 @@ namespace Parameters
         scheme = Scheme::BDF1;
       else if (parsed_scheme == "BDF2")
         scheme = Scheme::BDF2;
+      else if (parsed_scheme == "BDF3")
+        scheme = Scheme::BDF3;
+      else if (parsed_scheme == "SBDF1")
+        scheme = Scheme::SBDF1;
+      else if (parsed_scheme == "SBDF2")
+        scheme = Scheme::SBDF2;
+      else if (parsed_scheme == "SBDF3")
+        scheme = Scheme::SBDF3;
       else
-        throw std::runtime_error("Unknown time intergation scheme : " +
+        throw std::runtime_error("Unknown time integration scheme : " +
                                  parsed_scheme);
       const std::string parsed_startup = prm.get("bdf start method");
-      if (parsed_startup == "initial condition")
-        bdfstart = BDFStart::initial_condition;
-      else if (parsed_startup == "BDF1")
+      if (parsed_startup == "BDF1")
         bdfstart = BDFStart::BDF1;
+      else if (parsed_startup == "BDF1 extrapolated")
+        bdfstart = BDFStart::BDF1_extrapolated;
+      else if (parsed_startup == "exact solution")
+        bdfstart = BDFStart::exact_solution;
       else
         throw std::runtime_error("Unknown BDF starting method : " +
                                  parsed_startup);
       bdf_starting_step_ratio = prm.get_double("bdf start step ratio");
+      bdf_start_extrapolation_levels =
+        prm.get_integer("bdf start extrapolation levels");
+      initial_guess_extrapolation_degree =
+        prm.get_integer("initial guess extrapolation degree");
       READ_VERBOSITY_PARAM(prm, verbosity)
 
       prm.enter_subsection("Adaptation");
@@ -1521,6 +1677,13 @@ namespace Parameters
           prm.get_double("max timestep increase");
         adaptation.max_timestep_reduction =
           prm.get_double("max timestep reduction");
+        adaptation.safety_factor = prm.get_double("safety factor");
+        AssertThrow(adaptation.safety_factor > 0.,
+                    ExcMessage("The safety factor must be positive."));
+        adaptation.min_timestep_increase =
+          prm.get_double("min timestep increase");
+        adaptation.min_steps_between_increases =
+          prm.get_integer("min steps between increases");
         adaptation.required_times = Utilities::string_to_double(
           Utilities::split_string_list(prm.get("required times"), ","));
 
@@ -1538,20 +1701,53 @@ namespace Parameters
         std::sort(adaptation.required_times.begin(),
                   adaptation.required_times.end());
 
+        // BDF truncation error
+        auto &bdf_error = adaptation.bdf_error;
+        using ErrorNorm = Adaptation::BDFTruncationError::ErrorNorm;
         for (unsigned int i = 0; i < SolverInfo::n_variables; ++i)
-          adaptation.target_error[SolverInfo::variable_types[i]] =
+          bdf_error.target_error[SolverInfo::variable_types[i]] =
             prm.get_double("target error on " +
                            std::string(SolverInfo::variable_names[i]));
-        adaptation.reject_timestep_with_large_error =
+        const std::string parsed_norm = prm.get("error norm");
+        if (parsed_norm == "max")
+          bdf_error.error_norm = ErrorNorm::max;
+        else if (parsed_norm == "weighted rms")
+          bdf_error.error_norm = ErrorNorm::weighted_rms;
+        else
+          throw std::runtime_error("Unknown error norm : " + parsed_norm);
+        bdf_error.relative_tolerance = prm.get_double("relative tolerance");
+        bdf_error.absolute_tolerance = prm.get_double("absolute tolerance");
+        // A zero absolute tolerance would divide by zero at dofs where the
+        // solution vanishes at both times
+        AssertThrow(bdf_error.error_norm != ErrorNorm::weighted_rms ||
+                      bdf_error.absolute_tolerance > 0.,
+                    ExcMessage("The absolute tolerance of the weighted rms "
+                               "error norm must be positive."));
+        bdf_error.error_variables.clear();
+        for (const auto &var :
+             Utilities::split_string_list(prm.get("error variables"), ","))
+        {
+          AssertThrow(var != "none",
+                      ExcMessage(
+                        "An error variable for time step adaptation is "
+                        "\"none\". Please set valid variable names from "
+                        "among: " +
+                        std::string(SolverInfo::variable_names_for_param)));
+          bdf_error.error_variables.push_back(
+            SolverInfo::to_variable_type(var));
+        }
+        bdf_error.reject_timestep_with_large_error =
           prm.get_bool("reject timestep with large error");
-        adaptation.reject_error_factor =
-          prm.get_double("error ratio to reject");
-        adaptation.compute_error_on_estimator =
+        bdf_error.reject_error_factor = prm.get_double("error ratio to reject");
+        bdf_error.compute_error_on_estimator =
           prm.get_bool("compute error on estimator");
-        adaptation.target_cfl = prm.get_double("target cfl number");
-        adaptation.reject_timestep_with_large_cfl =
+
+        // CFL
+        adaptation.cfl.target_cfl = prm.get_double("target cfl number");
+        adaptation.cfl.reject_timestep_with_large_cfl =
           prm.get_bool("reject timestep with large cfl");
-        adaptation.reject_cfl_factor = prm.get_double("cfl ratio to reject");
+        adaptation.cfl.reject_cfl_factor =
+          prm.get_double("cfl ratio to reject");
       }
       prm.leave_subsection();
     }
@@ -1583,6 +1779,35 @@ namespace Parameters
     {
       enable_supg        = prm.get_bool("enable supg");
       enable_tracer_supg = prm.get_bool("enable tracer supg");
+    }
+    prm.leave_subsection();
+  }
+
+  void NavierStokes::declare_parameters(ParameterHandler &prm)
+  {
+    prm.enter_subsection("Navier Stokes");
+    {
+      prm.declare_entry(
+        "viscous term",
+        "laplace",
+        Patterns::Selection("laplace|divergence"),
+        "Form of the viscous term of the incompressible Navier-Stokes solver.");
+    }
+    prm.leave_subsection();
+  }
+
+  void NavierStokes::read_parameters(ParameterHandler &prm)
+  {
+    prm.enter_subsection("Navier Stokes");
+    {
+      const std::string parsed_viscous_term = prm.get("viscous term");
+      if (parsed_viscous_term == "laplace")
+        viscous_term = ViscousTerm::laplace;
+      else if (parsed_viscous_term == "divergence")
+        viscous_term = ViscousTerm::divergence;
+      else
+        throw std::runtime_error("Unknown viscous term : " +
+                                 parsed_viscous_term);
     }
     prm.leave_subsection();
   }
@@ -1714,16 +1939,41 @@ namespace Parameters
       prm.declare_entry("restart",
                         "false",
                         Patterns::Bool(),
-                        "Restart simulation from given checkpoint file?");
+                        "Restart simulation from the checkpoint given by "
+                        "\"restart from\"?");
       prm.declare_entry(
-        "checkpoint file",
+        "checkpoint prefix",
         "checkpoint",
         Patterns::Anything(),
-        "Name of the file to write to and read from the checkpoint");
+        "Prefix of the checkpoint directories. The checkpoint written at time "
+        "step N is stored in the directory <prefix>_<N>.chk of the output "
+        "directory, with N padded with zeros. If this directory "
+        "already exists, e.g., when restarting from an earlier checkpoint, it "
+        "is first renamed to <prefix>_<N>.bak<k>.chk, with k the first unused "
+        "index.");
+      prm.declare_entry(
+        "restart from",
+        "latest",
+        Patterns::Anything(),
+        "Checkpoint directory to restart from, relative to the output "
+        "directory unless it is an absolute path, e.g., checkpoint_000120.chk. "
+        "With \"latest\", restart from the directory <prefix>_<N>.chk of the "
+        "output directory with the largest N. Note that this may be the "
+        "checkpoint of an abandoned run, if a simulation was restarted from an "
+        "earlier checkpoint and interrupted before reaching it.");
       prm.declare_entry("checkpoint frequency",
-                        "10",
-                        Patterns::Integer(),
+                        "100",
+                        Patterns::Integer(1),
                         "Write a checkpoint every N time steps");
+      prm.declare_entry(
+        "checkpoints to keep",
+        "0",
+        Patterns::Integer(0),
+        "Number of checkpoint directories to keep: after writing the "
+        "checkpoint at time step N, only the most recent directories "
+        "<prefix>_<M>.chk with M <= N are kept. The directories with M > N "
+        "(from an abandoned run) and the backups .bak<k>.chk are never "
+        "removed. With 0, all checkpoints are kept.");
     }
     prm.leave_subsection();
   }
@@ -1732,10 +1982,20 @@ namespace Parameters
   {
     prm.enter_subsection("Checkpoint Restart");
     {
-      enable_checkpoint    = prm.get_bool("enable checkpoint");
-      restart              = prm.get_bool("restart");
-      filename             = prm.get("checkpoint file");
-      checkpoint_frequency = prm.get_integer("checkpoint frequency");
+      enable                = prm.get_bool("enable checkpoint");
+      restart               = prm.get_bool("restart");
+      prefix                = prm.get("checkpoint prefix");
+      restart_from          = prm.get("restart from");
+      checkpoint_frequency  = prm.get_integer("checkpoint frequency");
+      n_checkpoints_to_keep = prm.get_integer("checkpoints to keep");
+
+      // The checkpoint directories are searched for in the output directory
+      // only, see CheckpointTools::find_restart_directory()
+      AssertThrow(prefix.find('/') == std::string::npos,
+                  ExcMessage(
+                    "The checkpoint prefix \"" + prefix +
+                    "\" must be a name, not a path: the checkpoint "
+                    "directories are written to the output directory."));
     }
     prm.leave_subsection();
   }
@@ -1848,10 +2108,13 @@ namespace Parameters
       prm.leave_subsection();
       prm.enter_subsection("Time convergence");
       {
-        prm.declare_entry("norm",
-                          "L1",
-                          Patterns::Selection("L1|L2|Linfty"),
-                          "Lp norm to use for the temporal error.");
+        prm.declare_entry(
+          "norm",
+          "L1",
+          Patterns::Selection("L1|L2|Linfty|final time"),
+          "Norm in time of the spatial errors e_n at the time steps t_n: L1 "
+          "(sum_n dt_n e_n), L2 (sqrt(sum_n dt_n e_n^2)), Linfty (max_n e_n), "
+          "or the error at the final time only (final time).");
         prm.declare_entry(
           "use spatial mesh",
           "false",
@@ -1929,6 +2192,11 @@ namespace Parameters
           time_norm = TimeLpNorm::L2;
         else if (parsed_norm == "Linfty")
           time_norm = TimeLpNorm::Linfty;
+        else if (parsed_norm == "final time")
+          time_norm = TimeLpNorm::final_time;
+        else
+          throw std::runtime_error("Unknown norm for the temporal error : " +
+                                   parsed_norm);
         use_space_convergence_mesh = prm.get_bool("use spatial mesh");
         spatial_mesh_index         = prm.get_integer("spatial mesh index");
         time_step_reduction_factor = prm.get_double("time step reduction");
@@ -1976,7 +2244,14 @@ namespace Parameters
                         default_point,
                         Patterns::List(Patterns::Double(), dim, dim, ","),
                         "Center of the cylinder");
-      prm.declare_entry("fix z component", "true", Patterns::Bool(), "");
+      prm.enter_subsection("prescribed velocity");
+      prescribed_velocity->declare_parameters(prm, dim);
+      prm.leave_subsection();
+      prm.declare_entry("free directions",
+                        (dim == 2) ? "true, true" : "true, true, false",
+                        Patterns::List(Patterns::Bool(), dim, dim, ","),
+                        "Directions along which the solid is free to move "
+                        "with the coupling");
       prm.declare_entry("compute error on forces",
                         "false",
                         Patterns::Bool(),
@@ -2023,7 +2298,11 @@ namespace Parameters
       cylinder_length  = prm.get_double("cylinder length");
       cylinder_center  = parse_rank_1_tensor<dim>(prm.get("cylinder center"));
       initial_velocity = parse_rank_1_tensor<dim>(prm.get("initial velocity"));
-      fix_z_component  = prm.get_bool("fix z component");
+      prm.enter_subsection("prescribed velocity");
+      prescribed_velocity->parse_parameters(prm);
+      prm.leave_subsection();
+      free_directions = Patterns::Tools::Convert<std::vector<bool>>::to_value(
+        prm.get("free directions"));
       compute_error_on_forces = prm.get_bool("compute error on forces");
       const std::string parsed_coupling = prm.get("force-position coupling");
       if (parsed_coupling == "all_position_to_all_lambda")

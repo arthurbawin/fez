@@ -43,6 +43,7 @@
 #include <deal.II/numerics/vector_tools.h>
 #include <fe_simplex_p_with_3d_hp.h>
 #include <mapping_fe_field_hp2.h>
+#include <utilities.h>
 
 #include <sstream>
 #include <string>
@@ -58,27 +59,6 @@
  *
  * Compare the behavior with and without hp capabilities, on quads and simplices
  */
-
-template <int dim>
-class FixedMeshPosition : public Function<dim>
-{
-public:
-  // Lower bound of the mesh position variable (first component)
-  const unsigned int x_lower;
-
-public:
-  FixedMeshPosition(const unsigned int x_lower, const unsigned int n_components)
-    : Function<dim>(n_components)
-    , x_lower(x_lower)
-  {}
-
-  virtual void vector_value(const Point<dim> &p,
-                            Vector<double>   &values) const override
-  {
-    for (unsigned int d = 0; d < dim; ++d)
-      values[x_lower + d] = p[d];
-  }
-};
 
 template <int dim>
 class DeformedMeshPosition : public Function<dim>

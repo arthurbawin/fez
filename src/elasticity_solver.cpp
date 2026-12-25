@@ -1,5 +1,6 @@
 
 #include <assembly/elasticity_assemblers.h>
+#include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <deal.II/base/work_stream.h>
 #include <deal.II/dofs/dof_tools.h>
@@ -72,7 +73,9 @@ ElasticitySolver<dim>::ElasticitySolver(const ParameterReader<dim> &param)
   }
   else
   {
-    source_terms   = param.source_terms.elasticity_source;
+    source_terms =
+      as_constant_function_if(param.source_terms.elasticity_source_is_constant,
+                              param.source_terms.elasticity_source);
     exact_solution = std::make_shared<Functions::ZeroFunction<dim>>(dim);
   }
 
@@ -265,6 +268,7 @@ void ElasticitySolver<dim>::create_sparsity_pattern()
                        locally_owned_dofs,
                        dsp,
                        mpi_communicator);
+  this->matrix_is_up_to_date = false;
 }
 
 template <int dim>

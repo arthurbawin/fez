@@ -1,3 +1,9 @@
+#
+# Tests the accuracy of the jacobian matrix of Newton's method
+# against the matrix obtained with finite differences.
+#
+# Use a manufactured solution with an open boundary condition.
+#
 subsection Dimension
   set dimension = 2
 end
@@ -21,11 +27,19 @@ subsection Time integration
 end
 
 subsection Nonlinear solver
-  set verbosity            = quiet
-  set tolerance            = 1e-8
-  set divergence_tolerance = 1e+4
-  set max_iterations       = 50
-  set analytic_jacobian    = true
+  set verbosity                                       = quiet
+  set tolerance                                       = 1e-8
+  set divergence_tolerance                            = 1e+4
+  set max_iterations                                  = 50
+  set analytic_jacobian                               = true
+  set compare jacobian matrix with finite differences = true
+  set finite differences scheme                       = centered
+  set analytical_jacobian_absolute_tolerance          = 1e-8
+  set analytical_jacobian_relative_tolerance          = 1e-8
+
+  subsection Line search
+    set enable = false
+  end
 end
 
 subsection Linear solver
@@ -36,7 +50,7 @@ subsection Linear solver
 end
 
 subsection FiniteElements
-  set Velocity degree = 2
+  set Velocity degree = 1
   set Pressure degree = 1
 end
 
@@ -47,6 +61,15 @@ subsection Physical properties
     set density             = 1.2345
     set kinematic viscosity = 9.8765
   end
+end
+
+subsection Navier Stokes
+  # Viscous term 2 nu D(u) : D(v)
+  set viscous term = divergence
+end
+
+subsection Stabilization
+  set enable supg = true
 end
 
 subsection Initial conditions
@@ -62,25 +85,25 @@ subsection Fluid boundary conditions
   subsection boundary 0
     set id   = 1
     set name = x_min
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 2
     set name = x_max
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 2
     set id   = 3
     set name = y_min
-    set type = velocity_flux_mms
+    set type = exact_solution
   end
 
   subsection boundary 3
     set id   = 4
     set name = y_max
-    set type = velocity_flux_mms
+    set type = exact_solution
   end
 end
 
@@ -97,7 +120,7 @@ end
 subsection Manufactured solution
   set enable            = true
   set type              = space
-  set convergence steps = 2
+  set convergence steps = 1
 
   subsection Space convergence
     set use dealii cube mesh = true

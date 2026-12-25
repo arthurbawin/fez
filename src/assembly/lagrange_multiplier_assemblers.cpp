@@ -28,7 +28,7 @@ namespace Assembly
         {
           const auto &fluid_bc = param.fluid_bc.at(sd.face_boundary_id[i_face]);
 
-          if (fluid_bc.type == BoundaryConditions::Type::weak_no_slip)
+          if (fluid_bc.type == BoundaryConditions::FluidBCType::weak_no_slip)
           {
             auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
 
@@ -126,7 +126,7 @@ namespace Assembly
         {
           const auto &fluid_bc = param.fluid_bc.at(sd.face_boundary_id[i_face]);
 
-          if (fluid_bc.type == BoundaryConditions::Type::weak_no_slip)
+          if (fluid_bc.type == BoundaryConditions::FluidBCType::weak_no_slip)
           {
             auto &local_matrix = copy_data.local_matrix(sd.active_fe_index);
 

@@ -1,4 +1,5 @@
 
+#include <boundary_condition_tools.h>
 #include <deal.II/base/function.h>
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/mpi_remote_point_evaluation.h>
@@ -605,17 +606,20 @@ void TransientFixedPointData<dim>::transfer_solution_between_refinements(
    * available, but not for the previous times, see also the discussion in
    * step-86.cc (transfer_solution_vectors_to_new_mesh).
    *
-   * What we can do, however, is create the hanging node constraints for the
-   * current mesh, and apply them to the previous solutions.
+   * What we can do, however, is create the time independent constraints
+   * (hanging nodes and periodicity) for the current mesh, and apply them to the
+   * previous solutions.
    */
-  AffineConstraints<double> hanging_node_constraints(dh.locally_owned_dofs(),
-                                                     locally_relevant_dofs);
-  DoFTools::make_hanging_node_constraints(dh, hanging_node_constraints);
-  hanging_node_constraints.close();
+  AffineConstraints<double> time_independent_constraints(
+    dh.locally_owned_dofs(), locally_relevant_dofs);
+  DoFTools::make_hanging_node_constraints(dh, time_independent_constraints);
+  BoundaryConditions::apply_periodic_boundary_conditions(
+    dh, param.get_periodic_boundary_pairs(), time_independent_constraints);
+  time_independent_constraints.close();
 
   for (unsigned int i = 0; i < previous_sols.size(); ++i)
   {
-    hanging_node_constraints.distribute(all_out[i + 1]);
+    time_independent_constraints.distribute(all_out[i + 1]);
     previous_sols[i] = all_out[i + 1];
   }
 }

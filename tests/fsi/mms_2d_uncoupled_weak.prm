@@ -27,11 +27,12 @@ subsection Mesh
 end
 
 subsection Time integration
-  set verbosity = quiet
-  set dt        = 0.1
-  set t_initial = 0
-  set t_end     = 0.2
-  set scheme    = BDF2
+  set verbosity        = quiet
+  set dt               = 0.1
+  set t_initial        = 0
+  set t_end            = 0.2
+  set scheme           = BDF2
+  set bdf start method = exact solution
 end
 
 subsection Nonlinear solver
@@ -94,7 +95,7 @@ subsection Fluid boundary conditions
   subsection boundary 0
     set id   = 2
     set name = OuterBoundary
-    set type = velocity_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
@@ -110,13 +111,13 @@ subsection Pseudosolid boundary conditions
   subsection boundary 0
     set id   = 2
     set name = OuterBoundary
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 3
     set name = InnerBoundary
-    set type = position_mms
+    set type = exact_solution
   end
 end
 

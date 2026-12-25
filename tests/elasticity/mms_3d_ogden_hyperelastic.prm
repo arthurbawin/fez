@@ -63,37 +63,37 @@ subsection Pseudosolid boundary conditions
   subsection boundary 0
     set id   = 0
     set name = x_min
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 1
     set id   = 1
     set name = x_max
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 2
     set id   = 2
     set name = y_min
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 3
     set id   = 3
     set name = y_max
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 4
     set id   = 4
     set name = z_min
-    set type = position_mms
+    set type = exact_solution
   end
 
   subsection boundary 5
     set id   = 5
     set name = z_max
-    set type = position_mms
+    set type = exact_solution
   end
 end
 

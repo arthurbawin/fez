@@ -33,14 +33,12 @@ NSSolver<dim>::NSSolver(const ParameterReader<dim> &param)
 {
   if (param.finite_elements.use_quads)
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_Q<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                                // Velocity
-      FE_Q<dim>(param.finite_elements.pressure_degree)); // Pressure
+      FE_Q<dim>(param.finite_elements.velocity_degree) ^ dim, // Velocity
+      FE_Q<dim>(param.finite_elements.pressure_degree));      // Pressure
   else
     fe = std::make_unique<FESystem<dim>>(
-      FESystem<dim>(FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^
-                    dim),                                       // Velocity
-      FE_SimplexP<dim>(param.finite_elements.pressure_degree)); // Pressure
+      FE_SimplexP<dim>(param.finite_elements.velocity_degree) ^ dim, // Velocity
+      FE_SimplexP<dim>(param.finite_elements.pressure_degree));      // Pressure
 
   this->ordering = std::make_unique<ComponentOrderingNS<dim>>();
 
@@ -86,12 +84,15 @@ NSSolver<dim>::NSSolver(const ParameterReader<dim> &param)
         this->time_handler.current_time,
         *this->ordering,
         param.physical_properties,
+        param.navier_stokes,
         param.mms);
     }
   }
   else
   {
-    this->source_terms = param.source_terms.fluid_source;
+    this->source_terms =
+      as_constant_function_if(param.source_terms.fluid_source_is_constant,
+                              param.source_terms.fluid_source);
   }
 }
 
@@ -116,12 +117,15 @@ void NSSolver<dim>::MMSSourceTerm::vector_value(const Point<dim> &p,
 
   // Navier-Stokes momentum (velocity) source term
   Tensor<1, dim> f = -(dudt_eulerian + uDotGradu + grad_p - nu * lap_u);
+  if (navier_stokes.uses_divergence_form())
+    f += nu * mms.exact_velocity->grad_div(p);
+
   for (unsigned int d = 0; d < dim; ++d)
     values[u_lower + d] = f[d];
 
   // Mass conservation (pressure) source term,
   // for - div(u) + f = 0 -> f = div(u_mms).
-  values[p_lower] = mms.exact_velocity->divergence(p);
+  values[p_lower] = trace(grad_u);
 }
 
 template <int dim>
@@ -135,6 +139,7 @@ void NSSolver<dim>::create_scratch_data()
                                                *this->face_quadrature,
                                                this->time_handler,
                                                this->param);
+  this->setup_scratch_data(*scratch_data, assemblers);
 }
 
 template <int dim>
@@ -151,14 +156,25 @@ void NSSolver<dim>::setup_assemblers()
 
   using namespace Assembly::IncompressibleNavierStokes;
 
-  if (this->param.stabilization.enable_supg)
+  // The assembly flags are a template parameter: they are passed as a type, and
+  // each combination of the runtime options is mapped to its instantiation.
+  const auto setup = [&](auto flags) {
     Assembly::IncompressibleNavierStokes::
-      setup_assemblers<dim, ScratchData, CopyData, stabilization>(
+      setup_assemblers<dim, ScratchData, CopyData, decltype(flags)::value>(
         this->param, *this->ordering, this->coupling_table, assemblers);
+  };
+
+  const bool supg       = this->param.stabilization.enable_supg;
+  const bool divergence = this->param.navier_stokes.uses_divergence_form();
+
+  if (supg && divergence)
+    setup(Assembly::Flags<stabilization | divergence_form>());
+  else if (supg)
+    setup(Assembly::Flags<stabilization>());
+  else if (divergence)
+    setup(Assembly::Flags<divergence_form>());
   else
-    Assembly::IncompressibleNavierStokes::
-      setup_assemblers<dim, ScratchData, CopyData, ns_laplace_form>(
-        this->param, *this->ordering, this->coupling_table, assemblers);
+    setup(Assembly::Flags<ns_laplace_form>());
 }
 
 template <int dim>
@@ -201,6 +217,7 @@ void NSSolver<dim>::create_sparsity_pattern()
                                   dsp,
                                   this->nonzero_constraints,
                                   /* keep_constrained_dofs = */ false);
+  add_solver_specific_sparsity_entries(dsp);
   SparsityTools::distribute_sparsity_pattern(dsp,
                                              this->locally_owned_dofs,
                                              this->mpi_communicator,
@@ -209,6 +226,7 @@ void NSSolver<dim>::create_sparsity_pattern()
                              this->locally_owned_dofs,
                              dsp,
                              this->mpi_communicator);
+  this->matrix_is_up_to_date = false;
 
 #if defined(DEAL_II_WITH_PETSC)
   // For P1-P1 or Q1-Q1 elements, all dofs are located at the vertices, and the

@@ -78,7 +78,7 @@ end
 subsection Checkpoint Restart
   set enable checkpoint    = false
   set restart              = false
-  set checkpoint file      = checkpoint
+  set checkpoint prefix    = checkpoint
   set checkpoint frequency = 10
 end
 
@@ -140,7 +140,7 @@ subsection FSI
   set cylinder radius = 0.5
 
   # set cylinder length = 0.5
-  # set fix z component = true
+  # set free directions = true, true, false
 
   set force-position coupling = local_position_master_to_lambda_accumulators
 end

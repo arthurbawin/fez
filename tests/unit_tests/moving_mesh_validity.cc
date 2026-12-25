@@ -263,7 +263,8 @@ end
     param.pseudosolid_bc[id].id = id;
     param.pseudosolid_bc[id].gmsh_name =
       std::string(1, "xy"[id / 2]) + (id % 2 == 0 ? "_min" : "_max");
-    param.pseudosolid_bc[id].type = BoundaryConditions::Type::fixed;
+    param.pseudosolid_bc[id].type =
+      BoundaryConditions::PseudosolidBCType::fixed;
   }
   CompressionProblem solver(param);
   solver.pcout.set_condition(false);
@@ -323,11 +324,11 @@ void check_geometry(const unsigned int degree)
     param.fluid_bc[id].gmsh_name =
       std::string(1, "xyz"[id / 2]) + (id % 2 == 0 ? "_min" : "_max");
     param.fluid_bc[id].id   = id;
-    param.fluid_bc[id].type = BoundaryConditions::Type::no_slip;
+    param.fluid_bc[id].type = BoundaryConditions::FluidBCType::no_slip;
   }
   // Weak no-slip on x_min: the hp FSI solver then uses both of its FE
   // systems, near and away from this boundary.
-  param.fluid_bc[0].type = BoundaryConditions::Type::weak_no_slip;
+  param.fluid_bc[0].type = BoundaryConditions::FluidBCType::weak_no_slip;
   // 2D, degree 1: elasticity, CHNS-ALE and the compression problem
   // 2D, degree 2: hp FSI
   // 3D, degree 1: monolithic FSI

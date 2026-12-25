@@ -1,4 +1,5 @@
-#include <boundary_conditions.h>
+#include <boundary_condition_tools.h>
+#include <deal.II/base/function_parser.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_system.h>
@@ -6,6 +7,7 @@
 #include <deal.II/grid/grid_generator.h>
 #include <deal.II/grid/grid_tools.h>
 #include <deal.II/lac/vector.h>
+#include <deal.II/physics/transformations.h>
 
 #include <array>
 #include <cmath>
@@ -22,7 +24,7 @@
 // Note: this test was mostly AI-generated, but was reviewed, edited and tested.
 
 // This test compares three ways of building the normal flux constraints at the
-// corners and edges where slip (velocity) or no_flux (mesh position) walls
+// corners and edges where slip (velocity) or slip (mesh position) walls
 // meet:
 //
 //  - all walls: a single deal.II call with all wall ids (behaviour before the
@@ -227,7 +229,7 @@ void apply_flux_constraints(const Method                        method,
       for (const auto id : walls)
       {
         bcs[id].id   = id;
-        bcs[id].type = BoundaryConditions::Type::no_flux;
+        bcs[id].type = BoundaryConditions::PseudosolidBCType::slip;
       }
       BoundaryConditions::apply_mesh_position_boundary_conditions<dim>(
         false, 0, dim, dofs, mapping, bcs, zero, zero, constraints);
@@ -238,7 +240,7 @@ void apply_flux_constraints(const Method                        method,
       for (const auto id : walls)
       {
         bcs[id].id   = id;
-        bcs[id].type = BoundaryConditions::Type::slip;
+        bcs[id].type = BoundaryConditions::FluidBCType::slip;
       }
       BoundaryConditions::apply_velocity_boundary_conditions<dim>(
         false, 0, dim, dofs, mapping, bcs, zero, zero, constraints);
@@ -419,7 +421,7 @@ void compare_geometry(const Geometry     geometry,
               largest_weight = std::max(largest_weight, std::abs(weight));
             }
         }
-      // Position no_flux keeps the node on its wall: g is the node position.
+      // Position slip keeps the node on its wall: g is the node position.
       const Tensor<1, dim> g =
         position ? Tensor<1, dim>(A * node + translation) : Tensor<1, dim>();
       double largest_residual = 0.;
@@ -469,7 +471,7 @@ void compare_dimension()
         }
 }
 
-// Mesh position shifted by `shift` along y, used as the position_flux_mms data.
+// Mesh position shifted by `shift` along y, used as the exact_slip data.
 class ShiftedPosition : public Function<2>
 {
 public:
@@ -497,7 +499,7 @@ private:
 //           |       |       |
 //   (-1, 0) +-------*-------+ (1, 0)
 //              10       11
-//           no_flux   position_flux_mms
+//            slip       exact_slip
 //
 // After the map, both faces lie on one straight line of slope `slope`, with
 // normal n ~ (-slope, 1), and * lands at vertex = length (shift_x, shift_y).
@@ -594,9 +596,9 @@ void compare_redundant_conditions()
               std::map<types::boundary_id, BoundaryConditions::PseudosolidBC<2>>
                 bcs;
               bcs[10].id   = 10;
-              bcs[10].type = BoundaryConditions::Type::no_flux;
+              bcs[10].type = BoundaryConditions::PseudosolidBCType::slip;
               bcs[11].id   = 11;
-              bcs[11].type = BoundaryConditions::Type::position_flux_mms;
+              bcs[11].type = BoundaryConditions::PseudosolidBCType::exact_slip;
               BoundaryConditions::apply_mesh_position_boundary_conditions<2>(
                 false, 0, 2, dofs, mapping, bcs, zero, position, constraints);
             }
@@ -646,13 +648,541 @@ void compare_redundant_conditions()
                     << n_found << " of 2 DoFs" << std::endl;
             continue;
           }
-          // Residuals of the no_flux and of the shifted mms wall equations.
+          // Residuals of the slip and of the shifted exact_slip wall equations.
           deallog << "  " << method_name(method) << " vertex residual no_flux="
                   << format(normal * (u - vertex) / length)
                   << " mms=" << format(normal * (u - shifted_vertex) / length)
                   << std::endl;
         }
       }
+}
+
+// Homogeneous constraints, as for a Newton correction, must have zero
+// inhomogeneities, also on walls whose prescribed flux data is nonzero.
+//
+// The reference L-shaped domain is translated by (.4, .2, .3), so walls 10
+// (x = .4) and 11 (y = .2) do not pass through the origin, and the prescribed
+// data is the constant vector (1, ..., 1):
+//  - position: slip on wall 10 (x . n = X . n = .4) and exact_slip on wall 11
+//    (x . n = 1).
+//  - fluid: exact_solution with "dirichlet components" tangential on wall 10
+//    and normal on wall 11 (u = (1, ..., 1)).
+// Each case logs whether the constraints have a nonzero inhomogeneity: they do
+// when nonhomogeneous, and must not when homogeneous.
+template <int dim>
+void check_homogeneous()
+{
+  Triangulation<dim> tria;
+  GridGenerator::hyper_L(tria, -1., 1., false);
+  for (const auto &cell : tria.active_cell_iterators())
+    for (const auto &face : cell->face_iterators())
+      if (face->at_boundary())
+        for (unsigned int d = 0; d < 2; ++d)
+          if (std::abs(face->center()[d]) < 1e-12)
+            face->set_boundary_id(10 + d);
+  Tensor<1, dim> translation;
+  for (unsigned int d = 0; d < dim; ++d)
+    translation[d] = std::array<double, 3>{{.4, .2, .3}}[d];
+  GridTools::shift(translation, tria);
+
+  FESystem<dim>   fe(FE_Q<dim>(1), dim);
+  DoFHandler<dim> dofs(tria);
+  dofs.distribute_dofs(fe);
+  MappingQ1<dim> mapping;
+
+  Functions::ConstantFunction<dim> data(1., dim);
+  for (const bool position : {true, false})
+    for (const bool homogeneous : {false, true})
+    {
+      AffineConstraints<double> constraints;
+      if (position)
+      {
+        std::map<types::boundary_id, BoundaryConditions::PseudosolidBC<dim>>
+          bcs;
+        bcs[10].id   = 10;
+        bcs[10].type = BoundaryConditions::PseudosolidBCType::slip;
+        bcs[11].id   = 11;
+        bcs[11].type = BoundaryConditions::PseudosolidBCType::exact_slip;
+        BoundaryConditions::apply_mesh_position_boundary_conditions<dim>(
+          homogeneous, 0, dim, dofs, mapping, bcs, data, data, constraints);
+      }
+      else
+      {
+        std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> bcs;
+        for (const types::boundary_id id : {10, 11})
+        {
+          bcs[id].id   = id;
+          bcs[id].type = BoundaryConditions::FluidBCType::exact_solution;
+          bcs[id].dirichlet_components =
+            (id == 10) ? BoundaryConditions::DirichletComponents::tangential :
+                         BoundaryConditions::DirichletComponents::normal;
+        }
+        BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+          homogeneous, 0, dim, dofs, mapping, bcs, data, data, constraints);
+      }
+      constraints.close();
+
+      double largest_inhomogeneity = 0.;
+      for (const auto &line : constraints.get_lines())
+        largest_inhomogeneity =
+          std::max(largest_inhomogeneity, std::abs(line.inhomogeneity));
+      deallog << dim << "D " << (position ? "position" : "fluid   ")
+              << (homogeneous ? " homogeneous   " : " nonhomogeneous")
+              << " inhomogeneities "
+              << (largest_inhomogeneity == 0. ? "zero" : "nonzero")
+              << std::endl;
+    }
+}
+
+// Linear vector field without zero component on the walls, used as the
+// prescribed data g on the oblique walls below. Its components are
+// 1 + y - x/2, 2 + x - y/2 in 2D, and 1 + y - x/2, 2 + z - y/2, 3 + x - z/2 in
+// 3D.
+template <int dim>
+class LinearVelocity : public Function<dim>
+{
+public:
+  LinearVelocity()
+    : Function<dim>(dim)
+  {}
+  double value(const Point<dim> &p, const unsigned int component) const override
+  {
+    return 1. + component + p[(component + 1) % dim] - .5 * p[component];
+  }
+};
+
+// Create the L-shaped domain with walls 10, 11 (and 12 in 3D) mapped by the
+// oblique map and translated by (.4, .2, .3). Return the unit normal of
+// wall 10 + k for each k.
+template <int dim>
+std::vector<Tensor<1, dim>>
+make_oblique_l_shaped_domain(Triangulation<dim> &tria)
+{
+  GridGenerator::hyper_L(tria, -1., 1., false);
+  for (const auto &cell : tria.active_cell_iterators())
+    for (const auto &face : cell->face_iterators())
+      if (face->at_boundary())
+        for (unsigned int d = 0; d < dim; ++d)
+          if (std::abs(face->center()[d]) < 1e-12)
+            face->set_boundary_id(10 + d);
+  const Tensor<2, dim> A = linear_map<dim>(Geometry::oblique);
+  Tensor<1, dim>       translation;
+  for (unsigned int d = 0; d < dim; ++d)
+    translation[d] = std::array<double, 3>{{.4, .2, .3}}[d];
+  GridTools::transform(
+    [&](const Point<dim> &p) { return Point<dim>(A * p + translation); }, tria);
+
+  // Row k of A^{-1}, normalized, as in compare_geometry()
+  const Tensor<2, dim>        A_inverse = invert(A);
+  std::vector<Tensor<1, dim>> normals(dim);
+  for (unsigned int k = 0; k < dim; ++k)
+  {
+    for (unsigned int j = 0; j < dim; ++j)
+      normals[k][j] = A_inverse[k][j];
+    normals[k] /= normals[k].norm();
+  }
+  return normals;
+}
+
+// Prescribed tangential velocity (exact_solution with "dirichlet components =
+// tangential") on the oblique walls of the L-shaped domain, with the linear
+// data g above:
+//
+//  - per wall: for each of walls 10 and 11, alone.
+//      deal.II: VectorTools::compute_nonzero_tangential_flux_constraints. The
+//               tangential condition u x n = g x n is violated: deal.II writes
+//               u_d = (n_d/n_k) u_k + g_d instead of
+//               u_d = (n_d/n_k) u_k + g_d - (n_d/n_k) g_k.
+//      fix:     apply_velocity_boundary_conditions, which must satisfy it.
+//  - all walls: walls 10, 11 (and 12 in 3D) together with the fix, where the
+//    conditions of the walls meet at the corner (and are redundant at the
+//    corner and edges in 3D). Must satisfy u x n = g x n on each wall, and
+//    give zero inhomogeneities when homogeneous.
+//
+// The residuals are taken at the vertices of the walls, after distributing a
+// constant vector.
+template <int dim>
+void check_oblique_tangential()
+{
+  Triangulation<dim>                tria;
+  const std::vector<Tensor<1, dim>> normals =
+    make_oblique_l_shaped_domain(tria);
+
+  FESystem<dim>   fe(FE_Q<dim>(1), dim);
+  DoFHandler<dim> dofs(tria);
+  dofs.distribute_dofs(fe);
+  MappingQ1<dim>      mapping;
+  LinearVelocity<dim> g;
+
+  // Largest tangential part (I - n n)(u - g) at the vertices of the walls
+  // @p walls, with n the normal of the wall of each face
+  const auto largest_residual = [&](const AffineConstraints<double>    &c,
+                                    const std::set<types::boundary_id> &walls) {
+    Vector<double> values(dofs.n_dofs());
+    values = 7.;
+    c.distribute(values);
+    double residual = 0.;
+    for (const auto &cell : dofs.active_cell_iterators())
+      for (const auto &face : cell->face_iterators())
+        if (face->at_boundary() && walls.count(face->boundary_id()))
+          for (unsigned int v = 0; v < face->n_vertices(); ++v)
+          {
+            Tensor<1, dim> u_minus_g;
+            for (unsigned int d = 0; d < dim; ++d)
+              u_minus_g[d] = values[face->vertex_dof_index(v, d)] -
+                             g.value(face->vertex(v), d);
+            const Tensor<1, dim> &normal = normals[face->boundary_id() - 10];
+            u_minus_g -= (u_minus_g * normal) * normal;
+            residual = std::max(residual, u_minus_g.norm());
+          }
+    return residual;
+  };
+  const auto apply_fix = [&](const std::set<types::boundary_id> &walls,
+                             const bool                          homogeneous,
+                             AffineConstraints<double>          &c) {
+    std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> bcs;
+    for (const auto id : walls)
+    {
+      bcs[id].id   = id;
+      bcs[id].type = BoundaryConditions::FluidBCType::exact_solution;
+      bcs[id].dirichlet_components =
+        BoundaryConditions::DirichletComponents::tangential;
+    }
+    BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+      homogeneous, 0, dim, dofs, mapping, bcs, g, g, c);
+    c.close();
+  };
+  const auto satisfied = [](const double residual) {
+    return residual < 1e-10 ? "satisfied" : "violated";
+  };
+
+  for (const types::boundary_id wall : {10, 11})
+  {
+    AffineConstraints<double> dealii_constraints;
+    VectorTools::compute_nonzero_tangential_flux_constraints(
+      dofs, 0, {wall}, {{wall, &g}}, dealii_constraints, mapping, false);
+    dealii_constraints.close();
+    deallog << dim << "D oblique wall " << wall << " deal.II u x n = g x n "
+            << satisfied(largest_residual(dealii_constraints, {wall}))
+            << std::endl;
+
+    AffineConstraints<double> constraints;
+    apply_fix({wall}, false, constraints);
+    deallog << dim << "D oblique wall " << wall << " fix     u x n = g x n "
+            << satisfied(largest_residual(constraints, {wall})) << std::endl;
+  }
+
+  std::set<types::boundary_id> walls;
+  for (unsigned int d = 0; d < dim; ++d)
+    walls.insert(10 + d);
+  for (const bool homogeneous : {false, true})
+  {
+    AffineConstraints<double> constraints;
+    try
+    {
+      apply_fix(walls, homogeneous, constraints);
+    }
+    catch (const ExceptionBase &e)
+    {
+      deallog << dim << "D oblique all walls throws " << e.get_exc_name()
+              << std::endl;
+      continue;
+    }
+    if (homogeneous)
+    {
+      bool zero = true;
+      for (const auto &line : constraints.get_lines())
+        zero = zero && line.inhomogeneity == 0.;
+      deallog << dim << "D oblique all walls homogeneous inhomogeneities "
+              << (zero ? "zero" : "nonzero") << std::endl;
+    }
+    else
+      deallog << dim << "D oblique all walls fix u x n = g x n "
+              << satisfied(largest_residual(constraints, walls)) << std::endl;
+  }
+}
+
+// Partial Dirichlet conditions ("dirichlet components = normal" or
+// "tangential") of the input_function and exact_solution types, for the
+// velocity and the mesh position, on the oblique wall 10 of the L-shaped
+// domain. The data is the linear g above, parsed from a parameter file for
+// input_function.
+//
+// At each vertex of the wall, after distributing a constant vector:
+//  - normal:     n . (u - g) = 0, with dim - 1 free components.
+//  - tangential: (I - n n)(u - g) = 0, with 1 free component.
+// When homogeneous, all inhomogeneities must vanish. A value other than "all"
+// with another type (no_slip) must be rejected when reading the parameters.
+// "none" adds no velocity constraint, and is rejected for the mesh position.
+template <int dim>
+void check_partial_dirichlet()
+{
+  Triangulation<dim>   tria;
+  const Tensor<1, dim> normal = make_oblique_l_shaped_domain(tria)[0];
+
+  FESystem<dim>   fe(FE_Q<dim>(1), dim);
+  DoFHandler<dim> dofs(tria);
+  dofs.distribute_dofs(fe);
+  MappingQ1<dim>      mapping;
+  LinearVelocity<dim> g;
+
+  // The components of g, for the parameter file
+  const std::array<std::string, 3> expressions = {
+    {"1 + y - .5*x",
+     dim == 2 ? "2 + x - .5*y" : "2 + z - .5*y",
+     "3 + x - .5*z"}};
+
+  for (const bool position : {false, true})
+    for (const std::string type : {"input_function", "exact_solution"})
+      for (const std::string components : {"normal", "tangential"})
+      {
+        std::ostringstream input;
+        input << "set id = 10\n"
+              << "set type = " << type << "\n"
+              << "set dirichlet components = " << components << "\n";
+        for (unsigned int d = 0; d < dim; ++d)
+          input << "subsection " << (position ? "xyz" : "uvw")[d] << "\n"
+                << "  set Function expression = " << expressions[d] << "\n"
+                << "end\n";
+
+        ParameterHandler                                               prm;
+        std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> fluid_bc;
+        std::map<types::boundary_id, BoundaryConditions::PseudosolidBC<dim>>
+          pseudosolid_bc;
+        if (position)
+          pseudosolid_bc[10].declare_parameters(prm);
+        else
+          fluid_bc[10].declare_parameters(prm);
+        prm.parse_input_from_string(input.str());
+        if (position)
+          pseudosolid_bc[10].read_parameters(prm);
+        else
+          fluid_bc[10].read_parameters(prm);
+
+        const auto apply = [&](const bool                 homogeneous,
+                               AffineConstraints<double> &c) {
+          if (position)
+            BoundaryConditions::apply_mesh_position_boundary_conditions<dim>(
+              homogeneous, 0, dim, dofs, mapping, pseudosolid_bc, g, g, c);
+          else
+            BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+              homogeneous, 0, dim, dofs, mapping, fluid_bc, g, g, c);
+          c.close();
+        };
+
+        AffineConstraints<double> constraints;
+        apply(false, constraints);
+        Vector<double> values(dofs.n_dofs());
+        values = 7.;
+        constraints.distribute(values);
+
+        double       residual = 0.;
+        unsigned int min_free = dim, max_free = 0;
+        for (const auto &cell : dofs.active_cell_iterators())
+          for (const auto &face : cell->face_iterators())
+            if (face->at_boundary() && face->boundary_id() == 10)
+              for (unsigned int v = 0; v < face->n_vertices(); ++v)
+              {
+                Tensor<1, dim> u_minus_g;
+                unsigned int   n_free = 0;
+                for (unsigned int d = 0; d < dim; ++d)
+                {
+                  const auto dof = face->vertex_dof_index(v, d);
+                  u_minus_g[d]   = values[dof] - g.value(face->vertex(v), d);
+                  if (!constraints.is_constrained(dof))
+                    ++n_free;
+                }
+                if (components == "normal")
+                  residual = std::max(residual, std::abs(u_minus_g * normal));
+                else
+                  residual = std::max(
+                    residual,
+                    (u_minus_g - (u_minus_g * normal) * normal).norm());
+                min_free = std::min(min_free, n_free);
+                max_free = std::max(max_free, n_free);
+              }
+
+        AffineConstraints<double> homogeneous_constraints;
+        apply(true, homogeneous_constraints);
+        bool zero = true;
+        for (const auto &line : homogeneous_constraints.get_lines())
+          zero = zero && line.inhomogeneity == 0.;
+
+        deallog << dim << "D " << (position ? "position " : "velocity ") << type
+                << " " << components << ": "
+                << (components == "normal" ? "n . (u - g) = 0 " :
+                                             "(I - n n)(u - g) = 0 ")
+                << (residual < 1e-10 ? "satisfied" : "violated")
+                << ", free components " << min_free;
+        if (max_free != min_free)
+          deallog << " to " << max_free;
+        deallog << ", homogeneous inhomogeneities "
+                << (zero ? "zero" : "nonzero") << std::endl;
+      }
+
+  ParameterHandler                 prm;
+  BoundaryConditions::FluidBC<dim> bc;
+  bc.declare_parameters(prm);
+  prm.parse_input_from_string(
+    "set id = 10\nset type = no_slip\nset dirichlet components = normal\n");
+  try
+  {
+    bc.read_parameters(prm);
+    deallog << dim << "D velocity no_slip normal: accepted" << std::endl;
+  }
+  catch (const ExceptionBase &)
+  {
+    deallog << dim << "D velocity no_slip normal: rejected" << std::endl;
+  }
+
+  // Without strong components (none), the velocity is not constrained, and the
+  // mesh position is rejected
+  for (const std::string type : {"input_function", "exact_solution"})
+  {
+    ParameterHandler                                               prm_none;
+    std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> fluid_bc;
+    fluid_bc[10].declare_parameters(prm_none);
+    prm_none.parse_input_from_string("set id = 10\nset type = " + type +
+                                     "\nset dirichlet components = none\n");
+    fluid_bc[10].read_parameters(prm_none);
+
+    AffineConstraints<double> constraints;
+    BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+      false, 0, dim, dofs, mapping, fluid_bc, g, g, constraints);
+    constraints.close();
+    deallog << dim << "D velocity " << type
+            << " none: " << constraints.n_constraints() << " constraints"
+            << std::endl;
+  }
+
+  ParameterHandler                       prm_position;
+  BoundaryConditions::PseudosolidBC<dim> position_bc;
+  position_bc.declare_parameters(prm_position);
+  prm_position.parse_input_from_string(
+    "set id = 10\nset type = input_function\nset dirichlet components = "
+    "none\n");
+  try
+  {
+    position_bc.read_parameters(prm_position);
+    deallog << dim << "D position input_function none: accepted" << std::endl;
+  }
+  catch (const ExceptionBase &)
+  {
+    deallog << dim << "D position input_function none: rejected" << std::endl;
+  }
+}
+
+/**
+ * Check compute_flux_imbalance() in the unit square or cube rotated by 30
+ * degrees, with Q2 velocity:
+ * - the quadratic data g = (x^2, y^2) in 2D, or (x^2, y^2, z^2) in 3D,
+ *   prescribed by its normal component on all walls (exact_solution), is
+ *   interpolated exactly, and its net flux balances the source f_p = div g;
+ * - a uniform inward normal velocity prescribed on the last wall alone, with
+ *   no_slip on the other walls (inflow without outflow) and no source, has a
+ *   flux of a single sign, so that its imbalance and scale are equal in
+ *   magnitude.
+ */
+template <int dim>
+void check_prescribed_flux()
+{
+  using BoundaryConditions::DirichletComponents;
+  using BoundaryConditions::FluidBCType;
+
+  Triangulation<dim> tria;
+  GridGenerator::hyper_cube(tria, 0., 1., /*colorize=*/true);
+  const double   angle = numbers::PI / 6.;
+  Tensor<2, dim> rotation;
+  if constexpr (dim == 2)
+  {
+    GridTools::rotate(angle, tria);
+    rotation = Physics::Transformations::Rotations::rotation_matrix_2d(angle);
+  }
+  else
+  {
+    const Tensor<1, 3> axis = Point<3>(1., 2., 3.) / std::sqrt(14.);
+    GridTools::rotate(axis, angle, tria);
+    rotation =
+      Physics::Transformations::Rotations::rotation_matrix_3d(axis, angle);
+  }
+  tria.refine_global(dim == 2 ? 2 : 1);
+
+  FESystem<dim>   fe(FE_Q<dim>(2), dim);
+  DoFHandler<dim> dofs(tria);
+  dofs.distribute_dofs(fe);
+  const MappingQ1<dim> mapping;
+
+  FunctionParser<dim> quadratic(dim);
+  quadratic.initialize(FunctionParser<dim>::default_variable_names(),
+                       dim == 2 ? "x*x; y*y" : "x*x; y*y; z*z",
+                       {});
+  // Velocity and pressure components, f_p = div g
+  FunctionParser<dim> divergence(dim + 1);
+  divergence.initialize(FunctionParser<dim>::default_variable_names(),
+                        dim == 2 ? "0; 0; 2*x + 2*y" :
+                                   "0; 0; 0; 2*x + 2*y + 2*z",
+                        {});
+  const Functions::ZeroFunction<dim> no_source(dim + 1);
+
+  // Inward normal of the last wall, -R e_{dim-1}. The walls with lower ids
+  // prescribe the shared nodes (the first constraint is kept), so the inflow
+  // velocity vanishes on the other walls.
+  std::vector<double> inward_normal(dim);
+  for (unsigned int d = 0; d < dim; ++d)
+    inward_normal[d] = -rotation[d][dim - 1];
+  const Functions::ConstantFunction<dim> inflow(inward_normal);
+
+  // Return the ratio |imbalance| / scale of the velocity prescribed by
+  // exact_solution data @p g on the last wall, and by @p type on the other
+  // walls, with @p components on all walls and source @p f
+  const auto flux_ratio = [&](const FluidBCType         type,
+                              const DirichletComponents components,
+                              const Function<dim>      &g,
+                              const Function<dim>      &f) {
+    std::map<types::boundary_id, BoundaryConditions::FluidBC<dim>> fluid_bc;
+    for (unsigned int id = 0; id < 2 * dim; ++id)
+    {
+      fluid_bc[id].id = id;
+      fluid_bc[id].type =
+        (id == 2 * dim - 1) ? FluidBCType::exact_solution : type;
+      fluid_bc[id].dirichlet_components = components;
+    }
+
+    AffineConstraints<double> constraints;
+    BoundaryConditions::apply_velocity_boundary_conditions<dim>(
+      false, 0, dim, dofs, mapping, fluid_bc, g, g, constraints);
+    constraints.close();
+
+    const auto [imbalance, scale] =
+      BoundaryConditions::compute_flux_imbalance<dim>(
+        dofs,
+        hp::MappingCollection<dim>(mapping),
+        hp::QCollection<dim>(QGauss<dim>(4)),
+        hp::QCollection<dim - 1>(QGauss<dim - 1>(4)),
+        0,
+        dim,
+        fluid_bc,
+        constraints,
+        f);
+    return std::abs(imbalance) / scale;
+  };
+
+  deallog << dim
+          << "D quadratic data with source div g, normal on all walls: "
+             "imbalance "
+          << (flux_ratio(FluidBCType::exact_solution,
+                         DirichletComponents::normal,
+                         quadratic,
+                         divergence) < 1e-12 ?
+                "zero" :
+                "nonzero")
+          << std::endl;
+  deallog << dim << "D inflow without outflow: |imbalance| / scale = "
+          << format(flux_ratio(FluidBCType::no_slip,
+                               DirichletComponents::all,
+                               inflow,
+                               no_source))
+          << std::endl;
 }
 
 int main(int argc, char **argv)
@@ -663,5 +1193,13 @@ int main(int argc, char **argv)
   compare_dimension<2>();
   compare_dimension<3>();
   compare_redundant_conditions();
+  check_homogeneous<2>();
+  check_homogeneous<3>();
+  check_oblique_tangential<2>();
+  check_oblique_tangential<3>();
+  check_partial_dirichlet<2>();
+  check_partial_dirichlet<3>();
+  check_prescribed_flux<2>();
+  check_prescribed_flux<3>();
   return 0;
 }

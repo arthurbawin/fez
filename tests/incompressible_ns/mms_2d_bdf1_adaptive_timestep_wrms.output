@@ -1,0 +1,268 @@
+Number of MPI processes: 1
+Number of degrees of freedom: 187
+
+Time step 1 - Advancing to t = 0.1 with time step 0.1.
+
+Time step 2 - Advancing to t = 0.2 with time step 0.1.
+Max error for variable velocity is 0.00994175
+Max error for variable pressure is 0.022453
+Weighted rms error is 0.133502
+
+Time step 3 - Advancing to t = 0.3 with time step 0.1.
+Max error for variable velocity is 0.0097925
+Max error for variable pressure is 0.012193
+Weighted rms error is 0.136962
+
+Time step 4 - Advancing to t = 0.543188 with time step 0.243188.
+Max error for variable velocity is 0.055457
+Max error for variable pressure is 0.0832858
+Weighted rms error is 0.827585
+
+Time step 5 - Advancing to t = 0.786376 with time step 0.243188.
+Max error for variable velocity is 0.050379
+Max error for variable pressure is 0.224081
+Weighted rms error is 0.857758
+
+Time step 6 - Advancing to t = 1.02956 with time step 0.243188.
+Max error for variable velocity is 0.0416535
+Max error for variable pressure is 0.282422
+Weighted rms error is 0.875277
+
+Time step 7 - Advancing to t = 1.27275 with time step 0.243188.
+Max error for variable velocity is 0.0504384
+Max error for variable pressure is 0.368683
+Weighted rms error is 0.8641
+
+Time step 8 - Advancing to t = 1.51594 with time step 0.243188.
+Max error for variable velocity is 0.056255
+Max error for variable pressure is 0.454746
+Weighted rms error is 0.825979
+
+Time step 9 - Advancing to t = 1.75913 with time step 0.243188.
+Max error for variable velocity is 0.058761
+Max error for variable pressure is 0.540627
+Weighted rms error is 0.779911
+
+Time step 10 - Advancing to t = 2 with time step 0.240872.
+Max error for variable velocity is 0.0567241
+Max error for variable pressure is 0.614482
+Weighted rms error is 0.782376
+
+Unsteady errors :
+	t	u	p	
++1.000000e-01	+1.791325e-05	+1.050361e-02	
++2.000000e-01	+1.611047e-05	+1.086743e-02	
++3.000000e-01	+1.379725e-05	+1.119698e-02	
++5.431880e-01	+2.144523e-05	+2.842518e-02	
++7.863759e-01	+6.121332e-06	+2.920070e-02	
++1.029564e+00	+1.111791e-05	+2.903930e-02	
++1.272752e+00	+2.656209e-05	+2.796283e-02	
++1.515940e+00	+4.060132e-05	+2.612980e-02	
++1.759128e+00	+5.228633e-05	+2.384813e-02	
++2.000000e+00	+6.029269e-05	+2.139972e-02	
+Number of degrees of freedom: 187
+
+Time step 1 - Advancing to t = 0.05 with time step 0.05.
+
+Time step 2 - Advancing to t = 0.1 with time step 0.05.
+Max error for variable velocity is 0.00249636
+Max error for variable pressure is 0.00905466
+Weighted rms error is 0.0662297
+
+Time step 3 - Advancing to t = 0.15 with time step 0.05.
+Max error for variable velocity is 0.00248699
+Max error for variable pressure is 0.00152215
+Weighted rms error is 0.066903
+
+Time step 4 - Advancing to t = 0.323976 with time step 0.173976.
+Max error for variable velocity is 0.0296813
+Max error for variable pressure is 0.0287708
+Weighted rms error is 0.822376
+
+Time step 5 - Advancing to t = 0.497952 with time step 0.173976.
+Max error for variable velocity is 0.0286208
+Max error for variable pressure is 0.0823003
+Weighted rms error is 0.849689
+
+Time step 6 - Advancing to t = 0.671929 with time step 0.173976.
+Max error for variable velocity is 0.0265251
+Max error for variable pressure is 0.0916042
+Weighted rms error is 0.881996
+
+Time step 7 - Advancing to t = 0.845905 with time step 0.173976.
+Max error for variable velocity is 0.0236285
+Max error for variable pressure is 0.123255
+Weighted rms error is 0.901985
+
+Time step 8 - Advancing to t = 1.01988 with time step 0.173976.
+Max error for variable velocity is 0.0226005
+Max error for variable pressure is 0.154868
+Weighted rms error is 0.906414
+
+Time step 9 - Advancing to t = 1.19386 with time step 0.173976.
+Max error for variable velocity is 0.0257245
+Max error for variable pressure is 0.186444
+Weighted rms error is 0.894227
+
+Time step 10 - Advancing to t = 1.36783 with time step 0.173976.
+Max error for variable velocity is 0.0280719
+Max error for variable pressure is 0.217983
+Weighted rms error is 0.866295
+
+Time step 11 - Advancing to t = 1.54181 with time step 0.173976.
+Max error for variable velocity is 0.0295717
+Max error for variable pressure is 0.249487
+Weighted rms error is 0.828356
+
+Time step 12 - Advancing to t = 1.71579 with time step 0.173976.
+Max error for variable velocity is 0.0301788
+Max error for variable pressure is 0.280959
+Weighted rms error is 0.798143
+
+Time step 13 - Advancing to t = 1.88976 with time step 0.173976.
+Max error for variable velocity is 0.0298747
+Max error for variable pressure is 0.312401
+Weighted rms error is 0.812886
+
+Time step 14 - Advancing to t = 2 with time step 0.110238.
+Max error for variable velocity is 0.0115979
+Max error for variable pressure is 0.141641
+Weighted rms error is 0.341553
+
+Unsteady errors :
+	t	u	p	
++5.000000e-02	+9.129314e-06	+5.189739e-03	
++1.000000e-01	+8.954712e-06	+5.283854e-03	
++1.500000e-01	+8.429951e-06	+5.375791e-03	
++3.239762e-01	+2.378272e-05	+1.946595e-02	
++4.979524e-01	+1.647206e-05	+2.026927e-02	
++6.719286e-01	+8.512020e-06	+2.077472e-02	
++8.459047e-01	+1.939050e-06	+2.094407e-02	
++1.019881e+00	+8.576359e-06	+2.076524e-02	
++1.193857e+00	+1.653734e-05	+2.025097e-02	
++1.367833e+00	+2.407513e-05	+1.943941e-02	
++1.541809e+00	+3.090764e-05	+1.839581e-02	
++1.715786e+00	+3.681714e-05	+1.721524e-02	
++1.889762e+00	+4.162125e-05	+1.602474e-02	
++2.000000e+00	+2.841109e-05	+9.643641e-03	
+Number of degrees of freedom: 187
+
+Time step 1 - Advancing to t = 0.025 with time step 0.025.
+
+Time step 2 - Advancing to t = 0.05 with time step 0.025.
+Max error for variable velocity is 0.000624772
+Max error for variable pressure is 0.00427413
+Weighted rms error is 0.0330132
+
+Time step 3 - Advancing to t = 0.075 with time step 0.025.
+Max error for variable velocity is 0.000624186
+Max error for variable pressure is 0.000189707
+Weighted rms error is 0.0331404
+
+Time step 4 - Advancing to t = 0.198596 with time step 0.123596.
+Max error for variable velocity is 0.0151791
+Max error for variable pressure is 0.0214527
+Weighted rms error is 0.816695
+
+Time step 5 - Advancing to t = 0.322192 with time step 0.123596.
+Max error for variable velocity is 0.0149566
+Max error for variable pressure is 0.0355871
+Weighted rms error is 0.834725
+
+Time step 6 - Advancing to t = 0.445787 with time step 0.123596.
+Max error for variable velocity is 0.0144714
+Max error for variable pressure is 0.0299224
+Weighted rms error is 0.863229
+
+Time step 7 - Advancing to t = 0.569383 with time step 0.123596.
+Max error for variable velocity is 0.0137655
+Max error for variable pressure is 0.0412747
+Weighted rms error is 0.889039
+
+Time step 8 - Advancing to t = 0.692979 with time step 0.123596.
+Max error for variable velocity is 0.0128495
+Max error for variable pressure is 0.0526202
+Weighted rms error is 0.908674
+
+Time step 9 - Advancing to t = 0.816575 with time step 0.123596.
+Max error for variable velocity is 0.0117375
+Max error for variable pressure is 0.0639591
+Weighted rms error is 0.920481
+
+Time step 10 - Advancing to t = 0.940171 with time step 0.123596.
+Max error for variable velocity is 0.011119
+Max error for variable pressure is 0.0752913
+Weighted rms error is 0.923685
+
+Time step 11 - Advancing to t = 1.06377 with time step 0.123596.
+Max error for variable velocity is 0.012322
+Max error for variable pressure is 0.0866167
+Weighted rms error is 0.917966
+
+Time step 12 - Advancing to t = 1.18736 with time step 0.123596.
+Max error for variable velocity is 0.0133371
+Max error for variable pressure is 0.0979354
+Weighted rms error is 0.903395
+
+Time step 13 - Advancing to t = 1.31096 with time step 0.123596.
+Max error for variable velocity is 0.0141486
+Max error for variable pressure is 0.109247
+Weighted rms error is 0.88069
+
+Time step 14 - Advancing to t = 1.43455 with time step 0.123596.
+Max error for variable velocity is 0.0147443
+Max error for variable pressure is 0.120553
+Weighted rms error is 0.85203
+
+Time step 15 - Advancing to t = 1.55815 with time step 0.123596.
+Max error for variable velocity is 0.0151151
+Max error for variable pressure is 0.131853
+Weighted rms error is 0.823143
+
+Time step 16 - Advancing to t = 1.68175 with time step 0.123596.
+Max error for variable velocity is 0.0152553
+Max error for variable pressure is 0.143147
+Weighted rms error is 0.80589
+
+Time step 17 - Advancing to t = 1.80534 with time step 0.123596.
+Max error for variable velocity is 0.0151627
+Max error for variable pressure is 0.154436
+Weighted rms error is 0.816869
+
+Time step 18 - Advancing to t = 1.92894 with time step 0.123596.
+Max error for variable velocity is 0.0148388
+Max error for variable pressure is 0.16572
+Weighted rms error is 0.842983
+
+Time step 19 - Advancing to t = 2 with time step 0.071063.
+Max error for variable velocity is 0.00475596
+Max error for variable pressure is 0.061725
+Weighted rms error is 0.288746
+
+Unsteady errors :
+	t	u	p	
++2.500000e-02	+4.486891e-06	+2.579412e-03	
++5.000000e-02	+4.675860e-06	+2.602526e-03	
++7.500000e-02	+4.569519e-06	+2.626373e-03	
++1.985958e-01	+1.989715e-05	+1.339036e-02	
++3.221916e-01	+1.662086e-05	+1.389095e-02	
++4.457874e-01	+1.283132e-05	+1.430556e-02	
++5.693832e-01	+8.859935e-06	+1.461653e-02	
++6.929790e-01	+4.815046e-06	+1.481200e-02	
++8.165748e-01	+1.436193e-06	+1.488484e-02	
++9.401706e-01	+4.051615e-06	+1.483244e-02	
++1.063766e+00	+8.085309e-06	+1.465667e-02	
++1.187362e+00	+1.208138e-05	+1.436391e-02	
++1.310958e+00	+1.591490e-05	+1.396523e-02	
++1.434554e+00	+1.951477e-05	+1.347659e-02	
++1.558150e+00	+2.282191e-05	+1.291924e-02	
++1.681745e+00	+2.578406e-05	+1.232006e-02	
++1.805341e+00	+2.835511e-05	+1.171183e-02	
++1.928937e+00	+3.049532e-05	+1.113298e-02	
++2.000000e+00	+1.858101e-05	+6.187439e-03	
+
+L2_norm
+n_elm n_dof   dt          u               p        n_steps 
+   32   187 0.1000 6.0293e-05    - 2.9201e-02    -      10 
+   32   187 0.0500 4.1621e-05 1.10 2.0944e-02 0.99      14 
+   32   187 0.0250 3.0495e-05 1.02 1.4885e-02 1.12      19 

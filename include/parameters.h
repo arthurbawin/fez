@@ -100,6 +100,11 @@ namespace Parameters
     std::string  deal_ii_mesh_param;
     unsigned int refinement_level;
 
+    // Rotation of the cube and rectangle presets: angle in degrees, and axis in
+    // 3D (unit vector)
+    double       rotation_angle;
+    Tensor<1, 3> rotation_axis;
+
     // Name of each mesh physical entities
     std::map<types::boundary_id, std::string> id2name;
     std::map<std::string, types::boundary_id> name2id;
@@ -224,6 +229,22 @@ namespace Parameters
           FixedNumber,
           FixedFraction
         } refinement_strategy;
+
+        // Cellwise criterion driving mesh refinement/coarsening
+        enum class ErrorEstimator
+        {
+          /**
+           * Kelly error estimate of the variables for adaptation: measures the
+           * jumps of their gradient across the faces.
+           */
+          kelly,
+
+          /**
+           * Vorticity Indicator within the element: h_K ||curl(u)||_{L2(K)}
+           * For Navier-Stokes solvers only.
+           */
+          vorticity
+        } error_estimator;
 
         // Variables driving mesh refinement/coarsening
         std::vector<SolverInfo::VariableType> variables_for_adaptation;
@@ -368,6 +389,13 @@ namespace Parameters
     {
       // No additional members for now
     } structure_position;
+
+    // For the body-frame solver, write the displacement, velocity,
+    // acceleration and forces of the rigid body.
+    struct RigidBodyMotion : public PostProcessingFile
+    {
+      // No additional members for now
+    } rigid_body_motion;
 
     // Cut structure into slices and compute forces on each individual slice
     // Used e.g. to measure correlation of forces coefficients along cylinder
@@ -653,7 +681,20 @@ namespace Parameters
       unsigned int memory;
     } line_search;
 
-    double reassembly_decrease_tol;
+    struct MatrixReassembly
+    {
+      // Reassemble the matrix if the residual norm decreased by less than this
+      // factor during the last Newton step, in [0, 1)
+      double decrease_tolerance;
+
+      // Reuse the matrix of the previous time step at the first Newton
+      // iteration of a time step (see heuristic in newton_solver.h)
+      bool reuse_across_time_steps;
+
+      // Maximum number of time steps solved with the same matrix when reusing
+      // it across time steps (0: no limit)
+      unsigned int max_time_steps;
+    } matrix_reassembly;
 
     // Options to compare the Jacobian matrix with its finite differences
     // approximation.
@@ -661,6 +702,28 @@ namespace Parameters
     double analytical_jacobian_absolute_tolerance;
     double analytical_jacobian_relative_tolerance;
     bool   write_problematic_elements;
+
+    /**
+     * Finite differences scheme used to approximate the Jacobian matrix.
+     */
+    enum class FiniteDifferenceScheme
+    {
+      /**
+       * First-order forward differences, with a step
+       * h = eps^(1/2) max(1, |u_j|) for dof j, balancing the truncation
+       * (O(h)) and round-off (about 2 eps |R| / h) errors, for an error of
+       * about eps^(1/2) |R|.
+       */
+      forward,
+
+      /**
+       * Second-order centered differences, with a step
+       * h = eps^(1/3) max(1, |u_j|) for dof j, balancing the truncation
+       * (O(h^2)) and round-off errors, for an error of about eps^(2/3) |R|.
+       * This needs twice as many residual evaluations.
+       */
+      centered
+    } finite_difference_scheme;
 
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);
@@ -735,18 +798,113 @@ namespace Parameters
     {
       stationary,
       BDF1,
-      BDF2
+      BDF2,
+      BDF3,
+
+      /**
+       * Semi-implicit (IMEX) variants of BDFk. The terms that the solver
+       * treats explicitly are evaluated with the extrapolation of order k of
+       * the previous solutions to t_{n+1}, and the others with BDFk. For the
+       * incompressible NS solvers (NSSolver and derived), this is the
+       * convective term (u* . grad) u*, with u* = sum_i e_i u^{n-i}. Each time
+       * step is a linear problem whose matrix only depends on the leading BDF
+       * coefficient, so that a constant time step needs a single assembly and
+       * factorization. The time step is limited by a CFL condition.
+       *
+       * The first k steps after the start and after each transfer of the
+       * solutions to another mesh are BDFk steps.
+       */
+      SBDF1,
+      SBDF2,
+      SBDF3
     } scheme;
 
+    // Starting method of the BDF schemes of order k > 1
     enum class BDFStart
     {
+      /**
+       * Order ramps up over the first k - 1 steps (BDF1, then BDF2 for BDF3),
+       * and the first step is computed at t = t0 + rho * dt, with
+       * rho = bdf_starting_step_ratio. For BDF3, for instance:
+       *
+       *   t0       t0 + rho dt          t0 + dt                       t0 + 2 dt
+       *   |--------|--------------------|-----------------------------|
+       *   u^0      u^1                  u^2                           u^3
+       *     BDF1            BDF2                     BDF3
+       *   (rho dt)     ((1 - rho) dt)                (dt)
+       *
+       * The second step completes the time step dt, and the next steps use dt.
+       * BDF2 has the same time steps, with BDF2 from the second step on.
+       *
+       * Cost: 1 additional nonlinear solve at t0 + rho dt, compared with a
+       * uniform grid of step dt.
+       *
+       * Accuracy: with delta = rho * dt, the BDF1 step has a local error
+       * O(delta^2) on the velocity, and the BDF2 step O(dt^3). This keeps
+       * second order for BDF2, but limits BDF3 to second order (with a small
+       * constant for a small ratio).
+       *
+       * The pressure error is linked to the velocity truncation error, so it is
+       * O(delta) at the first step. This affects the interpretation of
+       * convergence results, as an L^p-in-time norm converges at order min(1 +
+       * 1/p, q) for an error confined to the first step, where q is the order
+       * of the remaining steps. This yields e.g. convergence at order 1 in
+       * Linfty norm, 1.5 in L2 and 2 in L1. The Linfty norm penalizes the first
+       * step, and thus assesses the accuracy of the startup mechanism.
+       *
+       * @note With BDF2, the pressure recovers second-order accuracy after the
+       * first step, so using this starting method is generally sufficient. To
+       * have O(delta^2) accuracy or more at the first step, use
+       * BDF1_extrapolated below.
+       */
       BDF1,
-      initial_condition
+
+      /**
+       * The first k - 1 steps have the full time step, and are computed by
+       * Richardson extrapolation of sequences of BDF1 sub-steps. Each starting
+       * step t_n -> t_{n+1} = t_n + dt (t0 -> t1, then t1 -> t2 for BDF3)
+       * solves L + 1 sequences of 1, 2, ..., 2^L BDF1 sub-steps, each sequence
+       * starting from u^n. For L = 2, the first step:
+       *
+       *   t0                           t1 = t0 + dt
+       *   |---------------------------------------|   1 sub-step:  u_dt
+       *   |-------------------|-------------------|   2 sub-steps: u_{dt/2}
+       *   |---------|---------|---------|---------|   4 sub-steps: u_{dt/4}
+       *
+       *   u^1 = (8 u_{dt/4} - 6 u_{dt/2} + u_dt) / 3
+       *
+       * Cost: 2^(L+1) - 1 nonlinear solves per starting step instead of 1, so
+       * (k-1)(2^(L+1) - 1) for the k - 1 starting steps (e.g., 3 for L = 1 and
+       * BDF2, 14 for L = 2 and BDF3).
+       *
+       * Accuracy: With L levels, the starting steps have local errors
+       * O(dt^{L+2}) on the velocity and O(dt^{L+1}) on the pressure: the
+       * default L = k - 1 keeps the order of the scheme for both.
+       */
+      BDF1_extrapolated,
+
+      /**
+       * The first k - 1 steps are set to the exact solution, which keeps the
+       * order of the scheme. Only for manufactured solutions, or with "apply
+       * exact solution" (Debug option).
+       */
+      exact_solution
     } bdfstart;
 
-    // For BDF2 scheme using BDF1 a starting scheme, the BDF1 step is
-    // done with this value times the initial time step.
+    // With the BDF1 starting method, the first (BDF1) step is done with this
+    // value times the initial time step.
     double bdf_starting_step_ratio;
+
+    // With the BDF1_extrapolated starting method, number of levels L of the
+    // Richardson extrapolation (sequences of 1, 2, ..., 2^L sub-steps). 0
+    // selects the order of the BDF scheme minus 1.
+    unsigned int bdf_start_extrapolation_levels;
+
+    // Degree of the polynomial extrapolation of the previous solutions used
+    // as initial guess for the nonlinear solver (0: previous solution), at
+    // most the order of the BDF scheme minus 1 (linear with BDF2, quadratic
+    // with BDF3).
+    unsigned int initial_guess_extrapolation_degree;
 
     struct Adaptation
     {
@@ -764,30 +922,85 @@ namespace Parameters
         CFL
       } strategy;
 
+      // Bounds on the time step, applied in this order (see clamp_timestep()):
+      // the ratio between the next and current time steps is bounded to
+      // [max_timestep_reduction, max_timestep_increase] (and by the stability
+      // limit of the variable-step BDF scheme), then the time step itself to
+      // [min_timestep, max_timestep].
       double max_timestep;
       double min_timestep;
       double max_timestep_increase;
       double max_timestep_reduction;
 
-      // Parameters for adaptation based on BDF truncation error
-      std::map<SolverInfo::VariableType, double> target_error;
-      bool   reject_timestep_with_large_error;
-      double reject_error_factor;
+      // The step size ratio proposed by the strategy is multiplied by this
+      // factor (in (0, 1]), so that the next step aims below the target.
+      double safety_factor;
 
-      // Parameters for adaptation based on CFL
-      double target_cfl;
-      bool   reject_timestep_with_large_cfl;
-      double reject_cfl_factor;
-
-      // FIXME: Both parameters below are currently unused:
-      // required_times because it is tricky to adjust or merge the time steps
-      // to reach the required times without considering corner cases, and
-      // compute_error_on_estimator because we may or may not want to compute
-      // the convergence of the error estimator w.r.t. the true error.
+      // Threshold on increases: an increase is applied only if the ratio
+      // between the next and current time steps is at least
+      // min_timestep_increase, and after at least min_steps_between_increases
+      // steps since the last change. Otherwise the time step is kept. Each
+      // change usually requires a new matrix assembly and factorization.
+      double       min_timestep_increase;
+      unsigned int min_steps_between_increases;
 
       // Required times : the simulation must absolutely go through these
+      // FIXME: Currently unused, because it is tricky to adjust or merge the
+      // time steps to reach the required times without considering corner
+      // cases.
       std::vector<double> required_times;
-      bool                compute_error_on_estimator;
+
+      // Parameters for adaptation based on the BDF truncation error
+      struct BDFTruncationError
+      {
+        // With the max norm, the error of each variable is the maximum of the
+        // estimate over its dofs, compared with target_error for this variable.
+        // With the weighted RMS norm, the error is the rms over the dofs of the
+        // variables in error_variables of e_i / (atol + rtol |u_i|), compared
+        // with 1.
+        enum class ErrorNorm
+        {
+          max,
+          weighted_rms
+        } error_norm;
+
+        // For error_norm = max: target error of each variable. The next time
+        // step is the one for which the most critical variable reaches its
+        // target, with the error behaving as dt^(p+1) for BDF order p. This
+        // error is halved at each step of a time convergence study.
+        std::map<SolverInfo::VariableType, double> target_error;
+
+        // For error_norm = weighted_rms: relative and absolute tolerances
+        // (absolute > 0), and variables included in the norm (all variables of
+        // the solver if empty). The tolerances are halved at each step of a
+        // time convergence study.
+        double                                relative_tolerance;
+        double                                absolute_tolerance;
+        std::vector<SolverInfo::VariableType> error_variables;
+
+        // Reject a time step whose error ratio (error / target_error of a
+        // variable for the max norm, the weighted RMS error for the weighted
+        // RMS norm) exceeds reject_error_factor (> 1). The step is then
+        // retried from the previous solution with a smaller time step, based
+        // on this error. The simulation stops after 5 consecutive rejections.
+        bool   reject_timestep_with_large_error;
+        double reject_error_factor;
+
+        // FIXME: Currently unused, because we may or may not want to compute
+        // the convergence of the error estimator w.r.t. the true error.
+        bool compute_error_on_estimator;
+      } bdf_error;
+
+      // Parameters for adaptation based on CFL: the next time step is the one
+      // for which the maximum CFL number reaches target_cfl. A step is rejected
+      // if its max CFL number exceeds reject_cfl_factor times target_cfl (if
+      // reject_timestep_with_large_cfl), and retried with a smaller time step.
+      struct CFL
+      {
+        double target_cfl;
+        bool   reject_timestep_with_large_cfl;
+        double reject_cfl_factor;
+      } cfl;
     } adaptation;
 
     /**
@@ -801,6 +1014,33 @@ namespace Parameters
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);
     bool is_steady() const { return scheme == Scheme::stationary; }
+
+    // Order of the BDF scheme, which is also its number of previous solutions
+    // (0 if stationary)
+    unsigned int get_bdf_order() const
+    {
+      switch (scheme)
+      {
+        case Scheme::stationary:
+          return 0;
+        case Scheme::BDF1:
+        case Scheme::SBDF1:
+          return 1;
+        case Scheme::BDF2:
+        case Scheme::SBDF2:
+          return 2;
+        case Scheme::BDF3:
+        case Scheme::SBDF3:
+          return 3;
+      }
+      DEAL_II_ASSERT_UNREACHABLE();
+    }
+
+    bool is_semi_implicit() const
+    {
+      return scheme == Scheme::SBDF1 || scheme == Scheme::SBDF2 ||
+             scheme == Scheme::SBDF3;
+    }
   };
 
   struct Stabilization
@@ -811,6 +1051,44 @@ namespace Parameters
     // Enable SUPG stabilization for the tracer equation of the Cahn-Hilliard
     // Navier-Stokes systems
     bool enable_tracer_supg;
+
+    void declare_parameters(ParameterHandler &prm);
+    void read_parameters(ParameterHandler &prm);
+  };
+
+  /**
+   * Formulation of the incompressible Navier-Stokes equations.
+   */
+  struct NavierStokes
+  {
+    /**
+     * Form of the viscous term of the incompressible Navier-Stokes equations
+     * in NSSolver. Both forms are equivalent for a divergence-free velocity,
+     * but differ on the boundaries with a natural condition. The solvers with a
+     * Lagrange multiplier always use the divergence form.
+     *
+     * - laplace: nu grad(u) : grad(v). The natural boundary condition (e.g. on
+     *   outflow boundaries) is (nu grad(u) - p I) n = 0, which is not a
+     *   traction.
+     * - divergence: 2 nu D(u) : D(v), with D(u) the symmetric gradient. The
+     *   natural boundary condition is the traction-free condition
+     *   (2 nu D(u) - p I) n = 0.
+     *
+     * The forces obtained from the residual (reaction forces, Lagrange
+     * multipliers) need the "divergence" formulation to be the physical ones,
+     * but the forces computed by integrating the stress tensor do not depend on
+     * the form.
+     */
+    enum class ViscousTerm
+    {
+      laplace,
+      divergence
+    } viscous_term;
+
+    bool uses_divergence_form() const
+    {
+      return viscous_term == ViscousTerm::divergence;
+    }
 
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);
@@ -862,13 +1140,22 @@ namespace Parameters
 
   struct CheckpointRestart
   {
-    bool enable_checkpoint;
-    // If true, restart simulation from the given checkpoint file
+    bool enable;
+
+    // If true, restart simulation from the checkpoint given by restart_from
     bool restart;
-    // Name of the file to write to/read when checkpointing/restarting resp.
-    std::string filename;
+
+    // Prefix of the checkpoint directories <prefix>_<time step>.chk
+    std::string prefix;
+
+    // Checkpoint directory to restart from, or "latest"
+    std::string restart_from;
+
     // Write checkpoint every N time steps
     unsigned int checkpoint_frequency;
+
+    // Number of checkpoint directories to keep (0 to keep all of them)
+    unsigned int n_checkpoints_to_keep;
 
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);
@@ -893,7 +1180,8 @@ namespace Parameters
     {
       L1,
       L2,
-      Linfty
+      Linfty,
+      final_time
     } time_norm;
 
     // Subtract the mean value from the exact pressure solution.
@@ -981,6 +1269,14 @@ namespace Parameters
     // Initial velocity of the solid
     Tensor<1, dim> initial_velocity;
 
+    // Velocity of the solid along the directions which are not free (all
+    // directions without coupling). Only used by the body-frame solver for now.
+    std::shared_ptr<Functions::ParsedFunction<dim>> prescribed_velocity;
+
+    // Directions along which the solid is free to move with the coupling. The
+    // FSI solvers only support fixing the z direction.
+    std::vector<bool> free_directions;
+
     /**
      * Parameters controlling the rigid body rotation of the solid.
      * Only implemented for the zero-mass model for now.
@@ -993,8 +1289,6 @@ namespace Parameters
       // Fixed center of rotation
       Point<dim> center;
     } rotation;
-
-    bool fix_z_component;
 
     bool compute_error_on_forces;
 
@@ -1011,6 +1305,11 @@ namespace Parameters
       global_position_master_to_global_accumulator = 4,
 
     } coupling;
+
+    FSI()
+      : prescribed_velocity(
+          std::make_shared<Functions::ParsedFunction<dim>>(dim))
+    {}
 
     void declare_parameters(ParameterHandler &prm);
     void read_parameters(ParameterHandler &prm);

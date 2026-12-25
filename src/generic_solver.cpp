@@ -3,6 +3,8 @@
 #include <parameters.h>
 #include <time_handler.h>
 
+#include <filesystem>
+
 template <typename VectorType>
 GenericSolver<VectorType>::GenericSolver(
   const Parameters::Output          &output_param,
@@ -31,6 +33,11 @@ GenericSolver<VectorType>::GenericSolver(
   // Disable timer if needed
   if (!timer_param.enable_timer)
     computing_timer.disable_output();
+
+  // Create the output directory if it does not exist (safe if done
+  // concurrently by all processes)
+  if (!output_param.output_dir.empty())
+    std::filesystem::create_directories(output_param.output_dir);
 
   // Create the nonlinear solver (Newton-Raphson solver)
   nonlinear_solver =
@@ -187,8 +194,8 @@ void GenericSolver<VectorType>::run_convergence_loop()
           handler.write_errors();
         if (mms_param.print_unsteady_errors_to_file)
         {
-          std::ofstream outfile(output_param.output_dir +
-                                mms_param.unsteady_errors_file_prefix + ".txt");
+          std::ofstream outfile(
+            output_param.text_file_name(mms_param.unsteady_errors_file_prefix));
           handler.write_errors(outfile);
         }
       }
@@ -210,9 +217,8 @@ void GenericSolver<VectorType>::run_convergence_loop()
 
           if (mms_param.write_convergence_table_to_file)
           {
-            std::ofstream outfile(output_param.output_dir +
-                                  mms_param.convergence_file_prefix + "_" +
-                                  norm_str + ".txt");
+            std::ofstream outfile(output_param.text_file_name(
+              mms_param.convergence_file_prefix + "_" + norm_str));
             handler.write_rates(outfile);
           }
         }

@@ -172,22 +172,24 @@ void PostProcessingHandler<dim>::write_pvd(const PrefixData &prefix_data) const
       DataOutBase::write_pvd_record(pvd_output, records);
     };
 
+  // Same prefix as the skin vtu files
+  const std::string skin_prefix =
+    output_param.output_prefix + "_" + output_param.skin.output_prefix;
+
   if (prefix_data.is_prerefinement_step)
   {
     if (!prerefinements_pseudotimes_and_names.empty())
       write_record(output_param.output_prefix,
                    prerefinements_pseudotimes_and_names);
     if (!prerefinements_pseudotimes_and_names_skin.empty())
-      write_record(output_param.skin.output_prefix,
-                   prerefinements_pseudotimes_and_names_skin);
+      write_record(skin_prefix, prerefinements_pseudotimes_and_names_skin);
   }
   else
   {
     if (output_param.write_results)
       write_record(output_param.output_prefix, visualization_times_and_names);
     if (output_param.skin.write_results)
-      write_record(output_param.skin.output_prefix,
-                   visualization_times_and_names_skin);
+      write_record(skin_prefix, visualization_times_and_names_skin);
   }
 }
 
@@ -301,7 +303,7 @@ void PostProcessingHandler<dim>::write_table_if_needed(
   if (mpi_rank == 0 &&
       should_output_postprocessing(time_handler, postproc_param))
   {
-    const std::string file_name = table_file_name(file_prefix);
+    const std::string file_name = output_param.text_file_name(file_prefix);
     std::ofstream     outfile(file_name);
     AssertThrow(outfile, ExcFileNotOpen(file_name));
     write_table(key, outfile);

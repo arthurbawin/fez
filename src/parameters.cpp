@@ -400,12 +400,11 @@ namespace Parameters
       prm.declare_entry("output directory",
                         "./",
                         Patterns::FileName(),
-                        "Output directory.");
+                        "Output directory, created if it does not exist.");
       prm.declare_entry("output prefix",
                         "solution",
                         Patterns::FileName(),
-                        "Prefix for the output files, including postprocessing "
-                        "text files.");
+                        "Prefix for the output files.");
       prm.declare_entry(
         "vtu output frequency",
         "1",
@@ -467,8 +466,11 @@ namespace Parameters
   {
     prm.enter_subsection("Output");
     {
-      write_results        = prm.get_bool("write vtu results");
-      output_dir           = prm.get("output directory");
+      write_results = prm.get_bool("write vtu results");
+      output_dir    = prm.get("output directory");
+      // Add trailing slash if needed
+      if (!output_dir.empty() && output_dir.back() != '/')
+        output_dir += '/';
       output_prefix        = prm.get("output prefix");
       vtu_output_frequency = prm.get_integer("vtu output frequency");
       n_vtu_groups         = prm.get_integer("number of vtu groups");
@@ -490,6 +492,11 @@ namespace Parameters
       prm.leave_subsection();
     }
     prm.leave_subsection();
+  }
+
+  std::string Output::text_file_name(const std::string &name) const
+  {
+    return output_dir + output_prefix + "_" + name + ".txt";
   }
 
   void declare_postprocessing_base(ParameterHandler &prm)
@@ -516,8 +523,7 @@ namespace Parameters
     prm.declare_entry("output prefix",
                       "postprocessed_data",
                       Patterns::FileName(),
-                      "Prefix for the postprocessing output files, appended "
-                      "after Output/output prefix and an underscore");
+                      "Prefix for the postprocessing output files");
     prm.declare_entry("precision",
                       "6",
                       Patterns::Integer(1),
@@ -572,8 +578,8 @@ namespace Parameters
           Patterns::List(Patterns::Selection(
             std::string(SolverInfo::variable_names_for_param))),
           "Comma-separated list of finite element variables to integrate over "
-          "the domain. Each variable is written to <Output/output "
-          "prefix>_<field integral/output prefix>_<variable>.txt");
+          "the domain. Each variable is written to <output "
+          "prefix>_field_integral_<variable>.txt");
       }
       prm.leave_subsection();
       prm.enter_subsection("structure position");

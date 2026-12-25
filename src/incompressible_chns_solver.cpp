@@ -275,12 +275,14 @@ void CHNSSolver<dim, with_moving_mesh>::setup_assemblers()
   // Assembly flags are a template parameter, and each combination of the
   // runtime options is mapped to its instantiation.
   const auto setup = [&](auto flags) {
-    Assembly::IncompressibleCHNS::setup_assemblers<dim,
-                                                   ScratchData,
-                                                   CopyData,
-                                                   decltype(flags)::value |
-                                                     moving_mesh_flag>(
-      this->param, *this->ordering, this->coupling_table, assemblers);
+    using Assembly::IncompressibleCHNS::setup_assemblers;
+    constexpr AssemblyFlags f = decltype(flags)::value | moving_mesh_flag;
+    // Use assembler with "lagrange" flag unless reference is requested
+    const auto add =
+      this->param.debug.reference_assemblers ?
+        setup_assemblers<dim, ScratchData, CopyData, f> :
+        setup_assemblers<dim, ScratchData, CopyData, f | lagrange>;
+    add(this->param, *this->ordering, this->coupling_table, assemblers);
   };
 
   const bool supg        = this->param.stabilization.enable_supg;

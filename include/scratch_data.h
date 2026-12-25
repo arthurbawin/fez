@@ -1299,6 +1299,21 @@ namespace NavierStokesScratch
           potential_dofs.push_back(i);
       }
 
+      if (active_fe_index != shape_function_data_fe_index)
+      {
+        // Computing the SUPG cell length and assembling by pairs of scalar
+        // shape functions use the scalar shape functions of a single velocity
+        // component, and thus require the velocity finite element space to be
+        // copies of a scalar element.
+        AssertThrow(
+          velocity_is_copies_of_scalar_element(active_fe_values->get_fe()),
+          ExcMessage("The ScratchData requires a velocity space made of "
+                     "dim copies of the same scalar finite element, e.g., "
+                     "FESystem<dim>(FE_Q<dim>(degree) ^ dim)."));
+        zero_shape_function_data();
+        shape_function_data_fe_index = active_fe_index;
+      }
+
       n_velocity_nodes = velocity_dofs.size() / dim;
       velocity_node_dofs.resize(velocity_dofs.size());
       for (const unsigned int i : velocity_dofs)
@@ -1308,25 +1323,7 @@ namespace NavierStokesScratch
         // within the shape functions of its component.
         const auto [comp, node] =
           active_fe_values->get_fe().system_to_component_index(i);
-        Assert(node < n_velocity_nodes,
-               ExcMessage(
-                 "The velocity components do not all have the same "
-                 "number of shape functions (e.g., u is P1 and v is P2."));
         velocity_node_dofs[node * dim + (comp - u_lower)] = i;
-      }
-
-      if (active_fe_index != shape_function_data_fe_index)
-      {
-        // Computing the SUPG cell length and assembling by pairs of scalar
-        // shape functions use the scalar shape functions of a single velocity
-        // component, and thus require the velocity finite element space to be
-        // copies of a scalar element.
-        Assert(velocity_is_copies_of_scalar_element(active_fe_values->get_fe()),
-               ExcMessage("The ScratchData requires a velocity space made of "
-                          "dim copies of the same scalar finite element, e.g., "
-                          "FESystem<dim>(FE_Q<dim>(degree) ^ dim)."));
-        zero_shape_function_data();
-        shape_function_data_fe_index = active_fe_index;
       }
 
       bdf_c0 = time_handler.bdf_coefficients[0];

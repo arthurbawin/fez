@@ -6,8 +6,13 @@ Please use the tags "Added", "Changed" or "Fixed", depending on the nature of th
 
 ## [0.0.0] 2026-12-25
 
+### Added
+Parameter `Debug/reference assemblers`, to use FE generic (non-lagrange) CHNS assemblers. [#139](https://github.com/arthurbawin/fez/pull/139)
+
 ### Changed
 Prepend post-processing names with `Output/output prefix`, and create output directory if it does not exist. [#130](https://github.com/arthurbawin/fez/pull/130)
+
+Faster assembly of the CHNS matrix: assemble only on coupled dofs and skip uncoupled blocks, use thread-local workspace, optimize for FE which are copies of a scalar space (e.g. Lagrange), assemble velocity-velocity block by nodes. [#139](https://github.com/arthurbawin/fez/pull/139).
 
 ## [0.0.0] 2026-12-24
 

@@ -40,7 +40,18 @@ namespace Assembly
       /**
        * Account for moving mesh contributions (ALE).
        */
-      moving_mesh = 1 << 2
+      moving_mesh = 1 << 2,
+
+      /**
+       * Optimize assembly for primitive velocity shape functions, whose
+       * velocity space is dim copies of the same scalar space (e.g., Lagrange
+       * elements): each shape function is a scalar shape function N times a
+       * unit vector e_c. The momentum equation is then assembled with the
+       * corresponding scalar forms, e.g., phi_u_i . v = N_i v[c_i], instead of
+       * the tensor forms, and its velocity-velocity block by pairs of scalar
+       * shape functions.
+       */
+      lagrange = 1 << 3
     };
 
     // Combine flags as AssemblyFlags
@@ -86,6 +97,7 @@ namespace Assembly
         (assembly_flags & moving_mesh) != 0;
       static constexpr bool with_ale_stabilization =
         with_moving_mesh && (with_stabilization || with_tracer_stabilization);
+      static constexpr bool with_lagrange = (assembly_flags & lagrange) != 0;
 
       const ComponentOrdering &ordering;
     };
@@ -94,6 +106,20 @@ namespace Assembly
      * Assembler for the incompressible CHNS system in the volume.
      *
      * TODO: Add expression of the weak form.
+     *
+     * Without the "lagrange" flag, the matrix is assembled by writing the
+     * momentum equation with the tensor forms of the vector-valued velocity
+     * shape functions, e.g., phi_u_i * v and 2 * eta * sym_grad(phi_u_i) :
+     * sym_grad(phi_u_j), as in the deal.II tutorials. This is very readable,
+     * but not the most efficient, since the shape functions in phi_u_i are
+     * nonzero for only one component, and a lot of trivial zero computations
+     * are thus performed.
+     *
+     * With "lagrange", this property is used to optimize assembly: dot products
+     * and double contractions are rewritten in terms of scalar shape functions,
+     * and the velocity-velocity block is assembled by pairs of scalar shape
+     * functions. This is only possible if the velocity finite element space is
+     * made of dim copies of the same scalar element.
      */
     template <int dim,
               typename ScratchData,

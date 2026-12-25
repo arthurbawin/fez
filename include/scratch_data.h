@@ -368,6 +368,25 @@ namespace NavierStokesScratch
         fe_values[velocity].get_function_values_from_local_dof_values(
           previous_local_dof_values[i], previous_velocity_values[i]);
 
+      // Extrapolated velocity and gradients
+      explicit_convection_step =
+        enable_explicit_convection && time_handler.is_semi_implicit_step();
+      if (explicit_convection_step)
+      {
+        const std::vector<double> e =
+          time_handler.get_extrapolation_coefficients();
+        AssertIndexRange(e.size(), previous_local_dof_values.size() + 1);
+        extrapolated_local_dof_values.assign(dofs_per_cell, 0.);
+        for (unsigned int i = 0; i < e.size(); ++i)
+          for (unsigned int k = 0; k < dofs_per_cell; ++k)
+            extrapolated_local_dof_values[k] +=
+              e[i] * previous_local_dof_values[i][k];
+        fe_values[velocity].get_function_values_from_local_dof_values(
+          extrapolated_local_dof_values, extrapolated_velocity_values);
+        fe_values[velocity].get_function_gradients_from_local_dof_values(
+          extrapolated_local_dof_values, extrapolated_velocity_gradients);
+      }
+
       // Source terms with layout u-v-(w)-p
       evaluate_source_terms(source_terms,
                             SourceTermCache<dim>::moving_mesh,
@@ -478,16 +497,31 @@ namespace NavierStokesScratch
       fe_face_values[velocity].get_function_gradients_from_local_dof_values(
         current_local_dof_values, present_face_velocity_gradients[i_face]);
 
+      const auto &quad_points = fe_face_values.get_quadrature_points();
+
       // Exact solution with layout u-v-(w-)p and its gradient
-      exact_solution.vector_value_list(fe_face_values.get_quadrature_points(),
-                                       exact_solution_full);
-      exact_solution.vector_gradient_list(
-        fe_face_values.get_quadrature_points(), grad_exact_solution_full);
+      exact_solution.vector_value_list(quad_points, exact_solution_full);
+      exact_solution.vector_gradient_list(quad_points,
+                                          grad_exact_solution_full);
+
+      // Imposed (pseudo-)traction
+      const auto &fluid_bc = param.fluid_bc.at(face_boundary_id[i_face]);
+      const Functions::ParsedFunction<dim> *input_traction =
+        (fluid_bc.type == BoundaryConditions::FluidBCType::input_function &&
+         fluid_bc.dirichlet_components !=
+           BoundaryConditions::DirichletComponents::all) ?
+          fluid_bc.traction.get() :
+          nullptr;
 
       for (unsigned int q = 0; q < n_faces_q_points; ++q)
       {
         face_JxW_moving[i_face][q]     = fe_face_values.JxW(q);
         face_normals_moving[i_face][q] = fe_face_values.normal_vector(q);
+
+        if (input_traction)
+          for (unsigned int d = 0; d < dim; ++d)
+            face_input_traction_values[i_face][q][d] =
+              input_traction->value(quad_points[q], d);
 
         present_face_velocity_sym_gradients[i_face][q] =
           symmetrize(present_face_velocity_gradients[i_face][q]);
@@ -607,13 +641,13 @@ namespace NavierStokesScratch
       const auto &bc_heat  = param.heat_bc.at(face_boundary_id[i_face]);
 
       // Imposed pressure if pressure is weakly enforced
-      if (fluid_bc.type == BoundaryConditions::Type::weak_pressure)
+      if (fluid_bc.type == BoundaryConditions::FluidBCType::weak_pressure)
         for (unsigned int q = 0; q < n_faces_q_points; ++q)
           face_input_pressure_values[i_face][q] =
             fluid_bc.p->value(quad_points[q]);
 
       // Imposed heat flux
-      if (bc_heat.type == BoundaryConditions::Type::heat_flux)
+      if (bc_heat.type == BoundaryConditions::HeatBCType::heat_flux)
         for (unsigned int q = 0; q < n_faces_q_points; ++q)
           face_input_heat_flux_values[i_face][q] =
             bc_heat.temperature->value(quad_points[q]);
@@ -1158,6 +1192,10 @@ namespace NavierStokesScratch
                  ExcMessage("The density must be strictly positive to compute "
                             "the kinematic viscosity for SUPG stabilization."));
           const double kinematic_viscosity = dynamic_viscosity[q] / density[q];
+          // The Navier-Stokes loop leaves this buffer at the last quadrature
+          // point. Use the gradients at the current point to compute tau.
+          for (unsigned int k = 0; k < dofs_per_cell; ++k)
+            grad_phi_u_first_component[k] = grad_phi_u[q][k][0];
           tau_supg_velocity[q] = StabilizationTools::compute_tau_supg(
             time_handler,
             dofs_per_cell,
@@ -1428,6 +1466,10 @@ namespace NavierStokesScratch
 
     bool enable_stabilization;
     bool enable_tracer_stabilization;
+    bool enable_explicit_convection;
+
+    // True if enable_explicit_convection and the current step is semi-implicit
+    bool explicit_convection_step = false;
 
   public:
     unsigned int active_fe_index;
@@ -1482,11 +1524,12 @@ namespace NavierStokesScratch
     std::vector<unsigned int> velocity_node_dofs;
 
     /**
-     * Local dof values of the current solution and of the previous solutions
+     * Local dof values of the current, previous and/or extrapolated solutions
      * on the current cell.
      */
     std::vector<double>              current_local_dof_values;
     std::vector<std::vector<double>> previous_local_dof_values;
+    std::vector<double>              extrapolated_local_dof_values;
 
     std::vector<double>                      JxW_moving;
     std::vector<double>                      JxW_fixed;
@@ -1519,6 +1562,10 @@ namespace NavierStokesScratch
     std::vector<double>                      present_pressure_values;
     std::vector<std::vector<Tensor<1, dim>>> previous_velocity_values;
 
+    // Extrapolated velocity and gradients
+    std::vector<Tensor<1, dim>> extrapolated_velocity_values;
+    std::vector<Tensor<2, dim>> extrapolated_velocity_gradients;
+
     // Current values on faces (each face, each quad node)
     std::vector<std::vector<Tensor<1, dim>>> present_face_velocity_values;
     std::vector<std::vector<Tensor<2, dim>>> present_face_velocity_gradients;
@@ -1527,6 +1574,9 @@ namespace NavierStokesScratch
     std::vector<std::vector<double>> present_face_velocity_divergence;
 
     std::vector<std::vector<double>> present_face_pressure_values;
+
+    // Imposed (pseudo-)traction
+    std::vector<std::vector<Tensor<1, dim>>> face_input_traction_values;
 
     // Shape functions in volume (each quad node and each dof)
     std::vector<std::vector<Tensor<1, dim>>>          phi_u;

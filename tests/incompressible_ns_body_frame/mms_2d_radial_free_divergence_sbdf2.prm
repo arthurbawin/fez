@@ -1,0 +1,24 @@
+# Radial kernel manufactured solution for the body-frame solver, with the body
+# free along x and y, on triangles, with the semi-implicit SBDF2 scheme and the
+# divergence viscous term: the parameters of mms_2d_radial_free_divergence.prm,
+# until t = 0.4, so that the steps after the extrapolated starting step and the
+# first BDF2 step are semi-implicit (2 steps at dt = 0.1, 6 at dt = 0.05). The
+# fluid force in the rigid-body equation then includes the explicit convective
+# term.
+
+include mms_2d_radial_common.prm
+
+subsection Time integration
+  set t_end  = 0.4
+  set scheme = SBDF2
+end
+
+subsection Navier Stokes
+  set viscous term = divergence
+end
+
+subsection Exact solution
+  subsection exact pressure
+    set Function constants = Ux=1, Uy=0, ax=0.1, ay=0.2, wx=2, wy=3, mb=1.5707963267948966, cb=0.1, kb=5, Vb=0.7853981633974483, kap=0.8414980322115517, xo=3
+  end
+end

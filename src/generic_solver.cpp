@@ -138,8 +138,13 @@ void GenericSolver<VectorType>::run_convergence_loop()
       time_param.dt *= mms_param.time_step_reduction_factor;
 
       if (time_param.adaptation.enable)
-        for (auto &[variable, error] : time_param.adaptation.target_error)
+      {
+        auto &bdf_error = time_param.adaptation.bdf_error;
+        for (auto &[variable, error] : bdf_error.target_error)
           error /= 2.;
+        bdf_error.relative_tolerance /= 2.;
+        bdf_error.absolute_tolerance /= 2.;
+      }
     }
 
     // If mesh adaptation with a Riemannian metric is enabled, perform the
@@ -405,11 +410,10 @@ bool GenericSolver<VectorType>::should_check_weakly_enforced_velocity(
   // if (param.debug.apply_exact_solution)
   // return false;
 
-  // Do not check if using BDF2 and starting with the initial condition, as it
-  // will generally not respect the no-slip condition.
+  // Same as above (mesh velocity is not exact)
   if (time_handler.is_starting_step() &&
       time_param.bdfstart ==
-        Parameters::TimeIntegration::BDFStart::initial_condition)
+        Parameters::TimeIntegration::BDFStart::exact_solution)
     return false;
 
   // If the simulation was restarted, the first of the previous solutions is

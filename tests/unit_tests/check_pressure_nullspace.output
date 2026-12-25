@@ -1,0 +1,24 @@
+
+DEAL::2D no_slip everywhere: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::2D slip everywhere: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::2D input_function, exact_solution, no_slip, slip: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::2D channel with outflow: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D channel with no_tangential_flow: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D channel with no_tangential_flow_with_weak_pressure: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D channel with weak_pressure: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D channel with none exact_solution: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D channel with dirichlet_pressure: constant pressure admissible no, in kernel no, nullspace no, predicted no
+DEAL::2D periodic in x, no_slip and slip in y: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::2D periodic in x, no_slip and outflow in y: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D periodic in x and y: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::2D channel with normal input_function: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::2D channel with tangential input_function: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D channel with none input_function: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::2D normal exact_solution everywhere: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::3D no_slip everywhere: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::3D slip everywhere: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::3D channel with outflow: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::3D periodic in x, slip in y, no_slip in z: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::3D periodic in x and y, no_slip and no_tangential_flow in z: constant pressure admissible yes, in kernel no, nullspace no, predicted no
+DEAL::3D periodic in x, y and z: constant pressure admissible yes, in kernel yes, nullspace yes, predicted yes
+DEAL::3D channel with tangential input_function: constant pressure admissible yes, in kernel no, nullspace no, predicted no

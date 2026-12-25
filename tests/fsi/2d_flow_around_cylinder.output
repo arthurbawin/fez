@@ -11,8 +11,8 @@ ID 5 -> Domain
 Number of degrees of freedom: 8002
 
 Forces on boundary with id 4 computed with method : lagrange_multiplier
-Fx = 0.000000000000e+00
-Fy = 0.000000000000e+00
+Fx = -0.000000000000e+00
+Fy = -0.000000000000e+00
 
 Mean position (geometric center) on boundary with id 4:
 x = +8.0000000000e+00
@@ -25,69 +25,101 @@ Prescribed displacement        is +0.00000000e+00 +8.88178420e-16
 Max diff between displacements is +8.88178420e-16 +1.77635684e-15
 
 
-Time step 1 - Advancing to t = +1.00000000e-01.
-
-Forces on boundary with id 4 computed with method : lagrange_multiplier
-Fx = 0.000000000000e+00
-Fy = 0.000000000000e+00
-
-Mean position (geometric center) on boundary with id 4:
-x = +8.0000000000e+00
-y = +8.0000000000e+00
-
-Checking consistency between lambda integral and position BC:
-Integral of lambda on cylinder is +0.00000000e+00 +0.00000000e+00
-Prescribed displacement        is +0.00000000e+00 +8.88178420e-16
-                         Ratio is +0.00000000e+00 +0.00000000e+00 (expected: -1.00000000e+00)
-Max diff between displacements is +8.88178420e-16 +1.77635684e-15
-
-
-Time step 2 - Advancing to t = +2.00000000e-01.
+Time step 1 - Advancing to t = +1.00000000e-02.
 Newton iter.  0:          nonlinear residual = +3.69859724e-01
-Newton iter.  1:          nonlinear residual = +9.85012146e-04	(M)
-Newton iter.  2:          nonlinear residual = +1.52170288e-07	(M)
-Newton iter.  3:          nonlinear residual = +1.91524269e-13	(M)
+Newton iter.  1:          nonlinear residual = +2.74880084e-05	(M)
+Newton iter.  2:          nonlinear residual = +7.70401294e-12	(M)
 Stopping because residual is below prescribed tolerance (+1.00e-10)
 
 Forces on boundary with id 4 computed with method : lagrange_multiplier
-Fx = +6.634376445328e-02
-Fy = -1.861048341890e-08
+Fx = +9.998832464852e-03
+Fy = -9.459680111242e-11
 
 Mean position (geometric center) on boundary with id 4:
-x = +8.0663437645e+00
-y = +7.9999999814e+00
+x = +8.0099988325e+00
+y = +7.9999999999e+00
 
 Checking consistency between lambda integral and position BC:
-Integral of lambda on cylinder is -6.63437645e-02 +1.86104834e-08
-Prescribed displacement        is +6.63437645e-02 -1.86104820e-08
+Integral of lambda on cylinder is -9.99883246e-03 +9.45968011e-11
+Prescribed displacement        is +9.99883246e-03 -9.45954426e-11
                          Ratio is -1.00000000e+00 +0.00000000e+00 (expected: -1.00000000e+00)
 Max diff between displacements is +8.88178420e-16 +1.77635684e-15
 
 Checking no-slip enforcement on cylinder:
-||uh - wh||_L2 = +2.34881178e-15
-||uh - wh||_Li = +4.25817219e-14
+||uh - wh||_L2 = +1.16946829e-14
+||uh - wh||_Li = +2.04852395e-13
 
-Time step 3 - Advancing to t = +3.00000000e-01.
-Newton iter.  0:          nonlinear residual = +4.90933918e-01
-Newton iter.  1:          nonlinear residual = +3.21396492e-03	(M)
-Newton iter.  2:          nonlinear residual = +1.56301188e-06	(M)
-Newton iter.  3:          nonlinear residual = +1.02345436e-12	(M)
+Time step 2 - Advancing to t = +1.00000000e-01.
+Newton iter.  0:          nonlinear residual = +7.02657394e-01
+Newton iter.  1:          nonlinear residual = +2.15735960e-03	(M)
+Newton iter.  2:          nonlinear residual = +3.91175026e-07	(M)
+Newton iter.  3:          nonlinear residual = +2.03448937e-13	(M)
 Stopping because residual is below prescribed tolerance (+1.00e-10)
 
 Forces on boundary with id 4 computed with method : lagrange_multiplier
-Fx = +1.539703202064e-01
-Fy = -6.936266806062e-08
+Fx = +9.971687111114e-02
+Fy = -1.638924208494e-08
 
 Mean position (geometric center) on boundary with id 4:
-x = +8.1539703202e+00
-y = +7.9999999306e+00
+x = +8.0997168711e+00
+y = +7.9999999836e+00
 
 Checking consistency between lambda integral and position BC:
-Integral of lambda on cylinder is -1.53970320e-01 +6.93626681e-08
-Prescribed displacement        is +1.53970320e-01 -6.93626649e-08
+Integral of lambda on cylinder is -9.97168711e-02 +1.63892421e-08
+Prescribed displacement        is +9.97168711e-02 -1.63892384e-08
                          Ratio is -1.00000000e+00 +0.00000000e+00 (expected: -1.00000000e+00)
-Max diff between displacements is +0.00000000e+00 +1.77635684e-15
+Max diff between displacements is +1.77635684e-15 +1.77635684e-15
 
 Checking no-slip enforcement on cylinder:
-||uh - wh||_L2 = +2.78243688e-15
-||uh - wh||_Li = +5.40506119e-14
+||uh - wh||_L2 = +1.04305295e-14
+||uh - wh||_Li = +2.08387392e-13
+
+Time step 3 - Advancing to t = +2.00000000e-01.
+Newton iter.  0:          nonlinear residual = +5.62085849e-01
+Newton iter.  1:          nonlinear residual = +4.64274047e-03	(M)
+Newton iter.  2:          nonlinear residual = +3.04803419e-06	(M)
+Newton iter.  3:          nonlinear residual = +3.84168449e-12	(M)
+Stopping because residual is below prescribed tolerance (+1.00e-10)
+
+Forces on boundary with id 4 computed with method : lagrange_multiplier
+Fx = +1.981814186001e-01
+Fy = -7.087205368021e-08
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.1981814186e+00
+y = +7.9999999291e+00
+
+Checking consistency between lambda integral and position BC:
+Integral of lambda on cylinder is -1.98181419e-01 +7.08720537e-08
+Prescribed displacement        is +1.98181419e-01 -7.08720513e-08
+                         Ratio is -1.00000000e+00 +0.00000000e+00 (expected: -1.00000000e+00)
+Max diff between displacements is +2.66453526e-15 +1.77635684e-15
+
+Checking no-slip enforcement on cylinder:
+||uh - wh||_L2 = +2.73502675e-15
+||uh - wh||_Li = +4.80709683e-14
+
+Time step 4 - Advancing to t = +3.00000000e-01.
+Newton iter.  0:          nonlinear residual = +5.45404988e-01
+Newton iter.  1:          nonlinear residual = +6.99741587e-03	(M)
+Newton iter.  2:          nonlinear residual = +7.48539079e-06	(M)
+Newton iter.  3:          nonlinear residual = +2.12229855e-11	(M)
+Stopping because residual is below prescribed tolerance (+1.00e-10)
+
+Forces on boundary with id 4 computed with method : lagrange_multiplier
+Fx = +2.945289755524e-01
+Fy = -1.452152691351e-07
+
+Mean position (geometric center) on boundary with id 4:
+x = +8.2945289756e+00
+y = +7.9999998548e+00
+
+Checking consistency between lambda integral and position BC:
+Integral of lambda on cylinder is -2.94528976e-01 +1.45215269e-07
+Prescribed displacement        is +2.94528976e-01 -1.45215266e-07
+                         Ratio is -1.00000000e+00 -1.00000002e+00 (expected: -1.00000000e+00)
+Max diff between displacements is +2.66453526e-15 +1.77635684e-15
+
+Checking no-slip enforcement on cylinder:
+||uh - wh||_L2 = +2.16751989e-15
+||uh - wh||_Li = +4.45307156e-14

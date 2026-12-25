@@ -143,11 +143,14 @@ void check_case(const Case &test, const bool adaptive)
   time.adaptation.enable = adaptive;
   time.adaptation.strategy =
     Parameters::TimeIntegration::Adaptation::AdaptationStrategy::CFL;
-  time.adaptation.target_cfl             = 1.;
-  time.adaptation.min_timestep           = 1e-6;
-  time.adaptation.max_timestep           = 1.;
-  time.adaptation.max_timestep_increase  = 2.;
-  time.adaptation.max_timestep_reduction = .1;
+  time.adaptation.cfl.target_cfl              = 1.;
+  time.adaptation.min_timestep                = 1e-6;
+  time.adaptation.max_timestep                = 1.;
+  time.adaptation.max_timestep_increase       = 2.;
+  time.adaptation.max_timestep_reduction      = .1;
+  time.adaptation.safety_factor               = 1.;
+  time.adaptation.min_timestep_increase       = 1.;
+  time.adaptation.min_steps_between_increases = 0;
 
   ScalarProblem solver(nonlinear, time, test.residual);
   TimeHandler   handler(time);

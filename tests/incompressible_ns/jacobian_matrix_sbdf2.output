@@ -1,0 +1,16 @@
+Number of MPI processes: 1
+Number of degrees of freedom: 59
+Analytical and finite differences matrices match
+Analytical and finite differences matrices match
+
+L2_norm
+n_elm n_dof   dt        u            p       
+    8    59 0.1000 8.6215e-02 - 3.0351e+00 - 
+
+Linfty_norm
+n_elm n_dof   dt        u            p       
+    8    59 0.1000 1.3268e-01 - 8.6991e+00 - 
+
+H1_seminorm
+n_elm n_dof   dt        u            p       
+    8    59 0.1000 1.1643e+00 - 2.3827e+01 - 

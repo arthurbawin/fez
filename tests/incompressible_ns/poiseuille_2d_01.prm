@@ -1,0 +1,5 @@
+# Poiseuille flow with the Laplacian viscous term and a tangential outlet
+# (v = 0, normal traction -p0): the base parameters of poiseuille_2d_common.prm,
+# unchanged.
+
+include poiseuille_2d_common.prm

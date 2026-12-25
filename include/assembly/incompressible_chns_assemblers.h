@@ -5,9 +5,8 @@
 #include <boundary_conditions.h>
 #include <components_ordering.h>
 #include <deal.II/base/table.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <parameter_reader.h>
-
-#include <type_traits>
 
 namespace Assembly
 {
@@ -55,6 +54,9 @@ namespace Assembly
       lagrange = 1 << 3
     };
 
+    // Combine flags as AssemblyFlags
+    using internal::operator|;
+
     /**
      * Create the volume and relevant boundary assemblers, and store them as
      * unique pointers in @p assemblers.
@@ -62,7 +64,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              bool with_moving_mesh>
+              AssemblyFlags assembly_flags>
     void setup_assemblers(
       const ParameterReader<dim>         &param,
       const ComponentOrdering            &ordering,
@@ -75,7 +77,7 @@ namespace Assembly
      */
     template <typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     class Base : public AssemblerBase<ScratchData, CopyData>
     {
     public:
@@ -122,7 +124,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags = chns>
+              AssemblyFlags assembly_flags>
     class VolumeAssembler : public Base<ScratchData, CopyData, assembly_flags>
     {
       using BaseType = Base<ScratchData, CopyData, assembly_flags>;
@@ -161,7 +163,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              bool with_moving_mesh>
+              AssemblyFlags assembly_flags>
     void setup_assemblers(
       const ParameterReader<dim>         &param,
       const ComponentOrdering            &ordering,
@@ -170,7 +172,8 @@ namespace Assembly
         &assemblers)
     {
       // Perform some static checks where possible:
-      static_assert(with_moving_mesh == ScratchData::enable_pseudo_solid,
+      static_assert(((assembly_flags & moving_mesh) != 0) ==
+                      ScratchData::enable_pseudo_solid,
                     "To enable moving_mesh computations in the CHNS "
                     "assemblers, the provided ScratchData should be "
                     "initialized with a pseudo-solid update flag.");
@@ -178,56 +181,17 @@ namespace Assembly
       using namespace BoundaryConditions;
 
       // There is no traction boundary assembler for the CHNS equations for now
-      AssertThrow(!has_boundary_condition(param.fluid_bc, Type::open_mms),
-                  ExcMessage(
-                    "The open_mms boundary condition is not implemented for "
-                    "the Cahn-Hilliard Navier-Stokes solver."));
+      AssertThrow(!has_partial_dirichlet_condition(param.fluid_bc),
+                  ExcMessage("Partial Dirichlet conditions on the velocity "
+                             "(\"dirichlet components\" normal, tangential or "
+                             "none) are not implemented for the Cahn-Hilliard "
+                             "Navier-Stokes solver."));
 
-      const bool supg        = param.stabilization.enable_supg;
-      const bool tracer_supg = param.stabilization.enable_tracer_supg;
-      constexpr unsigned int moving_mesh_flag =
-        with_moving_mesh ? moving_mesh : chns;
-
-      // Assign the volume assembler with the flags in @p base_flags (an
-      // std::integral_constant), the moving mesh flag and the stabilization
-      // flags enabled in the parameters
-      const auto add_volume_assembler = [&](auto base_flags) {
-        constexpr unsigned int flags =
-          decltype(base_flags)::value | moving_mesh_flag;
-
-        if (supg && tracer_supg)
-          assemblers.emplace_back(
-            std::make_unique<
-              VolumeAssembler<dim,
-                              ScratchData,
-                              CopyData,
-                              flags | stabilization | tracer_stabilization>>(
-              ordering, coupling_table));
-        else if (supg)
-          assemblers.emplace_back(
-            std::make_unique<VolumeAssembler<dim,
-                                             ScratchData,
-                                             CopyData,
-                                             flags | stabilization>>(
-              ordering, coupling_table));
-        else if (tracer_supg)
-          assemblers.emplace_back(
-            std::make_unique<VolumeAssembler<dim,
-                                             ScratchData,
-                                             CopyData,
-                                             flags | tracer_stabilization>>(
-              ordering, coupling_table));
-        else
-          assemblers.emplace_back(
-            std::make_unique<
-              VolumeAssembler<dim, ScratchData, CopyData, flags>>(
-              ordering, coupling_table));
-      };
-
-      if (param.debug.reference_assemblers)
-        add_volume_assembler(std::integral_constant<unsigned int, chns>());
-      else
-        add_volume_assembler(std::integral_constant<unsigned int, lagrange>());
+      // Assign the volume assembler
+      assemblers.emplace_back(
+        std::make_unique<
+          VolumeAssembler<dim, ScratchData, CopyData, assembly_flags>>(
+          ordering, coupling_table));
 
       // Assign the relevant boundary assemblers
       // ...

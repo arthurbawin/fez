@@ -136,6 +136,8 @@ protected:
 
   virtual bool uses_hp_capabilities() const override { return false; };
 
+  virtual bool is_incompressible() const override { return false; }
+
 protected:
   std::unique_ptr<FESystem<dim>> fe;
 

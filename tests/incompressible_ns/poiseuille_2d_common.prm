@@ -1,0 +1,163 @@
+# Base parameters of the Poiseuille flow tests, included by the poiseuille_2d_*
+# tests, which override some entries after the include statement. Not a test on
+# its own (no .output file).
+#
+# Poiseuille flow in the half channel [0, L] x [0, h], L = 2, h = 0.5, with the
+# centerline at y = 0 and the wall at y = h:
+#
+#   u = U (1 - y^2/h^2), v = 0, p = p0 + G (L - x), G = 2 nu U / h^2,
+#
+# with U = 1, nu = 0.1, p0 = 1 (G = 0.8). The exact solution is in the
+# Q2-Q1 space, so the discrete solution is exact up to the solver tolerance.
+#
+# Boundary conditions, mixing strong and weak components:
+# - inlet (x_min): u = U (1 - y^2/h^2), v = 0;
+# - outlet (x_max): v = 0 (tangential), normal traction -p0;
+# - centerline (y_min): v = 0 (normal), zero tangential traction;
+# - wall (y_max): no slip.
+# The outlet sets the pressure level. Exact forces of the fluid on each
+# boundary (rho = 1, mu = 0.1):
+# - inlet (0):      Fx = -(p0 + G L) h = -1.3, Fy = -mu U     = -0.1;
+# - outlet (1):     Fx = p0 h          =  0.5, Fy = mu U      =  0.1;
+# - centerline (2): Fx = 0,                    Fy = -(p0 L + G L^2/2) = -3.6;
+# - wall (3):       Fx = 2 mu U L / h  =  0.8, Fy = p0 L + G L^2/2    =  3.6.
+# These are the same for all the tests including this file.
+#
+# The exact solution is also given as a manufactured solution, with a single
+# convergence step on the same mesh, to compute the errors on all the fields.
+# Its source term is zero: the data of the problem are only the boundary
+# conditions above, which do not use the exact solution.
+
+subsection Dimension
+  set dimension = 2
+end
+
+subsection Timer
+  set enable timer = false
+end
+
+subsection Output
+  set write vtu results = false
+end
+
+subsection Mesh
+  set verbosity              = quiet
+  set dealii preset mesh     = rectangle
+  set dealii mesh parameters = 8, 2 : 0., 0. : 2., 0.5 : true
+  set refinement level       = 1
+end
+
+subsection Time integration
+  set scheme = stationary
+end
+
+subsection Nonlinear solver
+  set tolerance            = 1e-13
+  set divergence_tolerance = 1e+4
+  set max_iterations       = 50
+  set analytic_jacobian    = true
+end
+
+subsection Linear solver
+  subsection main physics
+    set verbosity = quiet
+    set method    = direct_mumps
+  end
+end
+
+subsection FiniteElements
+  set Velocity degree = 2
+  set Pressure degree = 1
+end
+
+subsection Physical properties
+  set number of fluids = 1
+
+  subsection Fluid 0
+    set density             = 1
+    set kinematic viscosity = 0.1
+  end
+end
+
+subsection Initial conditions
+  subsection velocity
+    set Function expression = 0; 0
+  end
+end
+
+subsection Fluid boundary conditions
+  set number                = 4
+  set fix pressure constant = false
+
+  subsection boundary 0
+    set id   = 0
+    set name = x_min
+    set type = input_function
+
+    subsection u
+      set Function expression = 1 - 4*y*y
+    end
+
+    subsection v
+      set Function expression = 0
+    end
+  end
+
+  subsection boundary 1
+    set id                   = 1
+    set name                 = x_max
+    set type                 = input_function
+    set dirichlet components = tangential
+
+    # Normal traction -p0 (outward normal (1, 0)); v = 0 from the default
+    # zero data
+    subsection traction
+      set Function expression = -1; 0
+    end
+  end
+
+  # Symmetry: v = 0 and zero tangential traction from the default zero data
+  subsection boundary 2
+    set id                   = 2
+    set name                 = y_min
+    set type                 = input_function
+    set dirichlet components = normal
+  end
+
+  subsection boundary 3
+    set id   = 3
+    set name = y_max
+    set type = no_slip
+  end
+end
+
+subsection Postprocessing
+  subsection forces computation
+    set verbosity          = verbose
+    set enable             = true
+    set boundary ids       = 0, 1, 2, 3
+    set write results      = false
+    set computation method = stress vector
+    set precision          = 10
+  end
+end
+
+subsection Exact solution
+  subsection exact velocity
+    set Function expression = 1 - 4*y*y; 0
+  end
+
+  subsection exact pressure
+    set Function expression = 1 + 0.8*(2 - x)
+  end
+end
+
+subsection Manufactured solution
+  set enable            = true
+  set type              = space
+  set convergence steps = 1
+
+  subsection Space convergence
+    set norms to compute = L2_norm, Linfty_norm, H1_seminorm
+  end
+end

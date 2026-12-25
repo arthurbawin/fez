@@ -1,6 +1,26 @@
 
 namespace BoundaryConditions
 {
+  template void apply_periodic_boundary_conditions(
+    const DoFHandler<2> &,
+    const std::vector<PeriodicPair> &,
+    AffineConstraints<double> &);
+
+  template void apply_periodic_boundary_conditions(
+    const DoFHandler<3> &,
+    const std::vector<PeriodicPair> &,
+    AffineConstraints<double> &);
+
+  template IndexSet extract_periodic_boundary_dofs(
+    const DoFHandler<2> &,
+    const ComponentMask &,
+    const std::vector<PeriodicPair> &);
+
+  template IndexSet extract_periodic_boundary_dofs(
+    const DoFHandler<3> &,
+    const ComponentMask &,
+    const std::vector<PeriodicPair> &);
+
   template void apply_velocity_boundary_conditions(
     const bool,
     const unsigned int,
@@ -65,11 +85,76 @@ namespace BoundaryConditions
     const Function<3> &,
     AffineConstraints<double> &);
 
+  template void apply_temperature_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<2> &,
+    const Mapping<2> &,
+    const std::map<types::boundary_id, HeatBC<2>> &,
+    const Function<2> &,
+    AffineConstraints<double> &);
+
+  template void apply_temperature_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<3> &,
+    const Mapping<3> &,
+    const std::map<types::boundary_id, HeatBC<3>> &,
+    const Function<3> &,
+    AffineConstraints<double> &);
+
+  template void apply_cahn_hilliard_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<2> &,
+    const Mapping<2> &,
+    const std::map<types::boundary_id, CahnHilliardBC<2>> &,
+    const Function<2> &,
+    AffineConstraints<double> &);
+
+  template void apply_cahn_hilliard_boundary_conditions(
+    const bool,
+    const unsigned int,
+    const unsigned int,
+    const unsigned int,
+    const DoFHandler<3> &,
+    const Mapping<3> &,
+    const std::map<types::boundary_id, CahnHilliardBC<3>> &,
+    const Function<3> &,
+    AffineConstraints<double> &);
+
+  template std::pair<double, double> compute_flux_imbalance(
+    const DoFHandler<2> &,
+    const hp::MappingCollection<2> &,
+    const hp::QCollection<2> &,
+    const hp::QCollection<1> &,
+    const unsigned int,
+    const unsigned int,
+    const std::map<types::boundary_id, FluidBC<2>> &,
+    const AffineConstraints<double> &,
+    const Function<2> &);
+
+  template std::pair<double, double> compute_flux_imbalance(
+    const DoFHandler<3> &,
+    const hp::MappingCollection<3> &,
+    const hp::QCollection<3> &,
+    const hp::QCollection<2> &,
+    const unsigned int,
+    const unsigned int,
+    const std::map<types::boundary_id, FluidBC<3>> &,
+    const AffineConstraints<double> &,
+    const Function<3> &);
+
   template void constrain_pressure_point(const DoFHandler<2> &,
                                          const IndexSet &,
                                          const Mapping<2> &,
                                          const Function<2> &,
                                          const unsigned int,
+                                         const std::vector<PeriodicPair> &,
                                          const bool,
                                          AffineConstraints<double> &,
                                          types::global_dof_index &,
@@ -81,6 +166,7 @@ namespace BoundaryConditions
                                          const Mapping<3> &,
                                          const Function<3> &,
                                          const unsigned int,
+                                         const std::vector<PeriodicPair> &,
                                          const bool,
                                          AffineConstraints<double> &,
                                          types::global_dof_index &,
@@ -95,6 +181,7 @@ namespace BoundaryConditions
     const Mapping<2> &,
     const Quadrature<2> &,
     const unsigned int,
+    const std::vector<PeriodicPair> &,
     types::global_dof_index &,
     std::vector<std::pair<types::global_dof_index, double>> &);
 
@@ -106,6 +193,7 @@ namespace BoundaryConditions
     const Mapping<3> &,
     const Quadrature<3> &,
     const unsigned int,
+    const std::vector<PeriodicPair> &,
     types::global_dof_index &,
     std::vector<std::pair<types::global_dof_index, double>> &);
 

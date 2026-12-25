@@ -1,0 +1,19 @@
+# Radial kernel manufactured solution for the body-frame solver in 3D, with the
+# prescribed body motion
+#
+#      X(t) = (ax sin(wx t), ay sin(wy t), 0), V = X', A = X''.
+#
+# The base parameters of mms_3d_radial_common.prm, without coupling.
+# The rigid-body equation is not solved, so the exact pressure
+# of the free-body tests is one valid choice among others.
+
+include mms_3d_radial_common.prm
+
+subsection FSI
+  set enable coupling = false
+
+  subsection prescribed velocity
+    set Function constants  = ax=0.1, ay=0.2, wx=2, wy=3
+    set Function expression = ax*wx*cos(wx*t); ay*wy*cos(wy*t); 0
+  end
+end

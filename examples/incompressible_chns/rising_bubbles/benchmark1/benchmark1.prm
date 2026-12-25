@@ -149,25 +149,25 @@ subsection Pseudosolid boundary conditions
   subsection boundary 0
     set id   = 0
     set name = x_min
-    set type = no_flux
+    set type = slip
   end
 
   subsection boundary 1
     set id   = 1
     set name = x_max
-    set type = no_flux
+    set type = slip
   end
 
   subsection boundary 2
     set id   = 2
     set name = y_min
-    set type = no_flux
+    set type = slip
   end
 
   subsection boundary 3
     set id   = 3
     set name = y_max
-    set type = no_flux
+    set type = slip
   end
 end
 

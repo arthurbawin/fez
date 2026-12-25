@@ -13,7 +13,7 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     void
     VolumeAssembler<dim, ScratchData, CopyData, assembly_flags>::assemble_rhs(
       const ScratchData &scratch_data,
@@ -26,6 +26,10 @@ namespace Assembly
             "The assemblers for the incompressible Navier-Stokes equations are "
             "set to assemble SUPG-PSPG stabilization terms, but computation of "
             "the required data was not enabled in the provided ScratchData."));
+      if constexpr (BaseType::with_stabilization || BaseType::with_pseudo_solid)
+        Assert(!scratch_data.explicit_convection_step,
+               ExcMessage("Explicit convection is not implemented with "
+                          "stabilization or on moving meshes."));
 
       auto &sd        = scratch_data;
       auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
@@ -58,7 +62,13 @@ namespace Assembly
           const auto &dxdt = sd.present_mesh_velocity_values[q];
           u_conv -= dxdt;
         }
-        const auto u_dot_grad_u_ale = grad_u * u_conv;
+
+        // Convective term: implicit or explicit (extrapolated)
+        const auto u_dot_grad_u_ale = sd.explicit_convection_step ?
+                                        sd.extrapolated_velocity_gradients[q] *
+                                          sd.extrapolated_velocity_values[q] :
+                                        grad_u * u_conv;
+
         const auto to_multiply_by_phi_u_i =
           (dudt + u_dot_grad_u_ale + source_u);
 
@@ -141,11 +151,16 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
+              AssemblyFlags assembly_flags>
     void VolumeAssembler<dim, ScratchData, CopyData, assembly_flags>::
       assemble_matrix(const ScratchData &scratch_data,
                       CopyData          &copy_data) const
     {
+      if constexpr (BaseType::with_stabilization || BaseType::with_pseudo_solid)
+        Assert(!scratch_data.explicit_convection_step,
+               ExcMessage("Explicit convection is not implemented with "
+                          "stabilization or on moving meshes."));
+
       auto &sd           = scratch_data;
       auto &local_matrix = copy_data.local_matrix(sd.active_fe_index);
 
@@ -257,7 +272,9 @@ namespace Assembly
           const auto &grad_phi_u_j = grad_phi_u[j];
 
           to_multiply_by_phi_u_i_momentum[j] =
-            bdf_c0 * phi_u_j + grad_phi_u_j * u_conv + grad_u * phi_u_j;
+            sd.explicit_convection_step ?
+              bdf_c0 * phi_u_j :
+              bdf_c0 * phi_u_j + grad_phi_u_j * u_conv + grad_u * phi_u_j;
 
           if constexpr (BaseType::with_stabilization)
           {
@@ -473,12 +490,16 @@ namespace Assembly
     template <int dim,
               typename ScratchData,
               typename CopyData,
-              unsigned int assembly_flags>
-    void MMSTractionAssembler<dim, ScratchData, CopyData, assembly_flags>::
-      assemble_rhs(const ScratchData &scratch_data, CopyData &copy_data) const
+              AssemblyFlags assembly_flags>
+    void
+    TractionAssembler<dim, ScratchData, CopyData, assembly_flags>::assemble_rhs(
+      const ScratchData &scratch_data,
+      CopyData          &copy_data) const
     {
       if (!copy_data.cell_is_at_boundary)
         return;
+
+      using namespace BoundaryConditions;
 
       auto &sd = scratch_data;
 
@@ -487,19 +508,25 @@ namespace Assembly
         {
           const auto &fluid_bc = param.fluid_bc.at(sd.face_boundary_id[i_face]);
 
-          // Traction/open boundary condition with prescribed manufactured
-          // solution
-          if (fluid_bc.type == BoundaryConditions::Type::open_mms)
+          // Traction prescribed on the free components of a partial Dirichlet
+          // condition
+          if (fluid_bc.dirichlet_components == DirichletComponents::all)
+            continue;
+
+          auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
+
+          const double nu = sd.kinematic_viscosity;
+
+          for (unsigned int q = 0; q < sd.n_faces_q_points; ++q)
           {
-            auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
+            const double face_JxW_moving = sd.face_JxW_moving[i_face][q];
+            const auto  &n               = sd.face_normals_moving[i_face][q];
 
-            const double nu = sd.kinematic_viscosity;
-
-            for (unsigned int q = 0; q < sd.n_faces_q_points; ++q)
+            Tensor<1, dim> sigma_dot_n;
+            if (fluid_bc.type == FluidBCType::input_function)
+              sigma_dot_n = sd.face_input_traction_values[i_face][q];
+            else
             {
-              const double face_JxW_moving = sd.face_JxW_moving[i_face][q];
-              const auto  &n               = sd.face_normals_moving[i_face][q];
-
               const auto &grad_u_exact =
                 sd.exact_face_velocity_gradients[i_face][q];
               const double p_exact = sd.exact_face_pressure_values[i_face][q];
@@ -510,7 +537,7 @@ namespace Assembly
                * boundary condition, not a traction, involving only grad_u_exact
                * and not the symmetric gradient.
                */
-              auto sigma_dot_n = -p_exact * n + nu * grad_u_exact * n;
+              sigma_dot_n = -p_exact * n + nu * grad_u_exact * n;
 
               if constexpr (BaseType::with_divergence_form)
                 /*
@@ -519,12 +546,17 @@ namespace Assembly
                  * traction boundary condition).
                  */
                 sigma_dot_n += nu * transpose(grad_u_exact) * n;
-
-              const auto &phi_u = sd.phi_u_face[i_face][q];
-
-              for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
-                local_rhs(i) -= -phi_u[i] * sigma_dot_n * face_JxW_moving;
             }
+
+            sigma_dot_n =
+              project_onto_free_components(fluid_bc.dirichlet_components,
+                                           n,
+                                           sigma_dot_n);
+
+            const auto &phi_u = sd.phi_u_face[i_face][q];
+
+            for (unsigned int i = 0; i < sd.dofs_per_cell; ++i)
+              local_rhs(i) -= -phi_u[i] * sigma_dot_n * face_JxW_moving;
           }
         }
     }

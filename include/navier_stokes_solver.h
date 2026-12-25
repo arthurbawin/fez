@@ -7,6 +7,7 @@
 #include <deal.II/base/utilities.h>
 #include <deal.II/distributed/tria_base.h>
 #include <deal.II/dofs/dof_handler.h>
+#include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_simplex_p.h>
 #include <deal.II/fe/fe_system.h>
 #include <deal.II/fe/mapping_fe.h>
@@ -108,6 +109,21 @@ public:
   virtual void reset_solver_specific_data() {}
 
   /**
+   * Check the parameters whose validity depends on the derived solver. These
+   * checks call virtual functions of the derived solver, so they cannot be done
+   * in the base class constructor.
+   */
+  void check_solver_parameters() const;
+
+  /**
+   * For incompressible solvers, check in debug if the velocity prescribed on
+   * the boundary has a net flux that differs from the integral of the mass
+   * source while the pressure is only defined up to a constant, which violates
+   * the incompressibility constraints.
+   */
+  void check_boundary_flux_compatibility() const;
+
+  /**
    * Initialize data requiring information from the derived solver, such as the
    * names of the model variables in addition to velocity, pressure and mesh
    * position. These data cannot be initialized in the base class constructor,
@@ -162,6 +178,25 @@ public:
    * this function does nothing and must be overriden if needed.
    */
   virtual void set_solver_specific_time() {}
+
+  /**
+   * Compute and return the auxiliary state at the current time step, computed
+   * from the present solution and previous_auxiliary_states.
+   *
+   * An auxiliary state is a vector of additional variables solved for by a
+   * derived solver, outside of the main dof_handler. This can be used to
+   * enforce an additional set of algebraic equations, such as the rigid body
+   * equations in the body frame NS solver. By default, there is no auxiliary
+   * state.
+   */
+  virtual std::vector<double> compute_auxiliary_state() const;
+
+  /**
+   * Return the auxiliary state at the current time step: this is either
+   * compute_auxiliary_state() above during regular time steps, or the stored
+   * extrapolated state during starting steps.
+   */
+  std::vector<double> get_current_auxiliary_state() const;
 
   /**
    * Distribute (number) the degrees of freedom and allocate the parallel matrix
@@ -252,6 +287,24 @@ public:
                                        AffineConstraints<double> &constraints);
 
   /**
+   * Add the pressure constraints to @p constraints (e.g., pinning, zero mean).
+   */
+  void apply_pressure_constraints(const bool                 homogeneous,
+                                  AffineConstraints<double> &constraints);
+
+  /**
+   * Close @p constraints.
+   *
+   * The zero-mean pressure constraint involves all the pressure dofs, which are
+   * added to the locally relevant dofs, but the constraints of a pressure dof
+   * (e.g., periodicity or hanging nodes) are only created on the processes
+   * owning or ghosting it. This function calls make_consistent_in_parallel() to
+   * exchange constraints between the processes, so that close() resolves its
+   * chains as in serial.
+   */
+  void close_constraints(AffineConstraints<double> &constraints) const;
+
+  /**
    * Create the homogeneous boundary conditions.
    */
   virtual void create_zero_constraints();
@@ -285,6 +338,36 @@ public:
    * time has been updated.
    */
   void update_boundary_conditions();
+
+  /**
+   * Set present_solution and evaluation_point as the extrapolated solution
+   * in time from previous solutions. If the nonlinear problem is regular
+   * enough, this typically yields a reduced first residual and reduces the
+   * number of nonlinear iterations per time step.
+   *
+   * The extrapolation weights sum to 1, so that the extrapolation satisfies
+   * the time-independent affine constraints of the previous solutions.
+   */
+  void set_extrapolated_initial_guess();
+
+  /**
+   * Compute a starting step by Richardson extrapolation of BDF1 sub-steps.
+   *
+   * A BDF scheme of order k needs starting values accurate to O(dt^k) to keep
+   * its order, which a BDF1 step of size dt (local error O(dt^2)) does not
+   * provide if k > 2. This function evaluates u^{n+1} as the combination
+   *
+   *   u^{n+1} = sum_{j=0}^{L} w_j u_{dt/2^j},
+   *
+   * where u_{dt/m} is the approximation of u(t_{n+1}) obtained with m sub-steps
+   * of size dt/m. The extrapolation weights w_j are chosen to yield a local
+   * error on the velocity O(dt^{L+2}), for instance, u^{n+1} = 2 u_{dt/2} -
+   * u_dt for L = 1, and (8 u_{dt/4} - 6 u_{dt/2} + u_dt) / 3 for L = 2.
+   *
+   * The auxiliary states follow the sub-steps and are combined as the
+   * solutions.
+   */
+  void solve_extrapolated_starting_step();
 
   /**
    * Create the matrix sparsity pattern, given the finite element spaces and
@@ -476,12 +559,11 @@ public:
    * Write the current state of the simulation to binary save files, in
    * the checkpoint directory of the current time step (see CheckpointTools).
    * This method and the restart() are based on deal.II's step 83. The written
-   * data are the mesh, the current and previous solutions, the content of the
-   * time and postprocessing handlers. The checkpoint is written after the
-   * solution of the current time step was postprocessed. All other data
-   * (dof_handler, finite element spaces, constraints, etc.) can be recomputed
-   * when the simulation restarts. See also step 83 for a discussion on this
-   * topic.
+   * data are the mesh, the current and previous solutions, the previous
+   * auxiliary states, the content of the time and postprocessing handlers. All
+   * other data (dof_handler, finite element spaces, constraints, etc.) can be
+   * recomputed when the simulation restarts. The checkpoint is written after
+   * the solution of the current time step was postprocessed.
    */
   void checkpoint();
 
@@ -493,17 +575,16 @@ public:
   void restart();
 
   /**
-   * Save the present and previous solution vectors to an archive. Only the
-   * state owned by this class is serialized here: checkpoint() and restart()
-   * combine it with the triangulation and the time and postprocessing
-   * handlers, which are serialized separately.
+   * Save the present and previous solution vectors, and the previous auxiliary
+   * states to an archive. Only the state owned by this class is serialized
+   * here: checkpoint() and restart() combine it with the triangulation and the
+   * time and postprocessing handlers, which are serialized separately.
    */
   template <class Archive>
   void save(Archive &ar, const unsigned int version) const;
 
   /**
-   * Load the present and previous solution vectors from an archive written by
-   * save().
+   * Load solver data from an archive written by save().
    */
   template <class Archive>
   void load(Archive &ar, const unsigned int version);
@@ -562,6 +643,22 @@ protected:
    * Return true if this solver uses hp capabilities
    */
   virtual bool uses_hp_capabilities() const = 0;
+
+  /**
+   * Return true if this solver implements the semi-implicit schemes SBDFk,
+   * i.e., if it defines terms that it treats explicitly.
+   */
+  virtual bool supports_semi_implicit_schemes() const;
+
+  /**
+   * Return true if this solver models an incompressible flow, true by default.
+   */
+  virtual bool is_incompressible() const;
+
+  /**
+   * Return true if the pressure is only defined up to a constant.
+   */
+  bool pressure_has_nullspace() const;
 
   /**
    * Return the finite element collection used by this solver.
@@ -651,6 +748,17 @@ protected:
   LA::ParVectorType              *present_solution;
   std::vector<LA::ParVectorType> *previous_solutions;
 
+  /**
+   * Auxiliary state of the derived solver at the previous time steps, for
+   * unknowns stored outside the solution vectors, e.g., the displacement of a
+   * rigid body. Empty if the derived solver has no auxiliary state, and rotated
+   * and checkpointed alongside previous_solutions.
+   */
+  std::vector<std::vector<double>> previous_auxiliary_states;
+
+  // Auxiliary state of the starting step of an extrapolated start
+  std::vector<double> extrapolated_auxiliary_state;
+
   std::shared_ptr<Function<dim>> source_terms;
   std::shared_ptr<Function<dim>> exact_solution;
 
@@ -685,10 +793,17 @@ protected:
 /* ---------------- template and inline functions ----------------- */
 
 template <int dim, bool with_moving_mesh>
+std::vector<double>
+NavierStokesSolver<dim, with_moving_mesh>::compute_auxiliary_state() const
+{
+  return {};
+}
+
+template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::set_active_fe_indices()
 {
   AssertThrow(false, ExcPureFunctionCalled());
-};
+}
 
 template <int dim, bool with_moving_mesh>
 AffineConstraints<double> &
@@ -701,7 +816,7 @@ template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::solve_linear_system_iterative()
 {
   AssertThrow(false, ExcPureFunctionCalled());
-};
+}
 
 template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::write_postprocessing_table(
@@ -752,12 +867,34 @@ ComponentMask NavierStokesSolver<dim, with_moving_mesh>::get_component_mask(
 }
 
 template <int dim, bool with_moving_mesh>
+bool NavierStokesSolver<dim, with_moving_mesh>::supports_semi_implicit_schemes()
+  const
+{
+  return false;
+}
+
+template <int dim, bool with_moving_mesh>
+bool NavierStokesSolver<dim, with_moving_mesh>::is_incompressible() const
+{
+  return true;
+}
+
+template <int dim, bool with_moving_mesh>
+bool NavierStokesSolver<dim, with_moving_mesh>::pressure_has_nullspace() const
+{
+  return is_incompressible() &&
+         BoundaryConditions::pressure_is_defined_up_to_a_constant(
+           param.fluid_bc) &&
+         !param.mms.set_field_as_solution.at("pressure");
+}
+
+template <int dim, bool with_moving_mesh>
 const hp::FECollection<dim> *
 NavierStokesSolver<dim, with_moving_mesh>::get_fe_collection() const
 {
   AssertThrow(false, ExcPureFunctionCalled());
   return nullptr;
-};
+}
 
 template <int dim, bool with_moving_mesh>
 const hp::MappingCollection<dim> *

@@ -123,7 +123,7 @@ NSSolverLambda<dim>::NSSolverLambda(const ParameterReader<dim> &param)
   // Set the boundary id on which a weak no slip boundary condition is applied.
   unsigned int n_weak_bc = 0;
   for (const auto &[id, bc] : param.fluid_bc)
-    if (bc.type == BoundaryConditions::Type::weak_no_slip)
+    if (bc.type == BoundaryConditions::FluidBCType::weak_no_slip)
     {
       weak_no_slip_boundary_id = bc.id;
       n_weak_bc++;

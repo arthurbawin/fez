@@ -1,6 +1,7 @@
 
 #include <assembly/elasticity_assemblers.h>
 #include <assembly/incompressible_chns_assemblers.h>
+#include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <deal.II/base/multithread_info.h>
 #include <deal.II/base/work_stream.h>
@@ -266,10 +267,33 @@ void CHNSSolver<dim, with_moving_mesh>::setup_assemblers()
 {
   assemblers.clear();
 
-  // CHNS assemblers
-  Assembly::IncompressibleCHNS::
-    setup_assemblers<dim, ScratchData, CopyData, with_moving_mesh>(
+  using namespace Assembly::IncompressibleCHNS;
+
+  constexpr AssemblyFlags moving_mesh_flag =
+    with_moving_mesh ? moving_mesh : chns;
+
+  // Assembly flags are a template parameter, and each combination of the
+  // runtime options is mapped to its instantiation.
+  const auto setup = [&](auto flags) {
+    Assembly::IncompressibleCHNS::setup_assemblers<dim,
+                                                   ScratchData,
+                                                   CopyData,
+                                                   decltype(flags)::value |
+                                                     moving_mesh_flag>(
       this->param, *this->ordering, this->coupling_table, assemblers);
+  };
+
+  const bool supg        = this->param.stabilization.enable_supg;
+  const bool tracer_supg = this->param.stabilization.enable_tracer_supg;
+
+  if (supg && tracer_supg)
+    setup(Assembly::Flags<stabilization | tracer_stabilization>());
+  else if (supg)
+    setup(Assembly::Flags<stabilization>());
+  else if (tracer_supg)
+    setup(Assembly::Flags<tracer_stabilization>());
+  else
+    setup(Assembly::Flags<chns>());
 
   // Elasticity
   if constexpr (with_moving_mesh)
@@ -281,56 +305,32 @@ template <int dim, bool with_moving_mesh>
 void CHNSSolver<dim,
                 with_moving_mesh>::create_solver_specific_zero_constraints()
 {
-  for (const auto &[id, bc] : this->param.cahn_hilliard_bc)
-  {
-    /**
-     * Apply manufactured solution for both tracer and potential
-     */
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms)
-    {
-      VectorTools::interpolate_boundary_values(*this->moving_mapping,
-                                               *this->dof_handler,
-                                               id,
-                                               Functions::ZeroFunction<dim>(
-                                                 this->ordering->n_components),
-                                               this->zero_constraints,
-                                               tracer_mask);
-      VectorTools::interpolate_boundary_values(*this->moving_mapping,
-                                               *this->dof_handler,
-                                               id,
-                                               Functions::ZeroFunction<dim>(
-                                                 this->ordering->n_components),
-                                               this->zero_constraints,
-                                               potential_mask);
-    }
-  }
+  BoundaryConditions::apply_cahn_hilliard_boundary_conditions(
+    true,
+    this->ordering->phi_lower,
+    this->ordering->mu_lower,
+    this->ordering->n_components,
+    *this->dof_handler,
+    *this->moving_mapping,
+    this->param.cahn_hilliard_bc,
+    *this->exact_solution,
+    this->zero_constraints);
 }
 
 template <int dim, bool with_moving_mesh>
 void CHNSSolver<dim,
                 with_moving_mesh>::create_solver_specific_nonzero_constraints()
 {
-  for (const auto &[id, bc] : this->param.cahn_hilliard_bc)
-  {
-    /**
-     * Apply manufactured solution for both tracer and potential
-     */
-    if (bc.type == BoundaryConditions::Type::dirichlet_mms)
-    {
-      VectorTools::interpolate_boundary_values(*this->moving_mapping,
-                                               *this->dof_handler,
-                                               id,
-                                               *this->exact_solution,
-                                               this->nonzero_constraints,
-                                               tracer_mask);
-      VectorTools::interpolate_boundary_values(*this->moving_mapping,
-                                               *this->dof_handler,
-                                               id,
-                                               *this->exact_solution,
-                                               this->nonzero_constraints,
-                                               potential_mask);
-    }
-  }
+  BoundaryConditions::apply_cahn_hilliard_boundary_conditions(
+    false,
+    this->ordering->phi_lower,
+    this->ordering->mu_lower,
+    this->ordering->n_components,
+    *this->dof_handler,
+    *this->moving_mapping,
+    this->param.cahn_hilliard_bc,
+    *this->exact_solution,
+    this->nonzero_constraints);
 }
 
 template <int dim, bool with_moving_mesh>

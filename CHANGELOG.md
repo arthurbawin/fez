@@ -4,15 +4,111 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
-## [0.0.0] 2026-12-06
+## [Unreleased]
 
 ### Changed
-Faster assembly of the CHNS matrix, with unchanged results up to round-off [#NNN](https://github.com/arthurbawin/fez/pull/NNN):
+Faster assembly of the CHNS matrix, with unchanged results up to round-off [#139](https://github.com/arthurbawin/fez/pull/139):
 - The local matrix is assembled one equation at a time: the rows of each equation loop over the columns of each variable separately, which skips the blocks of uncoupled variables. The quantities that only depend on the column are computed once per quadrature point, in a thread-local workspace.
 - For a velocity space made of `dim` copies of the same scalar element (e.g., Lagrange elements), the momentum equation is assembled with scalar forms instead of tensor forms, and its velocity-velocity block by pairs of scalar shape functions.
 
 ### Added
-New parameter `reference assemblers` in the `Debug` subsection (false by default), to assemble the CHNS matrix with its reference implementation, written with the tensor forms, instead of the optimized one. Duplicated CHNS tests (`*_reference_assemblers`) check that both give the same results. [#NNN](https://github.com/arthurbawin/fez/pull/NNN)
+New parameter `reference assemblers` in the `Debug` subsection (false by default), to assemble the CHNS matrix with its reference implementation, written with the tensor forms, instead of the optimized one. Duplicated CHNS tests (`*_reference_assemblers`) check that both give the same results. [#139](https://github.com/arthurbawin/fez/pull/139)
+
+## [0.0.0] 2026-12-24
+
+### Changed
+Refactor the handling of boundary conditions, part 3: partial Dirichlet conditions on the velocity and mesh position, weak traction on the free velocity components, deal.II override for tangential flux constraints, flux constraints added one boundary at a time, remove `exact_normal_tangential`, `open_mms` and `pressure_mms`, reject traction data that is not used, debug check of the net flux of the prescribed velocity when the pressure is defined up to a constant. [#159](https://github.com/arthurbawin/fez/pull/159)
+
+### Fixed
+Homogeneous flux constraints (Newton corrections) of the mesh position `slip` and `exact_slip` boundary conditions now have zero inhomogeneities. [#159](https://github.com/arthurbawin/fez/pull/159)
+
+## [0.0.0] 2026-12-23
+
+### Added
+Add regression tests for ScalarFunctionFromComponents. [#124](https://github.com/arthurbawin/fez/pull/124)
+
+Refactor the handling of boundary conditions, part 2: pressure nullspace check for incompressible solvers, refactor BC classes as in deal.II, common functions for temperature and Cahn-Hilliard boundary conditions, pressure constraints grouped in apply_pressure_constraints(), use switch in apply_*_boundary_conditions(), group BC parameter checks. [#156](https://github.com/arthurbawin/fez/pull/156)
+
+Refactor the handling of boundary conditions, part 1: split boundary_conditions.h into boundary_condition_tools.h, use one BC type enumeration per physics type, rename and group the MMS BC types. [#155](https://github.com/arthurbawin/fez/pull/155)
+
+Return 0 in ScalarFunctionFromComponents instead of throwing for remaining components. [#156](https://github.com/arthurbawin/fez/pull/156)
+
+## [0.0.0] 2026-12-22
+
+### Added
+Periodic boundary conditions on fixed meshes. [#154](https://github.com/arthurbawin/fez/pull/154)
+
+### Fixed
+Boundary conditions of boundary 0 no longer constrain the outer faces of the ghost layer on fully distributed triangulations. [#154](https://github.com/arthurbawin/fez/pull/154)
+
+## [0.0.0] 2026-12-21
+
+### Added
+Test restarting an unsteady simulation from a stationary checkpoint (fixed in #146). [#118](https://github.com/arthurbawin/fez/pull/118)
+
+Semi-implicit time integration schemes `SBDFk` for k = 1, 2, 3. Only applied in IncompressibleNSAssemblers for now (NSSolver, NSSolverLambda). [#153](https://github.com/arthurbawin/fez/pull/153)
+
+### Fixed
+Fix the BDF coefficients of the first step after restarting with a different time step, without time step adaptation. [#132](https://github.com/arthurbawin/fez/pull/132)
+
+### Fixed
+Fix SUPG/PSPG parameter computation for CHNS in 2D. [#131](https://github.com/arthurbawin/fez/pull/131)
+
+## [0.0.0] 2026-12-20
+
+### Added
+Incompressible Navier-Stokes solver with a solid body, solve in the frame of the body (`incompressible_ns_body_frame`, `NSSolverBodyFrame`). New `Postprocessing/rigid body motion`, and preset manufactured solution `body frame radial kernel`. Checkpoint for auxiliary states, which invalidates previous checkpoints. [#150](https://github.com/arthurbawin/fez/pull/150)
+
+### Fixed
+Attach manifolds to preset meshes when restarting from checkpoint, as they are not saved with the triangulation. Fix transfinite manifolds of preset meshes with fully distributed triangulations. [#151](https://github.com/arthurbawin/fez/pull/151)
+
+Fix transfinite manifolds on p::f triangulations with deal.II 9.9.0-pre. Attach manifolds when converting to simplices. Fix quadrature rule in `compute_global_mean_value`. [#152](https://github.com/arthurbawin/fez/pull/152)
+
+Check for NaNs explicitly when computing Linfty error norms (in time). [#150](https://github.com/arthurbawin/fez/pull/150)
+
+### Changed
+`FSI/fix z component` is replaced by `FSI/free directions`. Resolve `include`s in parameter files w.r.t. the directory of the parameter file, instead of working directory, to simplify tests with `*_common.prm`. Other paths remain relative to working directory. [#150](https://github.com/arthurbawin/fez/pull/150)
+
+## [0.0.0] 2026-12-12
+
+### Added
+Option `error estimator = kelly|vorticity` (`Mesh/Adaptation/Local refinement`, default `kelly`) for AMR with Navier-Stokes solvers. A vorticity indicator $h_K ||curl(u)||_{L2(K)}$ refines the cells crossed by the vortices of a wake, which the Kelly estimate of the velocity, dominated by the boundary and shear layers, leaves coarse. [#149](https://github.com/arthurbawin/fez/pull/149)
+
+## [0.0.0] 2026-12-07
+
+### Added
+BDF3 time integration (`scheme = BDF3`), with truncation error estimate for time step adaptation. With `bdf start method = BDF1`, the order now ramps up over the starting steps (BDF1, then BDF2 for BDF3). [#146](https://github.com/arthurbawin/fez/pull/146)
+
+Starting method `bdf start method = BDF1 extrapolated` for the NS solvers on fixed meshes: the k - 1 starting steps of BDF of order k have the full time step and are computed by Richardson extrapolation of sequences of 1, 2, ..., 2^L BDF1 sub-steps (`bdf start extrapolation levels` L, default k - 1), which keeps the order of the scheme, unlike the BDF1 start. [#146](https://github.com/arthurbawin/fez/pull/146)
+
+Option `viscous term = laplace|divergence` (in new subsection `Navier Stokes`, default `laplace`) for the incompressible Navier-Stokes solver. Formulation choices for the NS equations are a bit all over the place, and will be moved to this subsection in upcoming changes. [#148](https://github.com/arthurbawin/fez/pull/148)
+
+### Changed
+The step ratio of the variable-step BDF2 and BDF3 schemes is bounded 1% below their zero-stability limits (99% of 1 + sqrt(2) (BDF2) or 1.476 (BDF3, from Calvo, Grande and Grigorieff, 1990)). [#146](https://github.com/arthurbawin/fez/pull/146)
+
+The BDF starting method `initial condition` is replaced by `exact solution`, only allowed with a manufactured solution or `apply exact solution`, and the default `bdf start method` is now `BDF1`. [#147](https://github.com/arthurbawin/fez/pull/147)
+
+Type safety for the assembly flags (unsigned int changed to AssemblyFlags, with an associated operator|), and removed the default flags. These are now selected in setup_assemblers() of the relevant solvers (NS and CHNS). [#148](https://github.com/arthurbawin/fez/pull/148)
+
+### Fixed
+When restarting an unsteady simulation from a stationary checkpoint, the BDF coefficients are resized like the times and time steps: the checkpoint restored a vector of a single coefficient, which the coefficients of the BDF scheme overflowed. [#146](https://github.com/arthurbawin/fez/pull/146)
+
+## [0.0.0] 2026-12-06
+
+### Added
+Norms for time convergence studies: implement `L2`, and add `final time` (`Manufactured solution/Time convergence/norm`). [#143](https://github.com/arthurbawin/fez/pull/143)
+
+Option `initial guess extrapolation degree` (`Time integration`, default 0) for the Navier-Stokes solvers on fixed meshes: the Newton initial guess of each time step is the polynomial extrapolation of the last k + 1 solutions instead of the previous solution, which typically reduces the number of Newton iterations. Only the previous solutions of the BDF scheme are used, so k is at most the order of the scheme minus 1 (linear extrapolation with BDF2). [#145](https://github.com/arthurbawin/fez/pull/145)
+
+Time step adaptation options (`Time integration/Adaptation`): `safety factor`, and a threshold on increases (`min timestep increase`, `min steps between increases`), since each change of time step usually costs a new matrix assembly and factorization; `error norm = max|weighted rms` for the BDF truncation error, the weighted rms norm being the root mean square of e_i / (`absolute tolerance` + `relative tolerance` |u_i|) over the dofs of the `error variables`, compared with 1 (the absolute tolerance must be positive; both tolerances are halved at each step of a time convergence study, like the target errors). The defaults keep the previous behaviour. [#145](https://github.com/arthurbawin/fez/pull/145)
+
+### Changed
+Time step adaptation parameters are grouped in `Parameters::TimeIntegration::Adaptation::bdf_error` (BDF truncation error: error norm, target errors, tolerances, error variables, rejection) and `cfl` (target CFL, rejection). A time step rejected for a large error now prints the error ratio of the chosen norm, without the variable name. [#145](https://github.com/arthurbawin/fez/pull/145)
+
+### Fixed
+Have `get_matrix_rows()` create the end iterator of the row only once instead of at each entry. PETSc copies the next nonempty row, so the cost was the product of the lengths of the row and of the next row. This only matters for long rows, such as rows into which many constrained dofs are condensed. [#144](https://github.com/arthurbawin/fez/pull/144)
+
+The BDF error estimator used to read ghosted dofs (without consequence), now it only reads the locally owned dofs. [#145](https://github.com/arthurbawin/fez/pull/145)
 
 ## [0.0.0] 2026-12-04
 

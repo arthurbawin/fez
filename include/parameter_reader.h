@@ -35,6 +35,7 @@ public:
   std::map<SolverInfo::SolverType, Parameters::LinearSolver> linear_solver;
   Parameters::NonLinearSolver                                nonlinear_solver;
   Parameters::Stabilization                                  stabilization;
+  Parameters::NavierStokes                                   navier_stokes;
   Parameters::CahnHilliard<dim>                              cahn_hilliard;
   Parameters::Elasticity                                     elasticity;
   Parameters::MMS                                            mms_param;
@@ -85,6 +86,26 @@ public:
    * Check that the given parameters are consistent.
    */
   void check_parameters() const;
+
+  /**
+   * Check that the boundary conditions are consistent. Solver-dependent checks
+   * are done in each solver.
+   */
+  void check_boundary_conditions() const;
+
+  /**
+   * Return the pairs of periodic boundaries, which are the same in the
+   * boundary conditions of all the physics.
+   */
+  std::vector<BoundaryConditions::PeriodicPair>
+  get_periodic_boundary_pairs() const
+  {
+    if (!fluid_bc.empty())
+      return BoundaryConditions::get_periodic_boundary_pairs(fluid_bc);
+    if (!cahn_hilliard_bc.empty())
+      return BoundaryConditions::get_periodic_boundary_pairs(cahn_hilliard_bc);
+    return BoundaryConditions::get_periodic_boundary_pairs(heat_bc);
+  }
 
   /**
    * Return true if mesh adaptation using a Riemannian metric is enabled.
@@ -150,6 +171,7 @@ public:
     BoundaryConditions::declare_boundary_conditions<
       BoundaryConditions::HeatBC<dim>>(prm, bc_data.n_heat_bc, "Heat");
     stabilization.declare_parameters(prm);
+    navier_stokes.declare_parameters(prm);
     cahn_hilliard.declare_parameters(prm);
     elasticity.declare_parameters(prm);
     source_terms.declare_parameters(prm);
@@ -204,6 +226,7 @@ public:
                                                  "Heat",
                                                  heat_bc);
     stabilization.read_parameters(prm);
+    navier_stokes.read_parameters(prm);
     cahn_hilliard.read_parameters(prm);
     elasticity.read_parameters(prm);
     source_terms.read_parameters(prm);

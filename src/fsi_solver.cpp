@@ -2,6 +2,7 @@
 #include <assembly/elasticity_assemblers.h>
 #include <assembly/incompressible_ns_assemblers.h>
 #include <assembly/lagrange_multiplier_assemblers.h>
+#include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <components_ordering.h>
 #include <copy_data.h>
@@ -130,13 +131,13 @@ FSISolverLessLambda<dim>::FSISolverLessLambda(const ParameterReader<dim> &param)
   // that the solver produces the expected flow in the decoupled case.
   unsigned int n_weak_bc = 0;
   for (const auto &[id, bc] : param.fluid_bc)
-    if (bc.type == BoundaryConditions::Type::weak_no_slip)
+    if (bc.type == BoundaryConditions::FluidBCType::weak_no_slip)
     {
       weak_no_slip_boundary_id = bc.id;
       n_weak_bc++;
 
       for (const auto &[id, bc] : param.pseudosolid_bc)
-        if (bc.type == BoundaryConditions::Type::coupled_to_fluid)
+        if (bc.type == BoundaryConditions::PseudosolidBCType::coupled_to_fluid)
           AssertThrow(
             bc.id == weak_no_slip_boundary_id,
             ExcMessage(
@@ -160,6 +161,11 @@ FSISolverLessLambda<dim>::FSISolverLessLambda(const ParameterReader<dim> &param)
   AssertThrow(!param.bc_data.enforce_zero_mean_pressure,
               ExcMessage("Enforcing zero mean pressure on moving mesh is "
                          "currently not implemented."));
+
+  // Only the z direction can be fixed for now
+  AssertThrow(param.fsi.free_directions[0] && param.fsi.free_directions[1],
+              ExcMessage("The FSI solver only supports fixing the z "
+                         "direction: the x and y directions must be free."));
 
   /**
    * While different coupling schemes are still being tested, keep the debug
@@ -1258,9 +1264,8 @@ void FSISolverLessLambda<dim>::create_position_lagrange_mult_coupling_data()
                 fe_face_values_fixed.shape_value(i_cell_dof, q);
               coeffs[d][lambda_dof] += -phi_i * JxW;
 
-              if constexpr (dim == 3)
-                if (d == 2 && this->param.fsi.fix_z_component)
-                  coeffs[d][lambda_dof] = 0.;
+              if (!this->param.fsi.free_directions[d])
+                coeffs[d][lambda_dof] = 0.;
             }
 
             /**
@@ -1317,8 +1322,8 @@ void FSISolverLessLambda<dim>::create_position_lagrange_mult_coupling_data()
 
     for (unsigned int d = 0; d < dim; ++d)
     {
-      // Do not compare for dim = 2 if fixed
-      if (d == 2 && this->param.fsi.fix_z_component)
+      // Do not compare along the fixed directions
+      if (!this->param.fsi.free_directions[d])
         continue;
 
       double local_weights_sum = 0.;

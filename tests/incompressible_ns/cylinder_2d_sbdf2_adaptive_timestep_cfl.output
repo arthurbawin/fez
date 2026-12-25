@@ -1,0 +1,79 @@
+Number of MPI processes: 1
+Mesh info:
+ dimension: 2
+ no. of cells: 220
+ boundary indicators: 0(10 faces) 1(10 faces) 2(8 faces) 3(20 faces) 4(20 faces) 
+ID 0 -> inlet
+ID 1 -> outlet
+ID 2 -> cylinder
+ID 3 -> bottom
+ID 4 -> top
+Number of degrees of freedom: 2150
+
+Time step 1 - Advancing to t = 0.013 with time step 0.013.
+Newton iter.  0:          nonlinear residual = 4.39208926e+00
+Newton iter.  1:          nonlinear residual = 3.68390466e-01	(M)
+Newton iter.  2:          nonlinear residual = 1.64791162e-02
+Newton iter.  3:          nonlinear residual = 7.87168219e-04
+Newton iter.  4:          nonlinear residual = 7.22864005e-05
+Newton iter.  5:          nonlinear residual = 4.80351640e-06
+Newton iter.  6:          nonlinear residual = 4.25732863e-07
+Newton iter.  7:          nonlinear residual = 3.30921702e-08
+Newton iter.  8:          nonlinear residual = 2.67792288e-09
+Newton iter.  9:          nonlinear residual = 2.31987150e-10
+Newton iter. 10:          nonlinear residual = 1.78396889e-11
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 2 - Advancing to t = 1.30e-01 with time step 1.17e-01.
+Newton iter.  0:          nonlinear residual = 4.29766328e+01
+Newton iter.  1:          nonlinear residual = 1.01073256e-01	(M)
+Newton iter.  2:          nonlinear residual = 5.71621262e-03
+Newton iter.  3:          nonlinear residual = 3.37134207e-04
+Newton iter.  4:          nonlinear residual = 3.53651619e-05
+Newton iter.  5:          nonlinear residual = 2.27598587e-11	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 3 - Advancing to t = 2.60e-01 with time step 1.30e-01.
+Newton iter.  0:          nonlinear residual = 1.85413344e+01
+Newton iter.  1:          nonlinear residual = 2.88477054e-14	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 4 - Advancing to t = 3.51e-01 with time step 9.14e-02.
+Newton iter.  0:          nonlinear residual = 7.26276193e-01
+Newton iter.  1:          nonlinear residual = 7.35074353e-15	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 5 - Advancing to t = 4.43e-01 with time step 9.14e-02.
+Newton iter.  0:          nonlinear residual = 6.79784538e-01
+Newton iter.  1:          nonlinear residual = 8.35646280e-15	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 6 - Advancing to t = 5.34e-01 with time step 9.14e-02.
+Newton iter.  0:          nonlinear residual = 6.32013158e-01
+Newton iter.  1:          nonlinear residual = 8.15913860e-15
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 7 - Advancing to t = 6.26e-01 with time step 9.14e-02.
+Newton iter.  0:          nonlinear residual = 5.89108490e-01
+Newton iter.  1:          nonlinear residual = 9.00602836e-15
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 8 - Advancing to t = 7.35e-01 with time step 1.10e-01.
+Newton iter.  0:          nonlinear residual = 5.72713021e-01
+Newton iter.  1:          nonlinear residual = 6.73820970e-15	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 9 - Advancing to t = 8.45e-01 with time step 1.10e-01.
+Newton iter.  0:          nonlinear residual = 5.25252531e-01
+Newton iter.  1:          nonlinear residual = 6.50166615e-15	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 10 - Advancing to t = 9.55e-01 with time step 1.10e-01.
+Newton iter.  0:          nonlinear residual = 5.02103098e-01
+Newton iter.  1:          nonlinear residual = 6.49273081e-15
+Stopping because residual is below prescribed tolerance (1.00e-10)
+
+Time step 11 - Advancing to t = 1.00e+00 with time step 4.52e-02.
+Newton iter.  0:          nonlinear residual = 4.14583957e-01
+Newton iter.  1:          nonlinear residual = 1.33682435e-14	(M)
+Stopping because residual is below prescribed tolerance (1.00e-10)

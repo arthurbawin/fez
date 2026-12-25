@@ -1,0 +1,24 @@
+Number of MPI processes: 4
+Number of degrees of freedom: 59
+Before removing pressure: 7.70372e-34
+Analytic mean is        : 4.16334e-17
+After  removing pressure: 0
+Number of degrees of freedom: 187
+Before removing pressure: -6.93889e-18
+Analytic mean is        : -1.38778e-17
+After  removing pressure: 0
+
+L2_norm
+n_elm n_dof   dt          u               p        
+    4    59 0.1000 3.6316e-02    - 2.1643e-01    - 
+   16   187 0.1000 7.7397e-03 2.23 5.8824e-02 1.88 
+
+Linfty_norm
+n_elm n_dof   dt          u               p        
+    4    59 0.1000 4.0278e-02    - 4.2577e-01    - 
+   16   187 0.1000 1.0524e-02 1.94 1.2606e-01 1.76 
+
+H1_seminorm
+n_elm n_dof   dt          u               p        
+    4    59 0.1000 5.8173e-01    - 1.5712e+00    - 
+   16   187 0.1000 2.0017e-01 1.54 8.0548e-01 0.96 

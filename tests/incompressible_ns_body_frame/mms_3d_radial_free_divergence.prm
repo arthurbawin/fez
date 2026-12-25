@@ -1,0 +1,18 @@
+# Radial kernel manufactured solution for the body-frame solver in 3D, with the
+# body free along x and y, on tetrahedra, with BDF2 and the divergence viscous
+# term: the base parameters of mms_3d_radial_common.prm, with the viscous force
+# on the body of the divergence form, as in mms_2d_radial_free_divergence.prm:
+# kap = 36 pi nu R^2 / (R1^2 - R^2) = 0.9 pi / 3.36 = 0.8414980322115517
+# instead of 24 pi nu R^2 / (R1^2 - R^2), the other constants being unchanged.
+
+include mms_3d_radial_common.prm
+
+subsection Navier Stokes
+  set viscous term = divergence
+end
+
+subsection Exact solution
+  subsection exact pressure
+    set Function constants = Ux=1, Uy=0, ax=0.1, ay=0.2, wx=2, wy=3, mb=1.5707963267948966, cb=0.1, kb=5, Vb=0.7853981633974483, kap=0.8414980322115517, xo=3
+  end
+end

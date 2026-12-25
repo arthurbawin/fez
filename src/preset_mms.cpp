@@ -217,6 +217,127 @@ namespace ManufacturedSolutions
   template class VectorOneMinusRadialKernel<3>;
 
   /**
+   * BodyFrameRadialKernel
+   */
+  template <int dim>
+  BodyFrameRadialKernel<dim>::BodyFrameRadialKernel(
+    std::shared_ptr<ParsedFunctionSDBase<dim>> time_function,
+    const Point<dim>                          &center,
+    const double                               R0,
+    const double                               R1,
+    const bool                                 cylindrical)
+    : MMSFunction<dim>(dim)
+    , time_function(time_function)
+    , center(center)
+    , R0(R0)
+    , R1(R1)
+    , cylindrical(cylindrical)
+  {
+    AssertThrow(0. <= R0 && R0 < R1,
+                ExcMessage("The radii of the body frame radial kernel should "
+                           "satisfy 0 <= r0 < r1."));
+    AssertThrow(!cylindrical || dim == 3,
+                ExcMessage("The cylindrical body frame radial kernel is only "
+                           "defined in 3D."));
+    this->check_derivatives();
+  }
+
+  template <int dim>
+  Tensor<1, dim>
+  BodyFrameRadialKernel<dim>::radial_vector(const Point<dim> &p) const
+  {
+    Tensor<1, dim> d = p - center;
+    if (cylindrical)
+      d[dim - 1] = 0.;
+    return d;
+  }
+
+  template <int dim>
+  std::array<double, 3>
+  BodyFrameRadialKernel<dim>::profile(const Point<dim> &p) const
+  {
+    const double sigma =
+      (radial_vector(p).norm_square() - R0 * R0) / (R1 * R1 - R0 * R0);
+    const double m = 1. - sigma;
+    if (m <= 0.)
+      return {{1., 0., 0.}};
+    const double m4 = m * m * m * m;
+    return {{1. - m4 * m * m, 6. * m4 * m, -30. * m4}};
+  }
+
+  template <int dim>
+  double BodyFrameRadialKernel<dim>::value(const Point<dim>  &p,
+                                           const unsigned int component) const
+  {
+    return time_function->value(p, component) * profile(p)[0];
+  }
+
+  template <int dim>
+  double BodyFrameRadialKernel<dim>::time_derivative(
+    const Point<dim>  &p,
+    const unsigned int component) const
+  {
+    return time_function->time_derivative(p, component) * profile(p)[0];
+  }
+
+  template <int dim>
+  double BodyFrameRadialKernel<dim>::time_second_derivative(
+    const Point<dim>  &p,
+    const unsigned int component) const
+  {
+    return time_function->time_second_derivative(p, component) * profile(p)[0];
+  }
+
+  template <int dim>
+  double BodyFrameRadialKernel<dim>::time_third_derivative(
+    const Point<dim>  &p,
+    const unsigned int component) const
+  {
+    return time_function->time_third_derivative(p, component) * profile(p)[0];
+  }
+
+  /**
+   * grad(B) = B'(sigma) grad(sigma), with grad(sigma) = 2 d / (R1^2 - R0^2)
+   * and d the radial vector.
+   */
+  template <int dim>
+  Tensor<1, dim>
+  BodyFrameRadialKernel<dim>::gradient(const Point<dim>  &p,
+                                       const unsigned int component) const
+  {
+    const double c = 2. / (R1 * R1 - R0 * R0);
+    return time_function->value(p, component) * profile(p)[1] * c *
+           radial_vector(p);
+  }
+
+  /**
+   * hess(B) = B''(sigma) grad(sigma) x grad(sigma) + B'(sigma) hess(sigma),
+   * with hess(sigma) = 2 P / (R1^2 - R0^2) and P the identity (without the
+   * z-z entry if cylindrical).
+   */
+  template <int dim>
+  SymmetricTensor<2, dim>
+  BodyFrameRadialKernel<dim>::hessian(const Point<dim>  &p,
+                                      const unsigned int component) const
+  {
+    const double                c = 2. / (R1 * R1 - R0 * R0);
+    const Tensor<1, dim>        d = radial_vector(p);
+    const std::array<double, 3> B = profile(p);
+
+    SymmetricTensor<2, dim> hess;
+    for (unsigned int di = 0; di < dim; ++di)
+      for (unsigned int dj = di; dj < dim; ++dj)
+        hess[di][dj] = B[2] * c * c * d[di] * d[dj];
+    for (unsigned int di = 0; di < (cylindrical ? dim - 1 : dim); ++di)
+      hess[di][di] += B[1] * c;
+    hess *= time_function->value(p, component);
+    return hess;
+  }
+
+  template class BodyFrameRadialKernel<2>;
+  template class BodyFrameRadialKernel<3>;
+
+  /**
    * PositionRadialKernel
    */
   template <int dim>

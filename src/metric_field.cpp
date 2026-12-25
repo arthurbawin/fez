@@ -12,6 +12,7 @@
 #include <deal.II/fe/mapping_fe.h>
 #include <deal.II/fe/mapping_q.h>
 #include <deal.II/numerics/data_out.h>
+#include <deal.II/numerics/vector_tools.h>
 #include <error_estimation/solution_recovery.h>
 #include <mesh_and_dof_tools.h>
 #include <metric_field.h>

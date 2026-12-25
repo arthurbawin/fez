@@ -251,6 +251,8 @@ protected:
 
   virtual bool uses_hp_capabilities() const override { return true; };
 
+  virtual bool supports_semi_implicit_schemes() const override { return true; }
+
   virtual const hp::FECollection<dim> *get_fe_collection() const override
   {
     return fe.get();

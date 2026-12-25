@@ -66,6 +66,7 @@ namespace NavierStokesScratch
     , n_components(ordering.n_components)
     , enable_stabilization(param.stabilization.enable_supg)
     , enable_tracer_stabilization(param.stabilization.enable_tracer_supg)
+    , enable_explicit_convection(param.time_integration.is_semi_implicit())
     , fe_values(std::make_unique<FEValues<dim>>(
         moving_mapping,
         fe,
@@ -138,6 +139,7 @@ namespace NavierStokesScratch
     , n_components(ordering.n_components)
     , enable_stabilization(param.stabilization.enable_supg)
     , enable_tracer_stabilization(param.stabilization.enable_tracer_supg)
+    , enable_explicit_convection(param.time_integration.is_semi_implicit())
     , hp_fe_values(std::make_unique<hp::FEValues<dim>>(
         moving_mapping_collection,
         fe_collection,
@@ -232,6 +234,7 @@ namespace NavierStokesScratch
     , n_components(other.n_components)
     , enable_stabilization(other.enable_stabilization)
     , enable_tracer_stabilization(other.enable_tracer_stabilization)
+    , enable_explicit_convection(other.enable_explicit_convection)
     , n_q_points(other.n_q_points)
     , n_faces(other.n_faces)
     , n_faces_q_points(other.n_faces_q_points)
@@ -459,6 +462,11 @@ namespace NavierStokesScratch
     present_pressure_values.resize(n_q_points);
     previous_velocity_values.resize(time_handler.n_previous_solutions,
                                     std::vector<Tensor<1, dim>>(n_q_points));
+    if (enable_explicit_convection)
+    {
+      extrapolated_velocity_values.resize(n_q_points);
+      extrapolated_velocity_gradients.resize(n_q_points);
+    }
     present_velocity_time_derivatives.resize(n_q_points);
     present_velocity_laplacians.resize(n_q_points);
     present_velocity_hessians.resize(n_q_points);
@@ -481,6 +489,8 @@ namespace NavierStokesScratch
       n_faces, std::vector<double>(n_faces_q_points));
     present_face_pressure_values.resize(n_faces,
                                         std::vector<double>(n_faces_q_points));
+    face_input_traction_values.resize(
+      n_faces, std::vector<Tensor<1, dim>>(n_faces_q_points));
 
 #if defined(LAGRANGE_MULTIPLIER_WITH_SOURCE_TERM)
     face_velocity_source_term.resize(

@@ -501,15 +501,6 @@ private:
                    const std::string &separator = "_");
 
   /**
-   * Return the path of the postprocessing table file with the given @p prefix:
-   * output directory + @p prefix + ".txt".
-   */
-  std::string table_file_name(const std::string &prefix) const
-  {
-    return output_param.output_dir + prefix + ".txt";
-  }
-
-  /**
    * Write the table with the given @p key to the file with the given
    * @p file_prefix, if the time step matches the output frequency of
    * @p postproc_param.

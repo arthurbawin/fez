@@ -268,7 +268,8 @@ void test_restart(const bool curved_mesh,
 
   // Both collections must retain every output before the checkpoint.
   if (Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0)
-    for (const auto &prefix : {std::string("solution"), std::string("skin")})
+    for (const auto &prefix :
+         {std::string("solution"), std::string("solution_skin")})
     {
       std::ifstream input(prefix + "_convergence_step_0.pvd");
       AssertThrow(input.good(), ExcMessage("Missing restart PVD: " + prefix));

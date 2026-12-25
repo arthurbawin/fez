@@ -281,6 +281,14 @@ namespace NavierStokesScratch
     void zero_shape_function_data();
 
     /**
+     * Return true if the velocity space of @p fe is dim copies of the same
+     * scalar element, either as a base element FESystem(scalar ^ dim) (the
+     * layout of the solvers) or as a scalar base element of multiplicity dim.
+     */
+    bool
+    velocity_is_copies_of_scalar_element(const FiniteElement<dim> &fe) const;
+
+    /**
      * Fill @p values with the source terms at the quadrature @p points of the
      * current cell in @p configuration. If source_term_cache is not null, use
      * the cache's get_values() instead of simply evaluating @p source_terms.
@@ -438,29 +446,8 @@ namespace NavierStokesScratch
             // Get the gradient of the shape functions for the x-component of
             // the velocity to compute the cell length for stabilization. If
             // the velocity space is d copies of the same scalar space (e.g.,
-            // FESystem(FE_Q(p), dim)), we can take any component.
-            if constexpr (running_in_debug_mode())
-            {
-              // FIXME: this assumes velocity is always the first base element!
-              const auto &velocity_fe = fe_values.get_fe().base_element(0);
-              Assert(
-                velocity_fe.is_primitive(),
-                ExcMessage(
-                  "The computation of the cell length for SUPG stabilization "
-                  "of the Navier-Stokes equation uses the gradient of the "
-                  "velocity shape functions. Since scalar-valued shape "
-                  "functions are required, this is done by taking the gradient "
-                  "of the scalar-valued shape functions of the first velocity "
-                  "component, and this thus assumes that the velocity finite "
-                  "element space can be split into meaningful scalar "
-                  "components (i.e., that it is \"primitive\" in deal.II "
-                  "terms. Actually, by choosing an *arbitrary* velocity "
-                  "component (here, the first one), we even assume that the FE "
-                  "space consists of identical copies of the same scalar space "
-                  "for each velocity component). "
-                  "However, the velocity space used is *not* primitive, and "
-                  "thus this operation does not make sense."));
-            }
+            // FESystem(FE_Q(p), dim)), we can take any component. This is
+            // checked in reinit() by velocity_is_copies_of_scalar_element().
             grad_phi_u_first_component[k] = grad_phi_u[q][k][0];
           }
         }
@@ -1288,8 +1275,29 @@ namespace NavierStokesScratch
 
       if (active_fe_index != shape_function_data_fe_index)
       {
+        // Computing the SUPG cell length and assembling by pairs of scalar
+        // shape functions use the scalar shape functions of a single velocity
+        // component, and thus require the velocity finite element space to be
+        // copies of a scalar element.
+        AssertThrow(
+          velocity_is_copies_of_scalar_element(active_fe_values->get_fe()),
+          ExcMessage("The ScratchData requires a velocity space made of "
+                     "dim copies of the same scalar finite element, e.g., "
+                     "FESystem<dim>(FE_Q<dim>(degree) ^ dim)."));
         zero_shape_function_data();
         shape_function_data_fe_index = active_fe_index;
+      }
+
+      n_velocity_nodes = velocity_dofs.size() / dim;
+      velocity_node_dofs.resize(velocity_dofs.size());
+      for (const unsigned int i : velocity_dofs)
+      {
+        // For primitive elements, the second index returned by
+        // system_to_component_index() is the index of the scalar shape function
+        // within the shape functions of its component.
+        const auto [comp, node] =
+          active_fe_values->get_fe().system_to_component_index(i);
+        velocity_node_dofs[node * dim + (comp - u_lower)] = i;
       }
 
       bdf_c0 = time_handler.bdf_coefficients[0];
@@ -1477,6 +1485,15 @@ namespace NavierStokesScratch
     std::vector<unsigned int> tracer_dofs;
     std::vector<unsigned int> potential_dofs;
     std::vector<unsigned int> temperature_dofs;
+
+    /**
+     * The local velocity dofs grouped by scalar shape function, for a velocity
+     * space made of dim copies of the same scalar element, whose shape
+     * functions are N_a e_c: velocity_node_dofs[a * dim + c] is the local dof
+     * of N_a e_c, for the n_velocity_nodes scalar shape functions N_a.
+     */
+    unsigned int              n_velocity_nodes;
+    std::vector<unsigned int> velocity_node_dofs;
 
     /**
      * Local dof values of the current, previous and/or extrapolated solutions

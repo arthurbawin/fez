@@ -14,6 +14,8 @@ Prepend post-processing names with `Output/output prefix`, and create output dir
 
 Faster assembly of the CHNS matrix: assemble only on coupled dofs and skip uncoupled blocks, use thread-local workspace, optimize for FE which are copies of a scalar space (e.g. Lagrange), assemble velocity-velocity block by nodes. [#139](https://github.com/arthurbawin/fez/pull/139).
 
+Add assemblers for the compressible solver (volume, traction and heat flux), with some optimizations. Remove unused vectors from ScratchData. [#160](https://github.com/arthurbawin/fez/pull/160)
+
 ## [0.0.0] 2026-12-24
 
 ### Changed

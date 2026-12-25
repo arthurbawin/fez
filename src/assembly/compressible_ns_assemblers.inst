@@ -1,0 +1,25 @@
+
+namespace Assembly
+{
+  namespace CompressibleNavierStokes
+  {
+    template class VolumeAssembler<2,
+      NavierStokesScratch::ScratchDataCompressibleNS<2>,
+      CopyDataBase<>>;
+    template class VolumeAssembler<3,
+      NavierStokesScratch::ScratchDataCompressibleNS<3>,
+      CopyDataBase<>>;
+    template class TractionAssembler<2,
+      NavierStokesScratch::ScratchDataCompressibleNS<2>,
+      CopyDataBase<>>;
+    template class TractionAssembler<3,
+      NavierStokesScratch::ScratchDataCompressibleNS<3>,
+      CopyDataBase<>>;
+    template class HeatFluxAssembler<2,
+      NavierStokesScratch::ScratchDataCompressibleNS<2>,
+      CopyDataBase<>>;
+    template class HeatFluxAssembler<3,
+      NavierStokesScratch::ScratchDataCompressibleNS<3>,
+      CopyDataBase<>>;
+  } // namespace CompressibleNavierStokes
+} // namespace Assembly

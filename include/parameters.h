@@ -327,6 +327,12 @@ namespace Parameters
 
     static void declare_parameters(ParameterHandler &prm);
     void        read_parameters(ParameterHandler &prm);
+
+    /**
+     * Return the path of the text output file with the given @p name:
+     * output_dir + output_prefix + "_" + @p name + ".txt".
+     */
+    std::string text_file_name(const std::string &name) const;
   };
 
   struct PostProcessing

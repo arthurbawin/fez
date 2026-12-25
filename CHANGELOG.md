@@ -4,15 +4,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
-## [Unreleased]
-
-### Changed
-Faster assembly of the CHNS matrix, with unchanged results up to round-off [#139](https://github.com/arthurbawin/fez/pull/139):
-- The local matrix is assembled one equation at a time: the rows of each equation loop over the columns of each variable separately, which skips the blocks of uncoupled variables. The quantities that only depend on the column are computed once per quadrature point, in a thread-local workspace.
-- For a velocity space made of `dim` copies of the same scalar element (e.g., Lagrange elements), the momentum equation is assembled with scalar forms instead of tensor forms, and its velocity-velocity block by pairs of scalar shape functions.
+## [0.0.0] 2026-12-25
 
 ### Added
-New parameter `reference assemblers` in the `Debug` subsection (false by default), to assemble the CHNS matrix with its reference implementation, written with the tensor forms, instead of the optimized one. Duplicated CHNS tests (`*_reference_assemblers`) check that both give the same results. [#139](https://github.com/arthurbawin/fez/pull/139)
+Parameter `Debug/reference assemblers`, to use FE generic (non-lagrange) CHNS assemblers. [#139](https://github.com/arthurbawin/fez/pull/139)
+
+### Changed
+Prepend post-processing names with `Output/output prefix`, and create output directory if it does not exist. [#130](https://github.com/arthurbawin/fez/pull/130)
+
+Faster assembly of the CHNS matrix: assemble only on coupled dofs and skip uncoupled blocks, use thread-local workspace, optimize for FE which are copies of a scalar space (e.g. Lagrange), assemble velocity-velocity block by nodes. [#139](https://github.com/arthurbawin/fez/pull/139).
 
 ## [0.0.0] 2026-12-24
 

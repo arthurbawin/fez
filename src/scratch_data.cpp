@@ -487,8 +487,6 @@ namespace NavierStokesScratch
       n_faces, std::vector<SymmetricTensor<2, dim>>(n_faces_q_points));
     present_face_velocity_divergence.resize(
       n_faces, std::vector<double>(n_faces_q_points));
-    present_face_pressure_values.resize(n_faces,
-                                        std::vector<double>(n_faces_q_points));
     face_input_traction_values.resize(
       n_faces, std::vector<Tensor<1, dim>>(n_faces_q_points));
 
@@ -537,11 +535,6 @@ namespace NavierStokesScratch
     source_term_full_moving.resize(n_q_points, Vector<double>(n_components));
     source_term_velocity.resize(n_q_points);
     source_term_pressure.resize(n_q_points);
-
-    exact_solution_full_cell.resize(n_q_points, Vector<double>(n_components));
-    exact_velocity_values_cell.resize(n_q_points);
-    exact_pressure_values_cell.resize(n_q_points);
-    exact_temperature_values_cell.resize(n_q_points);
 
     exact_solution_full.resize(n_faces_q_points, Vector<double>(n_components));
     grad_exact_solution_full.resize(n_faces_q_points,
@@ -687,13 +680,13 @@ namespace NavierStokesScratch
     if constexpr (enable_compressible)
     {
       present_pressure_gradients.resize(n_q_points);
-      present_pressure_absolute_values.resize(n_q_points);
+      present_pressure_time_derivatives.resize(n_q_points);
       previous_pressure_values.resize(time_handler.n_previous_solutions,
                                       std::vector<double>(n_q_points));
 
       present_temperature_values.resize(n_q_points);
-      present_temperature_absolute_values.resize(n_q_points);
       present_temperature_gradients.resize(n_q_points);
+      present_temperature_time_derivatives.resize(n_q_points);
       previous_temperature_values.resize(time_handler.n_previous_solutions,
                                          std::vector<double>(n_q_points));
 
@@ -702,15 +695,6 @@ namespace NavierStokesScratch
                         std::vector<Tensor<1, dim>>(max_dofs_per_cell));
 
       source_term_temperature.resize(n_q_points);
-
-      present_face_temperature_values.resize(
-        n_faces, std::vector<double>(n_faces_q_points));
-      present_face_temperature_gradients.resize(
-        n_faces, std::vector<Tensor<1, dim>>(n_faces_q_points));
-      present_face_temperature_absolute_values.resize(
-        n_faces, std::vector<double>(n_faces_q_points));
-      exact_face_temperature_gradients.resize(
-        n_faces, std::vector<Tensor<1, dim>>(n_faces_q_points));
 
       face_input_pressure_values.resize(n_faces,
                                         std::vector<double>(n_faces_q_points));
@@ -722,11 +706,6 @@ namespace NavierStokesScratch
                         std::vector<std::vector<double>>(n_faces_q_points,
                                                          std::vector<double>(
                                                            max_dofs_per_cell)));
-
-      grad_phi_T_face.resize(n_faces,
-                             std::vector<std::vector<Tensor<1, dim>>>(
-                               n_faces_q_points,
-                               std::vector<Tensor<1, dim>>(max_dofs_per_cell)));
 
       density.resize(n_q_points);
 
@@ -775,6 +754,10 @@ namespace NavierStokesScratch
     zero(shape_mu);
     zero(grad_shape_mu);
     zero(laplacian_shape_mu);
+
+    // Compressible NS
+    zero(phi_T);
+    zero(grad_phi_T);
   }
 
   // Explicit instantiations for the used combinations only

@@ -1,3 +1,4 @@
+#include <assembly/compressible_ns_assemblers.h>
 #include <boundary_condition_tools.h>
 #include <compare_matrix.h>
 #include <compressible_ns_solver.h>
@@ -199,11 +200,17 @@ void CompressibleNSSolver<dim>::create_scratch_data()
                                                this->time_handler,
                                                this->param);
   this->setup_scratch_data(*scratch_data, assemblers);
-  // FIXME: The boundary terms are assembled by this solver, outside of the
-  // assemblers, so the face data are always computed.
-  // When a dedicated assembler is implemented for this solver, the
-  // face data flag has to be set by setup_scratch_data() only.
-  scratch_data->set_enable_face_data(true);
+}
+
+template <int dim>
+void CompressibleNSSolver<dim>::setup_assemblers()
+{
+  assemblers.clear();
+
+  Assembly::CompressibleNavierStokes::
+    setup_assemblers<dim, ScratchData, CopyData>(this->param,
+                                                 *this->ordering,
+                                                 assemblers);
 }
 
 template <int dim>
@@ -327,6 +334,7 @@ void CompressibleNSSolver<dim>::assemble_local_matrix(
   CopyData                                             &copy_data)
 {
   copy_data.cell_is_locally_owned = cell->is_locally_owned();
+  copy_data.cell_is_at_boundary   = cell->at_boundary();
 
   if (!cell->is_locally_owned())
     return;
@@ -337,314 +345,13 @@ void CompressibleNSSolver<dim>::assemble_local_matrix(
                       *this->source_terms,
                       *this->exact_solution);
 
-  auto &local_matrix      = copy_data.local_matrix();
-  auto &local_dof_indices = copy_data.dof_indices();
-  local_matrix            = 0;
+  auto &local_matrix = copy_data.local_matrix();
+  local_matrix       = 0;
 
-  const double mu = this->param.physical_properties.fluids[0].dynamic_viscosity;
-  const double k =
-    this->param.physical_properties.fluids[0].thermal_conductivity;
-  const double rho_ref = this->param.physical_properties.fluids[0].density;
-  const double cp      = this->param.physical_properties.fluids[0]
-                      .heat_capacity_at_constant_pressure;
-  const double p_ref = this->param.physical_properties.fluids[0].pressure_ref;
-  const double T_ref =
-    this->param.physical_properties.fluids[0].temperature_ref;
+  for (const auto &assembler : assemblers)
+    assembler->assemble_matrix(scratch_data, copy_data);
 
-  const double alpha_r = 1.0 / p_ref;
-  const double beta_r  = 1.0 / T_ref;
-
-  const auto body_force = this->param.physical_properties.body_force;
-
-  const double bdf_c0 = this->time_handler.bdf_coefficients[0];
-
-  for (unsigned int q = 0; q < scratch_data.n_q_points; ++q)
-  {
-    const double JxW = scratch_data.JxW_moving[q];
-
-    const double rho = scratch_data.density[q];
-    const double a_p = scratch_data.a_p[q];
-    const double b_T = scratch_data.b_T[q];
-
-    const auto &phi_u          = scratch_data.phi_u[q];
-    const auto &grad_phi_u     = scratch_data.grad_phi_u[q];
-    const auto &sym_grad_phi_u = scratch_data.sym_grad_phi_u[q];
-    const auto &div_phi_u      = scratch_data.div_phi_u[q];
-    const auto &phi_p          = scratch_data.phi_p[q];
-    const auto &grad_phi_p     = scratch_data.grad_phi_p[q];
-    const auto &phi_T          = scratch_data.phi_T[q];
-    const auto &grad_phi_T     = scratch_data.grad_phi_T[q];
-
-    const auto &present_velocity_values =
-      scratch_data.present_velocity_values[q];
-    const auto &present_velocity_gradients =
-      scratch_data.present_velocity_gradients[q];
-    const auto &present_velocity_divergence =
-      scratch_data.present_velocity_divergence[q];
-    const auto &present_velocity_sym_gradients =
-      scratch_data.present_velocity_sym_gradients[q];
-    const auto &present_pressure_values =
-      scratch_data.present_pressure_values[q];
-    const auto &present_pressure_gradients =
-      scratch_data.present_pressure_gradients[q];
-    const auto &present_temperature_values =
-      scratch_data.present_temperature_values[q];
-    const auto &present_temperature_gradients =
-      scratch_data.present_temperature_gradients[q];
-
-    const Tensor<1, dim> dudt =
-      this->time_handler.compute_time_derivative_at_quadrature_node(
-        q, present_velocity_values, scratch_data.previous_velocity_values);
-
-    const double dpdt =
-      this->time_handler.compute_time_derivative_at_quadrature_node(
-        q, present_pressure_values, scratch_data.previous_pressure_values);
-
-    const double dTdt =
-      this->time_handler.compute_time_derivative_at_quadrature_node(
-        q,
-        present_temperature_values,
-        scratch_data.previous_temperature_values);
-
-    for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-    {
-      const unsigned int component_i = scratch_data.components[i];
-      const bool         i_is_u      = this->ordering->is_velocity(component_i);
-      const bool         i_is_p      = this->ordering->is_pressure(component_i);
-      const bool         i_is_T = this->ordering->is_temperature(component_i);
-
-      for (unsigned int j = 0; j < scratch_data.dofs_per_cell; ++j)
-      {
-        const unsigned int component_j = scratch_data.components[j];
-        const bool         j_is_u = this->ordering->is_velocity(component_j);
-        const bool         j_is_p = this->ordering->is_pressure(component_j);
-        const bool         j_is_T = this->ordering->is_temperature(component_j);
-
-        bool   assemble        = false;
-        double local_matrix_ij = 0.;
-
-        if (i_is_u && j_is_u)
-        {
-          assemble = true;
-
-          local_matrix_ij += phi_u[i] * rho * bdf_c0 * phi_u[j];
-          local_matrix_ij += phi_u[i] * rho *
-                             (grad_phi_u[j] * present_velocity_values +
-                              present_velocity_gradients * phi_u[j]);
-          local_matrix_ij +=
-            2.0 * mu * scalar_product(sym_grad_phi_u[j], grad_phi_u[i]);
-          local_matrix_ij += -2.0 / 3.0 * mu * div_phi_u[j] * div_phi_u[i];
-        }
-
-        if (i_is_u && j_is_p)
-        {
-          assemble = true;
-
-          local_matrix_ij +=
-            rho_ref * phi_u[i] *
-            (alpha_r / (beta_r * present_temperature_values + 1.0)) * dudt *
-            phi_p[j];
-          local_matrix_ij +=
-            rho_ref * phi_u[i] *
-            (alpha_r / (beta_r * present_temperature_values + 1.0)) * phi_p[j] *
-            (present_velocity_gradients * present_velocity_values);
-          local_matrix_ij += -phi_p[j] * div_phi_u[i];
-
-          local_matrix_ij += -rho_ref * body_force * phi_u[i] *
-                             (alpha_r * phi_p[j]) /
-                             (beta_r * present_temperature_values + 1);
-        }
-
-        if (i_is_u && j_is_T)
-        {
-          assemble = true;
-
-          local_matrix_ij += -rho_ref * phi_u[i] * beta_r *
-                             ((alpha_r * present_pressure_values + 1.0) /
-                              ((beta_r * present_temperature_values + 1.0) *
-                               (beta_r * present_temperature_values + 1.0))) *
-                             dudt * phi_T[j];
-          local_matrix_ij +=
-            -rho_ref * phi_u[i] * beta_r *
-            ((alpha_r * present_pressure_values + 1.0) /
-             ((beta_r * present_temperature_values + 1.0) *
-              (beta_r * present_temperature_values + 1.0))) *
-            phi_T[j] * (present_velocity_gradients * present_velocity_values);
-
-          local_matrix_ij +=
-            rho_ref * body_force * phi_u[i] *
-            (beta_r * phi_T[j] * (alpha_r * present_pressure_values + 1)) /
-            ((beta_r * present_temperature_values + 1) *
-             (beta_r * present_temperature_values + 1));
-        }
-
-        if (i_is_p && j_is_u)
-        {
-          assemble = true;
-
-          local_matrix_ij += phi_p[i] * div_phi_u[j];
-          local_matrix_ij +=
-            phi_p[i] * a_p * phi_u[j] * present_pressure_gradients;
-          local_matrix_ij +=
-            -phi_p[i] * b_T * phi_u[j] * present_temperature_gradients;
-        }
-
-        if (i_is_p && j_is_p)
-        {
-          assemble = true;
-
-          local_matrix_ij += phi_p[i] * (-alpha_r * alpha_r) /
-                             ((alpha_r * present_pressure_values + 1.0) *
-                              (alpha_r * present_pressure_values + 1.0)) *
-                             dpdt * phi_p[j];
-          local_matrix_ij += phi_p[i] * a_p * bdf_c0 * phi_p[j];
-          local_matrix_ij += phi_p[i] * (-alpha_r * alpha_r) /
-                             ((alpha_r * present_pressure_values + 1.0) *
-                              (alpha_r * present_pressure_values + 1.0)) *
-                             phi_p[j] * present_velocity_values *
-                             present_pressure_gradients;
-          local_matrix_ij +=
-            phi_p[i] * a_p * present_velocity_values * grad_phi_p[j];
-        }
-
-        if (i_is_p && j_is_T)
-        {
-          assemble = true;
-
-          local_matrix_ij += phi_p[i] * (beta_r * beta_r) /
-                             ((beta_r * present_temperature_values + 1.0) *
-                              (beta_r * present_temperature_values + 1.0)) *
-                             dTdt * phi_T[j];
-          local_matrix_ij += -phi_p[i] * b_T * bdf_c0 * phi_T[j];
-          local_matrix_ij += phi_p[i] * (beta_r * beta_r) /
-                             ((beta_r * present_temperature_values + 1.0) *
-                              (beta_r * present_temperature_values + 1.0)) *
-                             present_velocity_values *
-                             present_temperature_gradients * phi_T[j];
-          local_matrix_ij +=
-            -phi_p[i] * b_T * present_velocity_values * grad_phi_T[j];
-        }
-
-        if (i_is_T && j_is_u)
-        {
-          assemble = true;
-
-          local_matrix_ij +=
-            phi_T[i] * rho * cp * phi_u[j] * present_temperature_gradients;
-          local_matrix_ij += -phi_T[i] * phi_u[j] * present_pressure_gradients;
-          local_matrix_ij +=
-            -phi_T[i] * 4.0 * mu *
-            scalar_product(present_velocity_sym_gradients, sym_grad_phi_u[j]);
-          local_matrix_ij += phi_T[i] * 4.0 / 3.0 * mu *
-                             present_velocity_divergence * div_phi_u[j];
-        }
-
-        if (i_is_T && j_is_p)
-        {
-          assemble = true;
-
-          local_matrix_ij += phi_T[i] * rho_ref * cp * alpha_r /
-                             (beta_r * present_temperature_values + 1.0) *
-                             dTdt * phi_p[j];
-          local_matrix_ij += phi_T[i] * rho_ref * cp * alpha_r /
-                             (beta_r * present_temperature_values + 1.0) *
-                             phi_p[j] * present_velocity_values *
-                             present_temperature_gradients;
-          local_matrix_ij += -phi_T[i] * bdf_c0 * phi_p[j];
-          local_matrix_ij +=
-            -phi_T[i] * present_velocity_values * grad_phi_p[j];
-        }
-
-        if (i_is_T && j_is_T)
-        {
-          assemble = true;
-
-          local_matrix_ij += -phi_T[i] * rho_ref * cp *
-                             (alpha_r * present_pressure_values + 1.0) /
-                             ((beta_r * present_temperature_values + 1.0) *
-                              (beta_r * present_temperature_values + 1.0)) *
-                             beta_r * dTdt * phi_T[j];
-          local_matrix_ij += phi_T[i] * rho * cp * bdf_c0 * phi_T[j];
-          local_matrix_ij += -phi_T[i] * rho_ref * cp * beta_r *
-                             (alpha_r * present_pressure_values + 1.0) /
-                             ((beta_r * present_temperature_values + 1.0) *
-                              (beta_r * present_temperature_values + 1.0)) *
-                             phi_T[j] * present_velocity_values *
-                             present_temperature_gradients;
-          local_matrix_ij +=
-            phi_T[i] * rho * cp * present_velocity_values * grad_phi_T[j];
-          local_matrix_ij += k * grad_phi_T[i] * grad_phi_T[j];
-        }
-
-        if (assemble)
-        {
-          local_matrix_ij *= JxW;
-          local_matrix(i, j) += local_matrix_ij;
-        }
-      }
-    }
-  }
-
-  //
-  // Face contributions
-  //
-  if (cell->at_boundary())
-    for (const auto i_face : cell->face_indices())
-    {
-      const auto &face = cell->face(i_face);
-      if (face->at_boundary())
-      {
-        const auto  boundary_id = scratch_data.face_boundary_id[i_face];
-        const auto &bc_fluid    = this->param.fluid_bc.at(boundary_id);
-        if (bc_fluid.type == BoundaryConditions::FluidBCType::weak_pressure ||
-            bc_fluid.type == BoundaryConditions::FluidBCType::
-                               no_tangential_flow_with_weak_pressure)
-        {
-          for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
-          {
-            const double face_JxW = scratch_data.face_JxW_moving[i_face][q];
-            const auto  &n        = scratch_data.face_normals_moving[i_face][q];
-
-            const auto &phi_u_face     = scratch_data.phi_u_face[i_face][q];
-            const auto &div_phi_u_face = scratch_data.div_phi_u_face[i_face][q];
-            const auto &sym_grad_phi_u_face =
-              scratch_data.sym_grad_phi_u_face[i_face][q];
-
-            for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-            {
-              const unsigned int component_i = scratch_data.components[i];
-              const bool i_is_u = this->ordering->is_velocity(component_i);
-
-              for (unsigned int j = 0; j < scratch_data.dofs_per_cell; ++j)
-              {
-                const unsigned int component_j = scratch_data.components[j];
-                const bool j_is_u = this->ordering->is_velocity(component_j);
-
-                double local_matrix_ij = 0.0;
-                bool   assemble        = false;
-
-                if (i_is_u && j_is_u)
-                {
-                  assemble = true;
-
-                  local_matrix_ij +=
-                    (-mu * 2.0 * sym_grad_phi_u_face[j] * n * phi_u_face[i] +
-                     2.0 / 3.0 * mu * div_phi_u_face[j] * n * phi_u_face[i]);
-                }
-
-                if (assemble)
-                {
-                  local_matrix_ij *= face_JxW;
-                  local_matrix(i, j) += local_matrix_ij;
-                }
-              }
-            }
-          }
-        }
-      }
-    }
-
-  cell->get_dof_indices(local_dof_indices);
+  cell->get_dof_indices(copy_data.dof_indices());
 }
 
 template <int dim>
@@ -698,6 +405,7 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
   CopyData                                             &copy_data)
 {
   copy_data.cell_is_locally_owned = cell->is_locally_owned();
+  copy_data.cell_is_at_boundary   = cell->at_boundary();
 
   if (!cell->is_locally_owned())
     return;
@@ -708,240 +416,13 @@ void CompressibleNSSolver<dim>::assemble_local_rhs(
                       *this->source_terms,
                       *this->exact_solution);
 
-  auto &local_rhs         = copy_data.local_rhs();
-  auto &local_dof_indices = copy_data.dof_indices();
-  local_rhs               = 0;
+  auto &local_rhs = copy_data.local_rhs();
+  local_rhs       = 0;
 
-  const double mu = this->param.physical_properties.fluids[0].dynamic_viscosity;
-  const double k =
-    this->param.physical_properties.fluids[0].thermal_conductivity;
-  const double cp = this->param.physical_properties.fluids[0]
-                      .heat_capacity_at_constant_pressure;
-  const double rho_ref = this->param.physical_properties.fluids[0].density;
-  const double p_ref   = this->param.physical_properties.fluids[0].pressure_ref;
-  const double T_ref =
-    this->param.physical_properties.fluids[0].temperature_ref;
+  for (const auto &assembler : assemblers)
+    assembler->assemble_rhs(scratch_data, copy_data);
 
-  const double alpha_r = 1.0 / p_ref;
-  const double beta_r  = 1.0 / T_ref;
-
-  const auto body_force = this->param.physical_properties.body_force;
-
-  //
-  // Volume contributions
-  //
-  const SymmetricTensor<2, dim> identity_tensor = unit_symmetric_tensor<dim>();
-  for (unsigned int q = 0; q < scratch_data.n_q_points; ++q)
-  {
-    const double JxW = scratch_data.JxW_moving[q];
-
-    const auto &present_velocity_values =
-      scratch_data.present_velocity_values[q];
-    const auto &present_velocity_gradients =
-      scratch_data.present_velocity_gradients[q];
-    const auto &present_pressure_values =
-      scratch_data.present_pressure_values[q];
-    const auto &present_pressure_gradients =
-      scratch_data.present_pressure_gradients[q];
-    const auto &source_term_velocity = scratch_data.source_term_velocity[q];
-    const auto &source_term_pressure = scratch_data.source_term_pressure[q];
-    const auto &source_term_temperature =
-      scratch_data.source_term_temperature[q];
-    const double present_velocity_divergence =
-      trace(present_velocity_gradients);
-    const auto &D = scratch_data.present_velocity_sym_gradients[q];
-    const auto &present_temperature_values =
-      scratch_data.present_temperature_values[q];
-    const auto &present_temperature_gradients =
-      scratch_data.present_temperature_gradients[q];
-
-    const Tensor<1, dim> dudt =
-      this->time_handler.compute_time_derivative_at_quadrature_node(
-        q, present_velocity_values, scratch_data.previous_velocity_values);
-
-    const double dpdt =
-      this->time_handler.compute_time_derivative_at_quadrature_node(
-        q, present_pressure_values, scratch_data.previous_pressure_values);
-
-    const double dTdt =
-      this->time_handler.compute_time_derivative_at_quadrature_node(
-        q,
-        present_temperature_values,
-        scratch_data.previous_temperature_values);
-
-    const double rho = rho_ref * ((alpha_r * present_pressure_values + 1.0) /
-                                  (beta_r * present_temperature_values + 1.0));
-
-    const double a_p = alpha_r / (alpha_r * present_pressure_values + 1.0);
-    const double b_T = beta_r / (beta_r * present_temperature_values + 1.0);
-
-    const auto &phi_p      = scratch_data.phi_p[q];
-    const auto &phi_u      = scratch_data.phi_u[q];
-    const auto &phi_T      = scratch_data.phi_T[q];
-    const auto &grad_phi_u = scratch_data.grad_phi_u[q];
-    const auto &div_phi_u  = scratch_data.div_phi_u[q];
-    const auto &grad_phi_T = scratch_data.grad_phi_T[q];
-
-    for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-    {
-      double local_rhs_i = -(
-        // Continuity
-        present_velocity_divergence * phi_p[i] +
-        a_p * (dpdt + present_velocity_values * present_pressure_gradients) *
-          phi_p[i] -
-        b_T * (dTdt + present_velocity_values * present_temperature_gradients) *
-          phi_p[i] +
-        source_term_pressure * phi_p[i]
-
-        // Momentum
-        + rho * (dudt * phi_u[i] + present_velocity_gradients *
-                                     present_velocity_values * phi_u[i]) -
-        present_pressure_values * div_phi_u[i] +
-        scalar_product(2 * mu * D - 2.0 / 3.0 * mu *
-                                      present_velocity_divergence *
-                                      identity_tensor,
-                       grad_phi_u[i]) +
-        source_term_velocity * phi_u[i] -
-        rho * body_force * phi_u[i]
-
-        // Energy
-        + rho * cp *
-            (dTdt + present_velocity_values * present_temperature_gradients) *
-            phi_T[i] -
-        (dpdt + present_velocity_values * present_pressure_gradients) *
-          phi_T[i] +
-        k * grad_phi_T[i] * present_temperature_gradients -
-        2.0 * mu * scalar_product(D, D) * phi_T[i] +
-        2.0 / 3.0 * mu * present_velocity_divergence *
-          present_velocity_divergence * phi_T[i] +
-        source_term_temperature * phi_T[i]);
-
-      local_rhs_i *= JxW;
-      local_rhs(i) += local_rhs_i;
-    }
-  }
-
-  //
-  // Face contributions
-  //
-  if (cell->at_boundary())
-    for (const auto i_face : cell->face_indices())
-    {
-      const auto &face = cell->face(i_face);
-      if (face->at_boundary())
-      {
-        // Traction prescribed on the free components of a partial Dirichlet
-        // condition (exact solution or user data, see
-        // Assembly::IncompressibleNavierStokes::TractionAssembler)
-        const auto &fluid_bc =
-          this->param.fluid_bc.at(scratch_data.face_boundary_id[i_face]);
-        if (fluid_bc.dirichlet_components !=
-            BoundaryConditions::DirichletComponents::all)
-        {
-          for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
-          {
-            const double face_JxW = scratch_data.face_JxW_moving[i_face][q];
-            const auto  &n        = scratch_data.face_normals_moving[i_face][q];
-
-            // Traction sigma n = (-p I + tau) n
-            Tensor<1, dim> sigma_dot_n;
-            if (fluid_bc.type ==
-                BoundaryConditions::FluidBCType::input_function)
-              sigma_dot_n = scratch_data.face_input_traction_values[i_face][q];
-            else
-            {
-              const auto &grad_u_exact =
-                scratch_data.exact_face_velocity_gradients[i_face][q];
-              const auto div_u_exact =
-                scratch_data.exact_face_velocity_divergences[i_face][q];
-              const double p_exact =
-                scratch_data.exact_face_pressure_values[i_face][q];
-
-              const SymmetricTensor<2, dim> D = symmetrize(grad_u_exact);
-              const SymmetricTensor<2, dim> tau =
-                2.0 * mu * D - 2.0 / 3.0 * mu * div_u_exact * identity_tensor;
-
-              sigma_dot_n = (tau - p_exact * identity_tensor) * n;
-            }
-
-            sigma_dot_n = BoundaryConditions::project_onto_free_components(
-              fluid_bc.dirichlet_components, n, sigma_dot_n);
-
-            const auto &phi_u_face = scratch_data.phi_u_face[i_face][q];
-
-            for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-              local_rhs(i) -= -(sigma_dot_n * phi_u_face[i]) * face_JxW;
-          }
-        }
-
-        // Pressure condition on a face (traction)
-        const auto  boundary_id = scratch_data.face_boundary_id[i_face];
-        const auto &bc_fluid    = this->param.fluid_bc.at(boundary_id);
-        if (bc_fluid.type == BoundaryConditions::FluidBCType::weak_pressure ||
-            bc_fluid.type == BoundaryConditions::FluidBCType::
-                               no_tangential_flow_with_weak_pressure)
-        {
-          for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
-          {
-            const double face_JxW = scratch_data.face_JxW_moving[i_face][q];
-            const auto  &n        = scratch_data.face_normals_moving[i_face][q];
-
-            const auto &present_face_velocity_gradients =
-              scratch_data.present_face_velocity_gradients[i_face][q];
-            const auto &present_face_velocity_divergence =
-              scratch_data.present_face_velocity_divergence[i_face][q];
-            const double &pressure_bc =
-              scratch_data.face_input_pressure_values[i_face][q];
-
-            const SymmetricTensor<2, dim> D =
-              symmetrize(present_face_velocity_gradients);
-            const SymmetricTensor<2, dim> tau =
-              2.0 * mu * D - 2.0 / 3.0 * mu * present_face_velocity_divergence *
-                               identity_tensor;
-
-            const auto &phi_u_face = scratch_data.phi_u_face[i_face][q];
-
-            for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-            {
-              local_rhs(i) -=
-                ((pressure_bc * identity_tensor - tau) * n * phi_u_face[i]) *
-                face_JxW;
-            }
-          }
-        }
-
-        const auto  boundary_id_heat = scratch_data.face_boundary_id[i_face];
-        const auto &bc_heat          = this->param.heat_bc.at(boundary_id_heat);
-
-        if (bc_heat.type == BoundaryConditions::HeatBCType::heat_flux)
-        {
-          for (unsigned int q = 0; q < scratch_data.n_faces_q_points; ++q)
-          {
-            const double face_JxW   = scratch_data.face_JxW_moving[i_face][q];
-            const auto  &phi_T_face = scratch_data.phi_T_face[i_face][q];
-
-            const double q_n =
-              scratch_data.face_input_heat_flux_values[i_face][q];
-
-            for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-            {
-              const unsigned int component_i = scratch_data.components[i];
-              const bool i_is_T = this->ordering->is_temperature(component_i);
-
-              if (i_is_T)
-                local_rhs(i) -= q_n * phi_T_face[i] * face_JxW;
-            }
-          }
-        }
-
-        if (bc_heat.type == BoundaryConditions::HeatBCType::no_flux)
-        {
-          // Nothing to add
-        }
-      }
-    }
-
-  cell->get_dof_indices(local_dof_indices);
+  cell->get_dof_indices(copy_data.dof_indices());
 }
 
 template <int dim>

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/).
 Please use the tags "Added", "Changed" or "Fixed", depending on the nature of the changes.
 
+## [Unreleased]
+
+### Changed
+Add assemblers for the compressible solver (volume, traction and heat flux), with some optimizations. Remove unused vectors from ScratchData. [#NNN](https://github.com/arthurbawin/fez/pull/NNN)
+
 ## [0.0.0] 2026-12-25
 
 ### Changed

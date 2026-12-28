@@ -550,7 +550,7 @@ namespace NavierStokesScratch
 
     void reinit_compressible_cell(const FEValues<dim> &fe_values,
                                   const Function<dim> & /*source_terms*/,
-                                  const Function<dim> &exact_solution)
+                                  const Function<dim> & /*exact_solution*/)
     {
       const auto &dof_values = current_local_dof_values;
 
@@ -571,19 +571,6 @@ namespace NavierStokesScratch
           previous_local_dof_values[i], previous_temperature_values[i]);
       }
 
-      // Exact solution at cell quadrature points (layout u-v-(w-)p-T)
-      exact_solution.vector_value_list(fe_values.get_quadrature_points(),
-                                       exact_solution_full_cell);
-
-      for (unsigned int q = 0; q < n_q_points; ++q)
-      {
-        for (unsigned int d = 0; d < dim; ++d)
-          exact_velocity_values_cell[q][d] =
-            exact_solution_full_cell[q](u_lower + d);
-        exact_pressure_values_cell[q]    = exact_solution_full_cell[q](p_lower);
-        exact_temperature_values_cell[q] = exact_solution_full_cell[q](t_lower);
-      }
-
       // Get jacobian, shape functions and set source terms
       for (unsigned int q = 0; q < n_q_points; ++q)
       {
@@ -592,9 +579,13 @@ namespace NavierStokesScratch
         const double p_star = present_pressure_values[q];
         const double T_star = present_temperature_values[q];
 
-        // Total pressure p = p_ref + p_star, and similarly for temperature
-        present_pressure_absolute_values[q]    = pressure_ref + p_star;
-        present_temperature_absolute_values[q] = temperature_ref + T_star;
+        // Time derivatives
+        present_pressure_time_derivatives[q] =
+          time_handler.compute_time_derivative_at_quadrature_node(
+            q, p_star, previous_pressure_values);
+        present_temperature_time_derivatives[q] =
+          time_handler.compute_time_derivative_at_quadrature_node(
+            q, T_star, previous_temperature_values);
 
         a_p[q] = alpha_r / (alpha_r * p_star + 1.0);
         b_T[q] = beta_r / (beta_r * T_star + 1.0);
@@ -602,11 +593,13 @@ namespace NavierStokesScratch
         density[q] =
           density_ref * ((alpha_r * p_star + 1.0) / (beta_r * T_star + 1.0));
 
-        for (unsigned int k = 0; k < dofs_per_cell; ++k)
+        for (const unsigned int k : pressure_dofs)
+          grad_phi_p[q][k] = fe_values.shape_grad(k, q);
+
+        for (const unsigned int k : temperature_dofs)
         {
-          grad_phi_p[q][k] = fe_values[pressure].gradient(k, q);
-          phi_T[q][k]      = fe_values[temperature].value(k, q);
-          grad_phi_T[q][k] = fe_values[temperature].gradient(k, q);
+          phi_T[q][k]      = fe_values.shape_value(k, q);
+          grad_phi_T[q][k] = fe_values.shape_grad(k, q);
         }
       }
     }
@@ -614,20 +607,8 @@ namespace NavierStokesScratch
     void reinit_compressible_face(const unsigned int       i_face,
                                   const FEFaceValues<dim> &fe_face_values,
                                   const Function<dim> & /*source_terms*/,
-                                  const Function<dim> &exact_solution)
+                                  const Function<dim> & /*exact_solution*/)
     {
-      fe_face_values[pressure].get_function_values_from_local_dof_values(
-        current_local_dof_values, present_face_pressure_values[i_face]);
-
-      fe_face_values[temperature].get_function_values_from_local_dof_values(
-        current_local_dof_values, present_face_temperature_values[i_face]);
-
-      fe_face_values[temperature].get_function_gradients_from_local_dof_values(
-        current_local_dof_values, present_face_temperature_gradients[i_face]);
-
-      exact_solution.vector_gradient_list(
-        fe_face_values.get_quadrature_points(), grad_exact_solution_full);
-
       const auto &quad_points = fe_face_values.get_quadrature_points();
 
       // Fluid and heat boundary condition on this face
@@ -657,18 +638,8 @@ namespace NavierStokesScratch
         present_face_velocity_divergence[i_face][q] =
           trace(present_face_velocity_gradients[i_face][q]);
 
-        present_face_temperature_absolute_values[i_face][q] =
-          temperature_ref + present_face_temperature_values[i_face][q];
-
-        exact_face_temperature_gradients[i_face][q] =
-          grad_exact_solution_full[q][t_lower];
-
-        for (unsigned int k = 0; k < dofs_per_cell; ++k)
-        {
-          phi_T_face[i_face][q][k] = fe_face_values[temperature].value(k, q);
-          grad_phi_T_face[i_face][q][k] =
-            fe_face_values[temperature].gradient(k, q);
-        }
+        for (const unsigned int k : temperature_dofs)
+          phi_T_face[i_face][q][k] = fe_face_values.shape_value(k, q);
       }
     }
 
@@ -1280,6 +1251,7 @@ namespace NavierStokesScratch
       position_dofs.clear();
       tracer_dofs.clear();
       potential_dofs.clear();
+      temperature_dofs.clear();
 
       for (const unsigned int i : active_fe_values->dof_indices())
       {
@@ -1297,6 +1269,8 @@ namespace NavierStokesScratch
           tracer_dofs.push_back(i);
         else if (ordering.is_potential(comp))
           potential_dofs.push_back(i);
+        else if (ordering.is_temperature(comp))
+          temperature_dofs.push_back(i);
       }
 
       if (active_fe_index != shape_function_data_fe_index)
@@ -1510,6 +1484,7 @@ namespace NavierStokesScratch
     std::vector<unsigned int> position_dofs;
     std::vector<unsigned int> tracer_dofs;
     std::vector<unsigned int> potential_dofs;
+    std::vector<unsigned int> temperature_dofs;
 
     /**
      * The local velocity dofs grouped by scalar shape function, for a velocity
@@ -1570,8 +1545,6 @@ namespace NavierStokesScratch
                                      present_face_velocity_sym_gradients;
     std::vector<std::vector<double>> present_face_velocity_divergence;
 
-    std::vector<std::vector<double>> present_face_pressure_values;
-
     // Imposed (pseudo-)traction
     std::vector<std::vector<Tensor<1, dim>>> face_input_traction_values;
 
@@ -1597,12 +1570,6 @@ namespace NavierStokesScratch
     std::vector<Vector<double>> source_term_full_moving;
     std::vector<Tensor<1, dim>> source_term_velocity;
     std::vector<double>         source_term_pressure;
-
-    // Exact solution (cell/volume quadrature points)
-    std::vector<Vector<double>> exact_solution_full_cell;
-    std::vector<Tensor<1, dim>> exact_velocity_values_cell;
-    std::vector<double>         exact_pressure_values_cell;
-    std::vector<double>         exact_temperature_values_cell;
 
     // Exact solution (faces)
     std::vector<Vector<double>>              exact_solution_full;
@@ -1642,26 +1609,19 @@ namespace NavierStokesScratch
 
     std::vector<std::vector<double>> previous_pressure_values;
     std::vector<Tensor<1, dim>>      present_pressure_gradients;
+    std::vector<double>              present_pressure_time_derivatives;
     std::vector<double>              present_temperature_values;
     std::vector<Tensor<1, dim>>      present_temperature_gradients;
+    std::vector<double>              present_temperature_time_derivatives;
     std::vector<std::vector<double>> previous_temperature_values;
-
-    // Thermodynamic fields: p = p^* + p_ref, T = T^* + T_ref
-    std::vector<double> present_pressure_absolute_values;
-    std::vector<double> present_temperature_absolute_values;
 
     std::vector<std::vector<double>>         phi_T;
     std::vector<std::vector<Tensor<1, dim>>> grad_phi_T;
 
     std::vector<double> source_term_temperature;
 
-    // Temperature fields on faces (T = T^* + T_ref for absolute values)
-    std::vector<std::vector<double>> present_face_temperature_values;
-    std::vector<std::vector<double>> present_face_temperature_absolute_values;
-    std::vector<std::vector<Tensor<1, dim>>> exact_face_temperature_gradients;
-    std::vector<std::vector<std::vector<double>>>         phi_T_face;
-    std::vector<std::vector<std::vector<Tensor<1, dim>>>> grad_phi_T_face;
-    std::vector<std::vector<Tensor<1, dim>>> present_face_temperature_gradients;
+    // Temperature shape functions on faces, only set at temperature_dofs
+    std::vector<std::vector<std::vector<double>>> phi_T_face;
 
     /**
      * Pseudo-solid and ALE

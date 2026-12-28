@@ -57,7 +57,7 @@ public:
   /**
    * Create the volume and boundary assemblers for this solver.
    */
-  virtual void setup_assemblers() override {}
+  virtual void setup_assemblers() override;
 
   virtual void create_solver_specific_zero_constraints() override;
   virtual void create_solver_specific_nonzero_constraints() override;
@@ -149,10 +149,6 @@ protected:
 
   std::unique_ptr<ScratchData> scratch_data;
 
-  /**
-   * FIXME: Assemblers, empty for now: the matrix and RHS are
-   * assembled in assemble_local_matrix() and assemble_local_rhs().
-   */
   std::vector<std::unique_ptr<Assembler>> assemblers;
 
 protected:

@@ -1,8 +1,8 @@
 #ifndef HEAT_SOLVER_H
 #define HEAT_SOLVER_H
 
+#include <assembly/fe_values_driver.h>
 #include <components_ordering.h>
-#include <copy_data.h>
 #include <deal.II/base/convergence_table.h>
 #include <deal.II/base/index_set.h>
 #include <deal.II/base/table_handler.h>
@@ -35,8 +35,10 @@ using namespace dealii;
 template <int dim>
 class HeatSolver : public GenericSolver<LA::ParVectorType>
 {
-  using ScratchData = ScratchDataHeat<dim>;
-  using CopyData    = CopyDataBase<1>;
+  using ScratchData    = ScratchDataHeat<dim>;
+  using AssemblyDriver = Assembly::FEValuesDriver<dim, ScratchData>;
+  using CopyData       = typename AssemblyDriver::CopyData;
+  using Assembler      = typename AssemblyDriver::Assembler;
 
 public:
   HeatSolver(const ParameterReader<dim> &param);
@@ -62,9 +64,14 @@ public:
   void reset();
 
   /**
-   *
+   * Create the scratch data, assemblers and assembly driver for this solver.
    */
-  void create_scratch_data();
+  void setup_assembly_driver();
+
+  /**
+   * Gather the data of this solver used by the assembly driver.
+   */
+  Assembly::Context<dim> get_assembly_context();
 
   /**
    *
@@ -153,38 +160,12 @@ public:
   /**
    *
    */
-  void assemble_local_matrix(
-    const typename DoFHandler<dim>::active_cell_iterator &cell,
-    ScratchData                                          &scratch_data,
-    CopyData                                             &copy_data);
-
-  /**
-   *
-   */
-  void copy_local_to_global_matrix(const CopyData &copy_data);
-
-  /**
-   *
-   */
   void compare_analytical_matrix_with_fd();
 
   /**
    *
    */
   virtual void assemble_rhs() override;
-
-  /**
-   *
-   */
-  void
-  assemble_local_rhs(const typename DoFHandler<dim>::active_cell_iterator &cell,
-                     ScratchData &scratch_data,
-                     CopyData    &copy_data);
-
-  /**
-   *
-   */
-  void copy_local_to_global_rhs(const CopyData &copy_data);
 
   /**
    *
@@ -293,7 +274,7 @@ protected:
   parallel::DistributedTriangulationBase<dim> *triangulation;
   DoFHandler<dim>                             *dof_handler;
 
-  std::unique_ptr<ScratchData> scratch_data;
+  std::unique_ptr<AssemblyDriver> assembly_driver;
 
   std::vector<unsigned char> dofs_to_component;
 

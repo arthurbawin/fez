@@ -2,12 +2,9 @@
 #include <assembly/elasticity_assemblers.h>
 #include <assembly/incompressible_ns_assemblers.h>
 #include <assembly/lagrange_multiplier_assemblers.h>
-#include <compare_matrix.h>
 #include <components_ordering.h>
-#include <copy_data.h>
 #include <deal.II/base/mpi.h>
 #include <deal.II/base/symmetric_tensor.h>
-#include <deal.II/base/work_stream.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
@@ -203,23 +200,19 @@ template <int dim>
 FSISolver<dim>::~FSISolver() = default;
 
 template <int dim>
-void FSISolver<dim>::create_scratch_data()
+std::unique_ptr<Assembly::DriverBase<dim>>
+FSISolver<dim>::create_assembly_driver()
 {
-  scratch_data = std::make_unique<ScratchData>(*this->ordering,
-                                               *fe,
-                                               *this->fixed_mapping,
-                                               *this->moving_mapping,
-                                               *this->quadrature,
-                                               *this->face_quadrature,
-                                               this->time_handler,
-                                               this->param);
-  this->setup_scratch_data(*scratch_data, assemblers);
-}
+  auto scratch_data = std::make_unique<ScratchData>(*this->ordering,
+                                                    *fe,
+                                                    *this->fixed_mapping,
+                                                    *this->moving_mapping,
+                                                    *this->quadrature,
+                                                    *this->face_quadrature,
+                                                    this->time_handler,
+                                                    this->param);
 
-template <int dim>
-void FSISolver<dim>::setup_assemblers()
-{
-  assemblers.clear();
+  std::vector<std::unique_ptr<Assembler>> assemblers;
 
   using namespace Assembly::IncompressibleNavierStokes;
 
@@ -236,6 +229,10 @@ void FSISolver<dim>::setup_assemblers()
 
   Assembly::Elasticity::setup_assemblers<dim, ScratchData, CopyData>(
     this->param, *this->ordering, assemblers);
+
+  return std::make_unique<AssemblyDriver>(std::move(scratch_data),
+                                          std::move(assemblers),
+                                          this->get_source_term_cache());
 }
 
 template <int dim>
@@ -2038,141 +2035,6 @@ void FSISolver<dim>::create_sparsity_pattern()
 }
 
 template <int dim>
-void FSISolver<dim>::assemble_matrix()
-{
-  TimerOutput::Scope t(this->computing_timer, "Assemble matrix");
-
-  CopyData copy_data(*fe);
-
-  this->system_matrix = 0;
-  this->do_matrix_assembly(*this,
-                           this->dof_handler->begin_active(),
-                           this->dof_handler->end(),
-                           *scratch_data,
-                           copy_data,
-                           this->param.nonlinear_solver.analytic_jacobian);
-  this->system_matrix.compress(VectorOperation::add);
-
-  if (this->param.fsi.enable_coupling)
-    add_algebraic_position_coupling_to_matrix();
-}
-
-template <int dim>
-void FSISolver<dim>::assemble_local_matrix(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned        = cell->is_locally_owned();
-  copy_data.cell_is_at_boundary          = cell->at_boundary();
-  copy_data.cell_has_lagrange_multiplier = true;
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(cell,
-                      this->evaluation_point,
-                      *this->previous_solutions,
-                      *this->source_terms,
-                      *this->exact_solution);
-
-  auto &local_matrix      = copy_data.local_matrix();
-  auto &local_dof_indices = copy_data.dof_indices();
-  local_matrix            = 0;
-
-  for (const auto &assembler : assemblers)
-    assembler->assemble_matrix(scratch_data, copy_data);
-
-  cell->get_dof_indices(local_dof_indices);
-}
-
-template <int dim>
-void FSISolver<dim>::copy_local_to_global_matrix(const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-
-  this->zero_constraints.distribute_local_to_global(copy_data.local_matrix(),
-                                                    copy_data.dof_indices(),
-                                                    this->system_matrix);
-}
-
-template <int dim>
-void FSISolver<dim>::compare_analytical_matrix_with_fd()
-{
-  CopyData copy_data(*fe);
-  Verification::compare_analytical_matrix_with_fd<dim>(
-    *this,
-    *scratch_data,
-    copy_data,
-    this->param.nonlinear_solver.write_problematic_elements);
-}
-
-template <int dim>
-void FSISolver<dim>::assemble_rhs()
-{
-  TimerOutput::Scope t(this->computing_timer, "Assemble RHS");
-
-  this->system_rhs = 0;
-
-  CopyData copy_data(*fe);
-
-  // Assemble RHS (multithreaded if supported)
-  WorkStream::run(this->dof_handler->begin_active(),
-                  this->dof_handler->end(),
-                  *this,
-                  &FSISolver::assemble_local_rhs,
-                  &FSISolver::copy_local_to_global_rhs,
-                  *scratch_data,
-                  copy_data);
-
-  this->system_rhs.compress(VectorOperation::add);
-
-  if (this->param.fsi.enable_coupling)
-    add_algebraic_position_coupling_to_rhs();
-}
-
-template <int dim>
-void FSISolver<dim>::assemble_local_rhs(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned        = cell->is_locally_owned();
-  copy_data.cell_is_at_boundary          = cell->at_boundary();
-  copy_data.cell_has_lagrange_multiplier = true;
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(cell,
-                      this->evaluation_point,
-                      *this->previous_solutions,
-                      *this->source_terms,
-                      *this->exact_solution);
-
-  auto &local_rhs         = copy_data.local_rhs();
-  auto &local_dof_indices = copy_data.dof_indices();
-  local_rhs               = 0;
-
-  for (const auto &assembler : assemblers)
-    assembler->assemble_rhs(scratch_data, copy_data);
-
-  cell->get_dof_indices(local_dof_indices);
-}
-
-template <int dim>
-void FSISolver<dim>::copy_local_to_global_rhs(const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-
-  this->zero_constraints.distribute_local_to_global(copy_data.local_rhs(),
-                                                    copy_data.dof_indices(),
-                                                    this->system_rhs);
-}
-
-template <int dim>
 void FSISolver<dim>::add_algebraic_position_coupling_to_matrix()
 {
   TimerOutput::Scope t(this->computing_timer, "Apply constraints to matrix");
@@ -3123,7 +2985,7 @@ void FSISolver<dim>::check_velocity_boundary() const
 {
   LagrangeMultiplierTools::check_no_slip_on_boundary<dim>(
     this->param,
-    *scratch_data,
+    dynamic_cast<AssemblyDriver &>(*this->assembly_driver).get_scratch_data(),
     *this->dof_handler,
     this->evaluation_point,
     *this->previous_solutions,

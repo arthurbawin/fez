@@ -9,6 +9,7 @@
 #include <deal.II/fe/mapping.h>
 #include <deal.II/lac/generic_linear_algebra.h>
 #include <parameter_reader.h>
+#include <time_handler.h>
 #include <types.h>
 
 using namespace dealii;
@@ -80,6 +81,13 @@ public:
    */
   void set_keep_tau_constant(const bool /*keep_constant*/) {}
 
+  /**
+   * Dummy setters for the assembly driver interface. This scratch does not
+   * cache the source terms, and no assembler reads its data on the cell faces.
+   */
+  void set_source_term_cache(SourceTermCache<dim> * /*cache*/) {}
+  void set_enable_face_data(const bool /*enable*/) {}
+
 private:
   void allocate()
   {
@@ -92,6 +100,7 @@ private:
     temperature_gradients.resize(n_q_points);
     previous_temperature_values.resize(time_handler.n_previous_solutions,
                                        std::vector<double>(n_q_points));
+    temperature_time_derivatives.resize(n_q_points);
     phi_t.resize(n_q_points, std::vector<double>(dofs_per_cell));
     grad_phi_t.resize(n_q_points, std::vector<Tensor<1, dim>>(dofs_per_cell));
 
@@ -102,12 +111,14 @@ private:
 public:
   template <typename VectorType>
   void reinit(const typename DoFHandler<dim>::active_cell_iterator &cell,
-              const VectorType                     &current_solution,
-              const std::vector<VectorType>        &previous_solutions,
-              const std::shared_ptr<Function<dim>> &source_terms,
-              const std::shared_ptr<Function<dim>> & /*exact_solution*/)
+              const VectorType              &current_solution,
+              const std::vector<VectorType> &previous_solutions,
+              const Function<dim>           &source_terms,
+              const Function<dim> & /*exact_solution*/)
   {
     fe_values.reinit(cell);
+
+    bdf_c0 = time_handler.bdf_coefficients[0];
 
     /**
      * Volume contributions
@@ -121,14 +132,18 @@ public:
       fe_values[temperature].get_function_values(
         previous_solutions[i], previous_temperature_values[i]);
 
-    source_terms->vector_value_list(fe_values.get_quadrature_points(),
-                                    source_term_full);
+    source_terms.vector_value_list(fe_values.get_quadrature_points(),
+                                   source_term_full);
 
     // Get jacobian, shape functions and set source terms
     for (unsigned int q = 0; q < n_q_points; ++q)
     {
       JxW[q]                     = fe_values.JxW(q);
       source_term_temperature[q] = source_term_full[q](0);
+
+      temperature_time_derivatives[q] =
+        time_handler.compute_time_derivative_at_quadrature_node(
+          q, temperature_values[q], previous_temperature_values);
 
       for (unsigned int k = 0; k < dofs_per_cell; ++k)
       {
@@ -163,12 +178,17 @@ private:
   FEFaceValues<dim> fe_face_values;
 
 public:
+  const unsigned int active_fe_index = 0;
+
   const unsigned int n_q_points;
   const unsigned int n_faces;
   const unsigned int n_faces_q_points;
   const unsigned int dofs_per_cell;
 
   const TimeHandler &time_handler;
+
+  // Coefficient of the present solution in the time derivative
+  double bdf_c0;
 
   std::vector<double>                      JxW;
   std::vector<unsigned int>                face_boundary_id;
@@ -180,6 +200,7 @@ public:
   std::vector<double>              temperature_values;
   std::vector<Tensor<1, dim>>      temperature_gradients;
   std::vector<std::vector<double>> previous_temperature_values;
+  std::vector<double>              temperature_time_derivatives;
 
   std::vector<std::vector<double>>         phi_t;
   std::vector<std::vector<Tensor<1, dim>>> grad_phi_t;

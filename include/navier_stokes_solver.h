@@ -1,6 +1,7 @@
 #ifndef NAVIER_STOKES_SOLVER_H
 #define NAVIER_STOKES_SOLVER_H
 
+#include <assembly/driver.h>
 #include <components_ordering.h>
 #include <deal.II/base/convergence_table.h>
 #include <deal.II/base/index_set.h>
@@ -27,7 +28,6 @@
 #include <time_handler.h>
 #include <types.h>
 
-#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -43,6 +43,8 @@ using namespace dealii;
  *  - creating the system parallel matrix and vectors
  *  - creating the mesh- and NS-related boundary conditions (constraints)
  *  - advancing the time integration and solving the nonlinear system
+ *  - assembling the matrix and right-hand side, by calling the assembly driver
+ *    created by the derived solver
  *  - computing errors on velocity, pressure and mesh position, if applicable
  *
  * Solver-specific tasks (additional boundary conditions, outputting results,
@@ -57,11 +59,8 @@ using namespace dealii;
  *
  * - creation of the FiniteElements (e.g., FESystem or FECollection), which
  *   depend on the fields layout and specificities of each solver
- * - matrix and rhs assembly
- *   FIXME: This means that currently, each solver assembles its whole set of
- *   equations. In particular, the Navier-Stokes eq. are duplicated across the
- *   solvers, which is not ideal.
- *
+ * - creation of the assembly driver, with the scratch data and the assemblers
+ *   for the equations of each solver
  */
 template <int dim, bool with_moving_mesh = false>
 class NavierStokesSolver : public GenericSolver<LA::ParVectorType>
@@ -211,30 +210,20 @@ public:
   virtual void setup_mappings();
 
   /**
-   * Create the scratch data structure for this solver, and call
-   * setup_scratch_data() on it.
+   * Create the scratch data, assemblers and assembly driver for this solver.
    */
-  virtual void create_scratch_data() = 0;
+  virtual std::unique_ptr<Assembly::DriverBase<dim>>
+  create_assembly_driver() = 0;
 
   /**
-   * Set up the data of the solver used by the created @p scratch_data:
+   * Create the assembly driver for the current mesh, and size the source term
+   * cache it uses with manufactured solutions.
    *
-   * - with manufactured solutions, whose source terms are expensive to
-   *   evaluate, attach a source term cache, so that the source terms are
-   * evaluated once per time step on a fixed mesh instead of at each assembly,
-   * - set a flag to compute the data on the boundary faces only if at least one
-   * of
-   *   @p assemblers reads them.
+   * The driver depends on the mesh, the mappings, the dofs, the constraints and
+   * the sparsity pattern, so this must be called after each change of the mesh,
+   * once all of these are set up.
    */
-  template <typename ScratchDataType, typename AssemblerType>
-  void setup_scratch_data(
-    ScratchDataType                                   &scratch_data,
-    const std::vector<std::unique_ptr<AssemblerType>> &assemblers);
-
-  /**
-   * Create the volume and boundary assemblers for this solver.
-   */
-  virtual void setup_assemblers() = 0;
+  void setup_assembly_driver();
 
   /**
    * Check whether the evaluation_point yields a well-defined residual. For
@@ -402,7 +391,17 @@ public:
   virtual void set_solver_specific_exact_solution() {}
 
   /**
-   * Compare each Jacobian matrix computed in assemble_local_matrix to its
+   * Assemble the Jacobian matrix.
+   */
+  virtual void assemble_matrix() override;
+
+  /**
+   * Assemble the Newton residual.
+   */
+  virtual void assemble_rhs() override;
+
+  /**
+   * Compare each local Jacobian matrix computed by the assembly driver to its
    * finite differences approximation obtained by perturbing the right-hand side
    * (Newton residual). To allow comparing for multiple Newton iterations and/or
    * time steps, this function does not throw if the difference between the
@@ -410,7 +409,7 @@ public:
    * tolerance, but instead prints the local matrices and the problematic
    * entries.
    */
-  virtual void compare_analytical_matrix_with_fd() = 0;
+  virtual void compare_analytical_matrix_with_fd();
 
   /**
    * Solve the linear system for a single nonlinear solver iteration.
@@ -627,6 +626,31 @@ private:
 
 protected:
   /**
+   * Return the solver data needed by the assembly driver. They are only valid
+   * on the current time interval.
+   */
+  Assembly::Context<dim> get_assembly_context();
+
+  /**
+   * Return a pointer to the source term cache if this is a run with a
+   * manufactured solution, and a null pointer otherwise. To be passed to the
+   * assembly driver.
+   */
+  SourceTermCache<dim> *get_source_term_cache();
+
+  /**
+   * Add to the system matrix the terms which are not assembled cell by cell.
+   * This is called after the cell contributions are assembled and the matrix
+   * is compressed, and does nothing by default.
+   */
+  virtual void add_algebraic_terms_to_matrix() {}
+
+  /**
+   * Add additional algebraic constraints to the RHS.
+   */
+  virtual void add_algebraic_terms_to_rhs() {}
+
+  /**
    * Get the descriptions (name and number of components) of the variables
    * solved for in the derived solvers, aside from velocity, pressure and mesh
    * position.
@@ -767,6 +791,12 @@ protected:
    * for runs with manufactured solutions.
    */
   SourceTermCache<dim> source_term_cache;
+
+  /**
+   * Driver assembling the cell contributions to the matrix and right-hand side,
+   * re-created after each change in the mesh.
+   */
+  std::unique_ptr<Assembly::DriverBase<dim>> assembly_driver;
 
   SolverControl                                          solver_control;
   std::unique_ptr<PETScWrappers::SparseDirectMUMPSReuse> direct_solver_reuse;
@@ -928,27 +958,6 @@ NavierStokesSolver<dim, with_moving_mesh>::get_face_quadrature_collection()
 {
   AssertThrow(false, ExcPureFunctionCalled());
   return nullptr;
-}
-
-template <int dim, bool with_moving_mesh>
-template <typename ScratchDataType, typename AssemblerType>
-void NavierStokesSolver<dim, with_moving_mesh>::setup_scratch_data(
-  ScratchDataType                                   &scratch_data,
-  const std::vector<std::unique_ptr<AssemblerType>> &assemblers)
-{
-  // Setup the source term cache
-  if (param.mms_param.enable)
-  {
-    source_term_cache.clear();
-    source_term_cache.reinit(triangulation->n_active_cells());
-    scratch_data.set_source_term_cache(&source_term_cache);
-  }
-
-  // Set face computations flag
-  scratch_data.set_enable_face_data(std::any_of(
-    assemblers.begin(), assemblers.end(), [](const auto &assembler) {
-      return assembler->uses_face_data();
-    }));
 }
 
 #endif

@@ -16,12 +16,13 @@ namespace Assembly
     void WeakNoSlipAssembler<dim, ScratchData, CopyData, with_moving_mesh>::
       assemble_rhs(const ScratchData &scratch_data, CopyData &copy_data) const
     {
-      if (!copy_data.cell_has_lagrange_multiplier)
+      auto &sd = scratch_data;
+
+      // Skip the cells on which the Lagrange multiplier is not defined
+      if (sd.lambda_dofs.empty())
         return;
       if (!copy_data.cell_is_at_boundary)
         return;
-
-      auto &sd = scratch_data;
 
       for (unsigned int i_face = 0; i_face < sd.n_faces; ++i_face)
         if (sd.face_at_boundary[i_face])
@@ -114,12 +115,13 @@ namespace Assembly
       assemble_matrix(const ScratchData &scratch_data,
                       CopyData          &copy_data) const
     {
-      if (!copy_data.cell_has_lagrange_multiplier)
+      auto &sd = scratch_data;
+
+      // Skip the cells on which the Lagrange multiplier is not defined
+      if (sd.lambda_dofs.empty())
         return;
       if (!copy_data.cell_is_at_boundary)
         return;
-
-      auto &sd = scratch_data;
 
       for (unsigned int i_face = 0; i_face < sd.n_faces; ++i_face)
         if (sd.face_at_boundary[i_face])

@@ -423,9 +423,13 @@ Tensor<1, dim> NSSolverBodyFrame<dim>::compute_reaction_force()
   Tensor<1, dim> force;
   CopyData       copy_data(*this->fe);
 
+  auto      &driver = dynamic_cast<AssemblyDriver &>(*this->assembly_driver);
+  auto      &scratch_data = driver.get_scratch_data();
+  const auto context      = this->get_assembly_context();
+
   for (const auto &cell : body_cells)
   {
-    this->assemble_local_rhs(cell, *this->scratch_data, copy_data);
+    driver.assemble_local_rhs(cell, scratch_data, copy_data, context);
     const auto &local_rhs   = copy_data.local_rhs();
     const auto &dof_indices = copy_data.dof_indices();
     for (unsigned int i = 0; i < dof_indices.size(); ++i)
@@ -566,9 +570,14 @@ void NSSolverBodyFrame<dim>::set_rigid_body_matrix_rows()
   CopyData           copy_data(*this->fe);
   FullMatrix<double> rigid_rows(free_masters.size(),
                                 this->fe->n_dofs_per_cell());
+
+  auto      &driver = dynamic_cast<AssemblyDriver &>(*this->assembly_driver);
+  auto      &scratch_data = driver.get_scratch_data();
+  const auto context      = this->get_assembly_context();
+
   for (const auto &cell : body_cells)
   {
-    this->assemble_local_matrix(cell, *this->scratch_data, copy_data);
+    driver.assemble_local_matrix(cell, scratch_data, copy_data, context);
     const auto &local_matrix = copy_data.local_matrix();
     const auto &dof_indices  = copy_data.dof_indices();
 

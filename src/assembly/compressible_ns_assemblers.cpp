@@ -1,6 +1,5 @@
 
 #include <assembly/compressible_ns_assemblers.h>
-#include <components_ordering.h>
 #include <copy_data.h>
 #include <deal.II/base/symmetric_tensor.h>
 #include <parameter_reader.h>
@@ -419,39 +418,6 @@ namespace Assembly
                   matrix_row[j] +=
                     phi_u_i * to_mult_by_phi_u_i[j] * face_JxW_moving;
               }
-            }
-          }
-        }
-    }
-
-    template <int dim, typename ScratchData, typename CopyData>
-    void HeatFluxAssembler<dim, ScratchData, CopyData>::assemble_rhs(
-      const ScratchData &scratch_data,
-      CopyData          &copy_data) const
-    {
-      if (!copy_data.cell_is_at_boundary)
-        return;
-
-      using namespace BoundaryConditions;
-
-      auto &sd        = scratch_data;
-      auto &local_rhs = copy_data.local_rhs(sd.active_fe_index);
-
-      for (unsigned int i_face = 0; i_face < sd.n_faces; ++i_face)
-        if (sd.face_at_boundary[i_face])
-        {
-          const auto &heat_bc = param.heat_bc.at(sd.face_boundary_id[i_face]);
-
-          if (heat_bc.type == HeatBCType::heat_flux)
-          {
-            for (unsigned int q = 0; q < sd.n_faces_q_points; ++q)
-            {
-              const double face_JxW_moving = sd.face_JxW_moving[i_face][q];
-              const double q_n   = sd.face_input_heat_flux_values[i_face][q];
-              const auto  &phi_T = sd.phi_T_face[i_face][q];
-
-              for (const unsigned int i : sd.temperature_dofs)
-                local_rhs(i) -= q_n * phi_T[i] * face_JxW_moving;
             }
           }
         }

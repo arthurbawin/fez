@@ -163,8 +163,9 @@ using namespace dealii;
 template <int dim>
 class NSSolverBodyFrame : public NSSolver<dim>
 {
-  using ScratchData = NavierStokesScratch::ScratchDataIncompressibleNS<dim>;
-  using CopyData    = CopyDataBase<1>;
+  using ScratchData    = NavierStokesScratch::ScratchDataIncompressibleNS<dim>;
+  using AssemblyDriver = Assembly::FEValuesDriver<dim, ScratchData>;
+  using CopyData       = typename AssemblyDriver::CopyData;
 
 public:
   /**

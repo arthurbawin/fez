@@ -1,9 +1,8 @@
 #ifndef ELASTICITY_SOLVER_H
 #define ELASTICITY_SOLVER_H
 
-#include <assembly/assembler.h>
+#include <assembly/fe_values_driver.h>
 #include <components_ordering.h>
-#include <copy_data.h>
 #include <deal.II/base/convergence_table.h>
 #include <deal.II/base/index_set.h>
 #include <deal.II/base/table_handler.h>
@@ -63,9 +62,10 @@ using namespace dealii;
 template <int dim>
 class ElasticitySolver : public GenericSolver<LA::ParVectorType>
 {
-  using ScratchData = ScratchDataElasticity<dim>;
-  using CopyData    = CopyDataBase<1>;
-  using Assembler   = Assembly::AssemblerBase<ScratchData, CopyData>;
+  using ScratchData    = ScratchDataElasticity<dim>;
+  using AssemblyDriver = Assembly::FEValuesDriver<dim, ScratchData>;
+  using CopyData       = typename AssemblyDriver::CopyData;
+  using Assembler      = typename AssemblyDriver::Assembler;
 
 public:
   /**
@@ -101,9 +101,14 @@ public:
   void update_boundary_conditions();
 
   /**
-   * Create the volume and boundary assemblers for this solver.
+   * Create the scratch data, assemblers and assembly driver for this solver.
    */
-  void setup_assemblers();
+  void setup_assembly_driver();
+
+  /**
+   * Return the solver data needed by the assembly driver.
+   */
+  Assembly::Context<dim> get_assembly_context();
 
   void create_sparsity_pattern();
 
@@ -113,13 +118,6 @@ public:
   virtual void solve_linear_system() override;
 
   virtual void assemble_matrix() override;
-
-  void assemble_local_matrix(
-    const typename DoFHandler<dim>::active_cell_iterator &cell,
-    ScratchData                                          &scratchData,
-    CopyData                                             &copy_data);
-
-  void copy_local_to_global_matrix(const CopyData &copy_data);
 
   void compare_analytical_matrix_with_fd();
 
@@ -131,13 +129,6 @@ public:
    * quadrature points. This does not guarantee validity elsewhere in the cell.
    */
   bool evaluation_point_is_valid() const override;
-
-  void
-  assemble_local_rhs(const typename DoFHandler<dim>::active_cell_iterator &cell,
-                     ScratchData &scratchData,
-                     CopyData    &copy_data);
-
-  void copy_local_to_global_rhs(const CopyData &copy_data);
 
   void move_mesh();
 
@@ -182,8 +173,7 @@ protected:
   DoFHandler<dim>                                dof_handler;
   TimeHandler                                    time_handler; // dummy
 
-  std::unique_ptr<ScratchData>            scratch_data;
-  std::vector<std::unique_ptr<Assembler>> assemblers;
+  std::unique_ptr<AssemblyDriver> assembly_driver;
 
   FEValuesExtractors::Vector position_extractor;
   ComponentMask              position_mask;
@@ -197,6 +187,9 @@ protected:
   LA::ParMatrixType system_matrix;
 
   LA::ParVectorType present_solution;
+
+  // Unused by this solver, but needed by the assembly context.
+  const std::vector<LA::ParVectorType> previous_solutions;
 
   std::shared_ptr<Function<dim>> source_terms;
   std::shared_ptr<Function<dim>> exact_solution;

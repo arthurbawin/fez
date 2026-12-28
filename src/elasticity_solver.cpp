@@ -1,8 +1,6 @@
 
 #include <assembly/elasticity_assemblers.h>
 #include <boundary_condition_tools.h>
-#include <compare_matrix.h>
-#include <deal.II/base/work_stream.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
@@ -83,9 +81,6 @@ ElasticitySolver<dim>::ElasticitySolver(const ParameterReader<dim> &param)
   direct_solver_reuse =
     std::make_unique<PETScWrappers::SparseDirectMUMPSReuse>(solver_control,
                                                             mpi_communicator);
-
-  scratch_data = std::make_unique<ScratchData>(
-    *fe, *mapping, *quadrature, *face_quadrature, param);
 }
 
 template <int dim>
@@ -124,16 +119,18 @@ template <int dim>
 void ElasticitySolver<dim>::run()
 {
   reset();
-  setup_assemblers();
   MeshTools::read_mesh(triangulation, param);
   setup_dofs();
   create_zero_constraints();
   create_nonzero_constraints();
   create_sparsity_pattern();
+  setup_assembly_driver();
   set_initial_conditions();
   output_results();
 
   update_boundary_conditions();
+
+  auto &scratch_data = assembly_driver->get_scratch_data();
 
   if (param.elasticity.enable_source_term_on_current_mesh)
   {
@@ -147,8 +144,8 @@ void ElasticitySolver<dim>::run()
       param.elasticity.max_current_mesh_source_term_multiplier;
     const unsigned int n_steps = param.elasticity.n_continuation_steps;
 
-    scratch_data->source_term_moving_mesh_multiplier = c_min;
-    scratch_data->source_term_fixed_mesh_multiplier  = 0.;
+    scratch_data.source_term_moving_mesh_multiplier = c_min;
+    scratch_data.source_term_fixed_mesh_multiplier  = 0.;
 
     // Use a geometric progression to increase the continuation parameter
     const double r =
@@ -159,14 +156,14 @@ void ElasticitySolver<dim>::run()
       pcout << std::endl;
       pcout << "Continuation method - Step " << n + 1 << "/" << n_steps
             << " : source term multiplier = "
-            << scratch_data->source_term_moving_mesh_multiplier << std::endl;
+            << scratch_data.source_term_moving_mesh_multiplier << std::endl;
       pcout << std::endl;
 
       if (param.nonlinear_solver.compare_jacobian_with_finite_differences)
         compare_analytical_matrix_with_fd();
       solve_nonlinear_problem(time_handler);
 
-      scratch_data->source_term_moving_mesh_multiplier *= r;
+      scratch_data.source_term_moving_mesh_multiplier *= r;
     }
   }
   else
@@ -174,8 +171,8 @@ void ElasticitySolver<dim>::run()
     // Source term is evaluated on reference mesh and problem is linear
     // This is the case when performing a convergence study with a
     // manufactured solution, for example.
-    scratch_data->source_term_moving_mesh_multiplier = 0.;
-    scratch_data->source_term_fixed_mesh_multiplier  = 1.;
+    scratch_data.source_term_moving_mesh_multiplier = 0.;
+    scratch_data.source_term_fixed_mesh_multiplier  = 1.;
 
     if (param.nonlinear_solver.compare_jacobian_with_finite_differences)
       compare_analytical_matrix_with_fd();
@@ -186,11 +183,33 @@ void ElasticitySolver<dim>::run()
 }
 
 template <int dim>
-void ElasticitySolver<dim>::setup_assemblers()
+void ElasticitySolver<dim>::setup_assembly_driver()
 {
-  assemblers.clear();
+  auto scratch_data = std::make_unique<ScratchData>(
+    *fe, *mapping, *quadrature, *face_quadrature, param);
+
+  std::vector<std::unique_ptr<Assembler>> assemblers;
   Assembly::Elasticity::setup_assemblers<dim, ScratchData, CopyData>(
     param, ordering, assemblers);
+
+  assembly_driver =
+    std::make_unique<AssemblyDriver>(std::move(scratch_data),
+                                     std::move(assemblers),
+                                     /* source_term_cache = */ nullptr);
+}
+
+template <int dim>
+Assembly::Context<dim> ElasticitySolver<dim>::get_assembly_context()
+{
+  return {param,
+          dof_handler,
+          zero_constraints,
+          evaluation_point,
+          previous_solutions,
+          *source_terms,
+          *exact_solution,
+          system_matrix,
+          system_rhs};
 }
 
 template <int dim>
@@ -312,61 +331,18 @@ void ElasticitySolver<dim>::assemble_matrix()
 {
   TimerOutput::Scope t(computing_timer, "Assemble matrix");
 
-  CopyData copy_data(*fe);
-
   system_matrix = 0;
-  this->do_matrix_assembly(*this,
-                           dof_handler.begin_active(),
-                           dof_handler.end(),
-                           *scratch_data,
-                           copy_data,
-                           this->param.nonlinear_solver.analytic_jacobian);
+  assembly_driver->assemble_matrix(get_assembly_context());
   system_matrix.compress(VectorOperation::add);
-}
-
-template <int dim>
-void ElasticitySolver<dim>::assemble_local_matrix(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned = cell->is_locally_owned();
-  copy_data.cell_is_at_boundary   = cell->at_boundary();
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(cell, evaluation_point, source_terms, exact_solution);
-
-  auto &local_matrix = copy_data.local_matrix();
-  local_matrix       = 0;
-
-  for (const auto &assembler : assemblers)
-    assembler->assemble_matrix(scratch_data, copy_data);
-
-  cell->get_dof_indices(copy_data.dof_indices());
-}
-
-template <int dim>
-void ElasticitySolver<dim>::copy_local_to_global_matrix(
-  const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-  zero_constraints.distribute_local_to_global(copy_data.local_matrix(),
-                                              copy_data.dof_indices(),
-                                              system_matrix);
 }
 
 template <int dim>
 void ElasticitySolver<dim>::compare_analytical_matrix_with_fd()
 {
-  CopyData copy_data(*fe);
-  Verification::compare_analytical_matrix_with_fd<dim>(
-    *this,
-    *scratch_data,
-    copy_data,
-    this->param.nonlinear_solver.write_problematic_elements);
+  // Compare the matrices at the present solution
+  local_evaluation_point = present_solution;
+  evaluation_point       = present_solution;
+  assembly_driver->compare_analytical_matrix_with_fd(get_assembly_context());
 }
 
 template <int dim>
@@ -382,52 +358,8 @@ void ElasticitySolver<dim>::assemble_rhs()
   TimerOutput::Scope t(computing_timer, "Assemble RHS");
 
   system_rhs = 0;
-
-  CopyData copy_data(*fe);
-
-  // Assemble RHS (multithreaded if supported)
-  WorkStream::run(dof_handler.begin_active(),
-                  dof_handler.end(),
-                  *this,
-                  &ElasticitySolver::assemble_local_rhs,
-                  &ElasticitySolver::copy_local_to_global_rhs,
-                  *scratch_data,
-                  copy_data);
-
+  assembly_driver->assemble_rhs(get_assembly_context());
   system_rhs.compress(VectorOperation::add);
-}
-
-template <int dim>
-void ElasticitySolver<dim>::assemble_local_rhs(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned = cell->is_locally_owned();
-  copy_data.cell_is_at_boundary   = cell->at_boundary();
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(cell, evaluation_point, source_terms, exact_solution);
-
-  auto &local_rhs = copy_data.local_rhs();
-  local_rhs       = 0;
-
-  for (const auto &assembler : assemblers)
-    assembler->assemble_rhs(scratch_data, copy_data);
-
-  cell->get_dof_indices(copy_data.dof_indices());
-}
-
-template <int dim>
-void ElasticitySolver<dim>::copy_local_to_global_rhs(const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-  zero_constraints.distribute_local_to_global(copy_data.local_rhs(),
-                                              copy_data.dof_indices(),
-                                              system_rhs);
 }
 
 template <int dim>

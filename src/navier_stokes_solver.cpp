@@ -260,9 +260,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::initialize()
   // Interval index is set in set_interval_data()
   prefix_data.is_time_subinterval =
     param.transient_fixed_point_adaptation_enabled();
-
-  // Create the assemblers
-  setup_assemblers();
 }
 
 template <int dim, bool with_moving_mesh>
@@ -397,7 +394,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
 
   setup_mappings();
   initialize_interval(interval_index);
-  create_scratch_data();
 
   if (param.bc_data.enforce_zero_mean_pressure)
     create_zero_mean_pressure_constraints_data();
@@ -407,6 +403,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::run_time_subinterval(
   create_nonzero_constraints();
   check_boundary_flux_compatibility();
   create_sparsity_pattern();
+  setup_assembly_driver();
 
   /**
    * Apply initial refinement.
@@ -1112,6 +1109,74 @@ NavierStokesSolver<dim, with_moving_mesh>::get_current_auxiliary_state() const
 }
 
 template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::setup_assembly_driver()
+{
+  if (param.mms_param.enable)
+  {
+    source_term_cache.clear();
+    source_term_cache.reinit(triangulation->n_active_cells());
+  }
+
+  assembly_driver = create_assembly_driver();
+}
+
+template <int dim, bool with_moving_mesh>
+Assembly::Context<dim>
+NavierStokesSolver<dim, with_moving_mesh>::get_assembly_context()
+{
+  return {param,
+          *dof_handler,
+          zero_constraints,
+          evaluation_point,
+          *previous_solutions,
+          *source_terms,
+          *exact_solution,
+          system_matrix,
+          system_rhs};
+}
+
+template <int dim, bool with_moving_mesh>
+SourceTermCache<dim> *
+NavierStokesSolver<dim, with_moving_mesh>::get_source_term_cache()
+{
+  return param.mms_param.enable ? &source_term_cache : nullptr;
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::assemble_matrix()
+{
+  TimerOutput::Scope t(computing_timer, "Assemble matrix");
+
+  system_matrix = 0;
+  assembly_driver->assemble_matrix(get_assembly_context());
+  system_matrix.compress(VectorOperation::add);
+
+  add_algebraic_terms_to_matrix();
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim, with_moving_mesh>::assemble_rhs()
+{
+  TimerOutput::Scope t(computing_timer, "Assemble RHS");
+
+  system_rhs = 0;
+  assembly_driver->assemble_rhs(get_assembly_context());
+  system_rhs.compress(VectorOperation::add);
+
+  add_algebraic_terms_to_rhs();
+}
+
+template <int dim, bool with_moving_mesh>
+void NavierStokesSolver<dim,
+                        with_moving_mesh>::compare_analytical_matrix_with_fd()
+{
+  // Compare the matrices at the present solution
+  local_evaluation_point = *present_solution;
+  evaluation_point       = *present_solution;
+  assembly_driver->compare_analytical_matrix_with_fd(get_assembly_context());
+}
+
+template <int dim, bool with_moving_mesh>
 void NavierStokesSolver<dim, with_moving_mesh>::solve_linear_system()
 {
   const auto &linear_solver_param = param.linear_solver.at(this->solver_type);
@@ -1496,7 +1561,6 @@ void NavierStokesSolver<dim, with_moving_mesh>::adapt_mesh()
   {
     setup_dofs();
     setup_mappings();
-    create_scratch_data();
     constrained_pressure_dof = numbers::invalid_dof_index;
     if (param.bc_data.enforce_zero_mean_pressure)
       create_zero_mean_pressure_constraints_data();
@@ -1504,6 +1568,7 @@ void NavierStokesSolver<dim, with_moving_mesh>::adapt_mesh()
     create_zero_constraints();
     create_nonzero_constraints();
     create_sparsity_pattern();
+    setup_assembly_driver();
     direct_solver_reuse =
       std::make_unique<PETScWrappers::SparseDirectMUMPSReuse>(solver_control,
                                                               mpi_communicator);

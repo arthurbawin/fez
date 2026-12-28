@@ -70,6 +70,13 @@ public:
    */
   void set_keep_tau_constant(const bool /*keep_constant*/) {}
 
+  /**
+   * Dummy setters for the assembly driver interface. This scratch does not
+   * cache the source terms, and has no data on the cell faces.
+   */
+  void set_source_term_cache(SourceTermCache<dim> * /*cache*/) {}
+  void set_enable_face_data(const bool /*enable*/) {}
+
 private:
   void allocate()
   {
@@ -107,9 +114,10 @@ private:
 public:
   template <typename VectorType>
   void reinit(const typename DoFHandler<dim>::active_cell_iterator &cell,
-              const VectorType                     &current_solution,
-              const std::shared_ptr<Function<dim>> &source_terms,
-              const std::shared_ptr<Function<dim>> & /*exact_solution*/)
+              const VectorType &current_solution,
+              const std::vector<VectorType> & /*previous_solutions*/,
+              const Function<dim> &source_terms,
+              const Function<dim> & /*exact_solution*/)
   {
     fe_values.reinit(cell);
 
@@ -126,19 +134,19 @@ public:
       current_solution, position_sym_gradients);
 
     const auto &quadrature_points = fe_values.get_quadrature_points();
-    source_terms->vector_value_list(quadrature_points, source_term_full);
+    source_terms.vector_value_list(quadrature_points, source_term_full);
 
     // First map the quadrature point to the current configuration
     // The quadrature points in the current configuration are simply the
     // position field interpolated at the reference space quadrature points
     for (unsigned int q = 0; q < n_q_points; ++q)
       qpoints_current_mesh[q] = position_values[q];
-    source_terms->vector_value_list(qpoints_current_mesh,
-                                    source_term_full_current_mesh);
+    source_terms.vector_value_list(qpoints_current_mesh,
+                                   source_term_full_current_mesh);
 
     // These are computed with finite differences by deal.II (AutoDerivative)
-    source_terms->vector_gradient_list(qpoints_current_mesh,
-                                       grad_source_term_full_current_mesh);
+    source_terms.vector_gradient_list(qpoints_current_mesh,
+                                      grad_source_term_full_current_mesh);
 
     for (unsigned int q = 0; q < n_q_points; ++q)
     {

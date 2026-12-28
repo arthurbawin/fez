@@ -302,8 +302,8 @@ namespace NavierStokesScratch
       // A cache is attached if this is an MMS
       Assert(source_term_cache || !param.mms_param.enable,
              ExcMessage("No source term cache with a manufactured solution: "
-                        "the solver's create_scratch_data() must call "
-                        "setup_scratch_data()."));
+                        "the solver's create_assembly_driver() must pass "
+                        "get_source_term_cache() to the assembly driver."));
       if (source_term_cache)
         source_term_cache->get_values(
           source_terms, active_cell_index, configuration, points, values);
@@ -1249,6 +1249,7 @@ namespace NavierStokesScratch
       velocity_dofs.clear();
       pressure_dofs.clear();
       position_dofs.clear();
+      lambda_dofs.clear();
       tracer_dofs.clear();
       potential_dofs.clear();
       temperature_dofs.clear();
@@ -1265,6 +1266,8 @@ namespace NavierStokesScratch
           pressure_dofs.push_back(i);
         else if (ordering.is_position(comp))
           position_dofs.push_back(i);
+        else if (ordering.is_lambda(comp))
+          lambda_dofs.push_back(i);
         else if (ordering.is_tracer(comp))
           tracer_dofs.push_back(i);
         else if (ordering.is_potential(comp))
@@ -1477,11 +1480,13 @@ namespace NavierStokesScratch
      * Local dofs of each variable on the current cell, in increasing order.
      * The per-dof shape function data of each variable are only computed for
      * its dofs, and assemblers can loop over these lists instead of testing
-     * the component of each dof.
+     * the component of each dof. With hp solvers, the list of a variable is
+     * empty on the cells where this variable is not defined.
      */
     std::vector<unsigned int> velocity_dofs;
     std::vector<unsigned int> pressure_dofs;
     std::vector<unsigned int> position_dofs;
+    std::vector<unsigned int> lambda_dofs;
     std::vector<unsigned int> tracer_dofs;
     std::vector<unsigned int> potential_dofs;
     std::vector<unsigned int> temperature_dofs;

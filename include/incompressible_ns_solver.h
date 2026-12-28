@@ -1,8 +1,7 @@
 #ifndef INCOMPRESSIBLE_NS_SOLVER_H
 #define INCOMPRESSIBLE_NS_SOLVER_H
 
-#include <assembly/assembler.h>
-#include <copy_data.h>
+#include <assembly/fe_values_driver.h>
 #include <deal.II/fe/fe_values_extractors.h>
 #include <deal.II/lac/dynamic_sparsity_pattern.h>
 #include <linear_solver.h>
@@ -46,9 +45,10 @@ using namespace dealii;
 template <int dim>
 class NSSolver : public NavierStokesSolver<dim>
 {
-  using ScratchData = NavierStokesScratch::ScratchDataIncompressibleNS<dim>;
-  using CopyData    = CopyDataBase<1>;
-  using Assembler   = Assembly::AssemblerBase<ScratchData, CopyData>;
+  using ScratchData    = NavierStokesScratch::ScratchDataIncompressibleNS<dim>;
+  using AssemblyDriver = Assembly::FEValuesDriver<dim, ScratchData>;
+  using CopyData       = typename AssemblyDriver::CopyData;
+  using Assembler      = typename AssemblyDriver::Assembler;
 
 public:
   /**
@@ -67,14 +67,10 @@ public:
   virtual void reset_solver_specific_data() override;
 
   /**
-   * Create the scratch data structure for this solver.
+   * Create the scratch data, assemblers and assembly driver for this solver.
    */
-  virtual void create_scratch_data() override;
-
-  /**
-   * Create the volume and boundary assemblers for this solver.
-   */
-  virtual void setup_assemblers() override;
+  virtual std::unique_ptr<Assembly::DriverBase<dim>>
+  create_assembly_driver() override;
 
   /**
    * Create the matrix sparsity pattern, given the finite element spaces and
@@ -91,47 +87,6 @@ public:
   virtual void
   add_solver_specific_sparsity_entries(DynamicSparsityPattern & /* dsp */)
   {}
-
-  /**
-   * Assemble the linearized Jacobian matrix at the current evaluation point
-   */
-  virtual void assemble_matrix() override;
-
-  /**
-   * Compute the element-wise matrix. This function is passed to
-   * WorkStream::run to perform multithreaded assembly if supported
-   * (i.e., if using thread-safe matrix and vector wrappers).
-   */
-  void assemble_local_matrix(
-    const typename DoFHandler<dim>::active_cell_iterator &cell,
-    ScratchData                                          &scratchData,
-    CopyData                                             &copy_data);
-
-  /**
-   * Assemble the element-wise matrix computed with assemble_local_matrix
-   * into the global matrix. Passed to WorkStream::run (see above).
-   */
-  void copy_local_to_global_matrix(const CopyData &copy_data);
-
-  virtual void compare_analytical_matrix_with_fd() override;
-
-  /**
-   * Assemble the Newton residual at the current evaluation point
-   */
-  virtual void assemble_rhs() override;
-
-  /**
-   * See assemble_local_matrix.
-   */
-  void
-  assemble_local_rhs(const typename DoFHandler<dim>::active_cell_iterator &cell,
-                     ScratchData &scratchData,
-                     CopyData    &copy_data);
-
-  /**
-   * See copy_local_to_global_matrix.
-   */
-  void copy_local_to_global_rhs(const CopyData &copy_data);
 
   /**
    * Create and initialize the chosen preconditioner.
@@ -191,10 +146,6 @@ protected:
 
   // Non-owning pointer to base class fixed_mapping, used for convenience.
   const Mapping<dim> *mapping;
-
-  std::unique_ptr<ScratchData> scratch_data;
-
-  std::vector<std::unique_ptr<Assembler>> assemblers;
 
   /**
    * PETSc-based preconditioner (e.g. ILU or AMG through BoomerAMG)

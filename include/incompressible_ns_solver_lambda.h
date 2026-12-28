@@ -1,9 +1,9 @@
 #ifndef INCOMPRESSIBLE_NS_SOLVER_LAMBDA_H
 #define INCOMPRESSIBLE_NS_SOLVER_LAMBDA_H
 
+#include <assembly/fe_values_driver.h>
 #include <assembly/incompressible_ns_assemblers.h>
 #include <components_ordering.h>
-#include <copy_data.h>
 #include <deal.II/base/convergence_table.h>
 #include <deal.II/base/index_set.h>
 #include <deal.II/base/table_handler.h>
@@ -51,8 +51,10 @@ protected:
 
   using ScratchData =
     NavierStokesScratch::ScratchDataIncompressibleNSLambda<dim>;
-  using CopyData  = CopyDataBase<n_hp_partitions>;
-  using Assembler = Assembly::AssemblerBase<ScratchData, CopyData>;
+  using AssemblyDriver =
+    Assembly::FEValuesDriver<dim, ScratchData, n_hp_partitions>;
+  using CopyData  = typename AssemblyDriver::CopyData;
+  using Assembler = typename AssemblyDriver::Assembler;
 
 public:
   /**
@@ -66,14 +68,10 @@ public:
   virtual ~NSSolverLambda();
 
   /**
-   * Create the scratch data structure for this solver.
+   * Create the scratch data, assemblers and assembly driver for this solver.
    */
-  virtual void create_scratch_data() override;
-
-  /**
-   * Create the volume and boundary assemblers for this solver.
-   */
-  virtual void setup_assemblers() override;
+  virtual std::unique_ptr<Assembly::DriverBase<dim>>
+  create_assembly_driver() override;
 
   /**
    * Create the AffineConstraints storing the lambda = 0
@@ -167,41 +165,6 @@ public:
    *
    */
   virtual void create_sparsity_pattern() override;
-
-  /**
-   *
-   */
-  void assemble_local_matrix(
-    const typename DoFHandler<dim>::active_cell_iterator &cell,
-    ScratchData                                          &scratchData,
-    CopyData                                             &copy_data);
-
-  void copy_local_to_global_matrix(const CopyData &copy_data);
-
-  virtual void compare_analytical_matrix_with_fd() override;
-
-  /**
-   *
-   */
-  virtual void assemble_matrix() override;
-
-  /**
-   *
-   */
-  void
-  assemble_local_rhs(const typename DoFHandler<dim>::active_cell_iterator &cell,
-                     ScratchData &scratchData,
-                     CopyData    &copy_data);
-
-  /**
-   * See copy_local_to_global_matrix.
-   */
-  void copy_local_to_global_rhs(const CopyData &copy_data);
-
-  /**
-   *
-   */
-  virtual void assemble_rhs() override;
 
   /**
    *
@@ -303,10 +266,6 @@ protected:
   hp::QCollection<dim>       quadrature_collection;
   hp::QCollection<dim - 1>   face_quadrature_collection;
   hp::QCollection<dim - 1>   error_face_quadrature_collection;
-
-  std::unique_ptr<ScratchData> scratch_data;
-
-  std::vector<std::unique_ptr<Assembler>> assemblers;
 
   FEValuesExtractors::Vector lambda_extractor;
   ComponentMask              lambda_mask;

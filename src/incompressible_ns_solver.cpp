@@ -1,8 +1,5 @@
 
 #include <assembly/incompressible_ns_assemblers.h>
-#include <compare_matrix.h>
-#include <deal.II/base/multithread_info.h>
-#include <deal.II/base/work_stream.h>
 #include <deal.II/dofs/dof_renumbering.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
@@ -129,20 +126,6 @@ void NSSolver<dim>::MMSSourceTerm::vector_value(const Point<dim> &p,
 }
 
 template <int dim>
-void NSSolver<dim>::create_scratch_data()
-{
-  scratch_data = std::make_unique<ScratchData>(*this->ordering,
-                                               *fe,
-                                               *mapping,
-                                               *mapping,
-                                               *this->quadrature,
-                                               *this->face_quadrature,
-                                               this->time_handler,
-                                               this->param);
-  this->setup_scratch_data(*scratch_data, assemblers);
-}
-
-template <int dim>
 void NSSolver<dim>::reset_solver_specific_data()
 {
   preconditioner.reset();
@@ -150,9 +133,19 @@ void NSSolver<dim>::reset_solver_specific_data()
 }
 
 template <int dim>
-void NSSolver<dim>::setup_assemblers()
+std::unique_ptr<Assembly::DriverBase<dim>>
+NSSolver<dim>::create_assembly_driver()
 {
-  assemblers.clear();
+  auto scratch_data = std::make_unique<ScratchData>(*this->ordering,
+                                                    *fe,
+                                                    *mapping,
+                                                    *mapping,
+                                                    *this->quadrature,
+                                                    *this->face_quadrature,
+                                                    this->time_handler,
+                                                    this->param);
+
+  std::vector<std::unique_ptr<Assembler>> assemblers;
 
   using namespace Assembly::IncompressibleNavierStokes;
 
@@ -175,6 +168,10 @@ void NSSolver<dim>::setup_assemblers()
     setup(Assembly::Flags<divergence_form>());
   else
     setup(Assembly::Flags<ns_laplace_form>());
+
+  return std::make_unique<AssemblyDriver>(std::move(scratch_data),
+                                          std::move(assemblers),
+                                          this->get_source_term_cache());
 }
 
 template <int dim>
@@ -256,131 +253,6 @@ void NSSolver<dim>::create_sparsity_pattern()
                            " (error code " + std::to_string(ierr) + ")"));
   }
 #endif
-}
-
-template <int dim>
-void NSSolver<dim>::assemble_matrix()
-{
-  TimerOutput::Scope t(this->computing_timer, "Assemble matrix");
-
-  CopyData copy_data(*fe);
-
-  this->system_matrix = 0;
-  this->do_matrix_assembly(*this,
-                           this->dof_handler->begin_active(),
-                           this->dof_handler->end(),
-                           *scratch_data,
-                           copy_data,
-                           this->param.nonlinear_solver.analytic_jacobian);
-  this->system_matrix.compress(VectorOperation::add);
-}
-
-template <int dim>
-void NSSolver<dim>::assemble_local_matrix(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned = cell->is_locally_owned();
-  copy_data.cell_is_at_boundary   = cell->at_boundary();
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(cell,
-                      this->evaluation_point,
-                      *this->previous_solutions,
-                      *this->source_terms,
-                      *this->exact_solution);
-
-  auto &local_matrix = copy_data.local_matrix();
-  local_matrix       = 0;
-
-  for (const auto &assembler : assemblers)
-    assembler->assemble_matrix(scratch_data, copy_data);
-
-  cell->get_dof_indices(copy_data.dof_indices());
-}
-
-template <int dim>
-void NSSolver<dim>::copy_local_to_global_matrix(const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-
-  this->zero_constraints.distribute_local_to_global(copy_data.local_matrix(),
-                                                    copy_data.dof_indices(),
-                                                    this->system_matrix);
-}
-
-template <int dim>
-void NSSolver<dim>::compare_analytical_matrix_with_fd()
-{
-  CopyData copy_data(*fe);
-  Verification::compare_analytical_matrix_with_fd<dim>(
-    *this,
-    *scratch_data,
-    copy_data,
-    this->param.nonlinear_solver.write_problematic_elements);
-}
-
-template <int dim>
-void NSSolver<dim>::assemble_rhs()
-{
-  TimerOutput::Scope t(this->computing_timer, "Assemble RHS");
-
-  this->system_rhs = 0;
-
-  CopyData copy_data(*fe);
-
-  // Assemble RHS (multithreaded if supported)
-  WorkStream::run(this->dof_handler->begin_active(),
-                  this->dof_handler->end(),
-                  *this,
-                  &NSSolver::assemble_local_rhs,
-                  &NSSolver::copy_local_to_global_rhs,
-                  *scratch_data,
-                  copy_data);
-
-  this->system_rhs.compress(VectorOperation::add);
-}
-
-template <int dim>
-void NSSolver<dim>::assemble_local_rhs(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned = cell->is_locally_owned();
-  copy_data.cell_is_at_boundary   = cell->at_boundary();
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(cell,
-                      this->evaluation_point,
-                      *this->previous_solutions,
-                      *this->source_terms,
-                      *this->exact_solution);
-
-  auto &local_rhs = copy_data.local_rhs();
-  local_rhs       = 0;
-
-  for (const auto &assembler : assemblers)
-    assembler->assemble_rhs(scratch_data, copy_data);
-
-  cell->get_dof_indices(copy_data.dof_indices());
-}
-
-template <int dim>
-void NSSolver<dim>::copy_local_to_global_rhs(const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-
-  this->zero_constraints.distribute_local_to_global(copy_data.local_rhs(),
-                                                    copy_data.dof_indices(),
-                                                    this->system_rhs);
 }
 
 template <int dim>

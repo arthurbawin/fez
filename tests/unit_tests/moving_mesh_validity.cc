@@ -51,9 +51,12 @@ public:
       this->setup_mappings();
     else
     {
-      // This fixture bypasses run(), which initializes the source multipliers.
-      this->scratch_data->source_term_fixed_mesh_multiplier  = 1.;
-      this->scratch_data->source_term_moving_mesh_multiplier = 0.;
+      // This fixture bypasses run(), which creates the assembly driver and
+      // initializes the source multipliers.
+      this->setup_assembly_driver();
+      auto &scratch_data = this->assembly_driver->get_scratch_data();
+      scratch_data.source_term_fixed_mesh_multiplier  = 1.;
+      scratch_data.source_term_moving_mesh_multiplier = 0.;
     }
   }
 
@@ -136,7 +139,6 @@ void check_solver(const ParameterReader<dim> &param,
   if constexpr (std::is_same_v<Solver, ElasticitySolver<dim>>)
   {
     solver.set_position(-1.);
-    solver.setup_assemblers();
     solver.create_zero_constraints();
     solver.assemble_rhs();
     const double rhs_norm = solver.get_system_rhs().l2_norm();

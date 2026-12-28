@@ -3,6 +3,7 @@
 
 #include <petscvec.h>
 
+#include <assembly/driver.h>
 #include <copy_data.h>
 #include <deal.II/dofs/dof_handler.h>
 #include <deal.II/fe/mapping_fe_field.h>
@@ -67,13 +68,12 @@ namespace Verification
    * as constants. They are computed from the unperturbed solution and kept
    * unchanged during the finite differences. This allows the analytic and
    * numerical Jacobians to be compared using the same assumption about tau.
+   *
+   * The local matrices and right-hand sides are computed by @p assembly_driver, at the evaluation point of the @p context.
    */
-  template <int dim, typename Solver, typename ScratchData, typename CopyData>
-  void compare_analytical_matrix_with_fd(
-    Solver      &solver,
-    ScratchData &scratch_data,
-    CopyData    &copy_data,
-    const bool   print_problematic_elements = false);
+  template <int dim, typename AssemblyDriverType>
+  void compare_analytical_matrix_with_fd(AssemblyDriverType &assembly_driver,
+                                         const Assembly::Context<dim> &context);
 } // namespace Verification
 
 /* ---------------- Template functions ----------------- */
@@ -192,14 +192,21 @@ namespace Verification
     copy_data.local_rhs(fe_index) = ref_local_rhs;
   }
 
-  template <int dim, typename Solver, typename ScratchData, typename CopyData>
-  void compare_analytical_matrix_with_fd(Solver      &solver,
-                                         ScratchData &scratch_data,
-                                         CopyData    &copy_data,
-                                         const bool print_problematic_elements)
+  template <int dim, typename AssemblyDriverType>
+  void compare_analytical_matrix_with_fd(AssemblyDriverType &assembly_driver,
+                                         const Assembly::Context<dim> &context)
   {
-    const auto &param       = solver.get_parameters();
-    const auto &dof_handler = solver.get_dof_handler();
+    using ScratchData = typename AssemblyDriverType::ScratchData;
+    using CopyData    = typename AssemblyDriverType::CopyData;
+
+    const auto &param       = context.param;
+    const auto &dof_handler = context.dof_handler;
+    const auto  comm        = dof_handler.get_mpi_communicator();
+    const bool  print_problematic_elements =
+      param.nonlinear_solver.write_problematic_elements;
+
+    ScratchData &scratch_data = assembly_driver.get_scratch_data();
+    CopyData     copy_data(dof_handler.get_fe_collection());
 
     std::vector<types::global_dof_index> local_dof_indices;
     FullMatrix<double> local_matrix, local_matrix_fd, error_matrix;
@@ -212,9 +219,6 @@ namespace Verification
         param.output.output_dir + "elements_with_mismatched_matrix.pos");
       *outfile << "View \"elements_with_mismatched_matrix\"{" << std::endl;
     }
-
-    solver.get_local_evaluation_point() = solver.get_present_solution();
-    solver.get_evaluation_point()       = solver.get_present_solution();
 
     const double abs_tol =
       param.nonlinear_solver.analytical_jacobian_absolute_tolerance;
@@ -246,16 +250,22 @@ namespace Verification
 
       {
         // Compute analytic matrix
-        solver.assemble_local_matrix(cell, scratch_data, copy_data);
+        assembly_driver.assemble_local_matrix(cell,
+                                              scratch_data,
+                                              copy_data,
+                                              context);
         local_matrix = copy_data.local_matrix(fe_index);
         error_matrix.equ(1.0, local_matrix);
       }
 
       const auto assemble_local_rhs =
-        [&solver](const typename DoFHandler<dim>::active_cell_iterator &cell,
-                  ScratchData &scratch_data,
-                  CopyData    &copy_data) {
-          solver.assemble_local_rhs(cell, scratch_data, copy_data);
+        [&](const typename DoFHandler<dim>::active_cell_iterator &cell,
+            ScratchData                                          &scratch_data,
+            CopyData                                             &copy_data) {
+          assembly_driver.assemble_local_rhs(cell,
+                                             scratch_data,
+                                             copy_data,
+                                             context);
         };
 
       {
@@ -264,7 +274,7 @@ namespace Verification
         scratch_data.set_keep_tau_constant(true);
         compute_local_matrix_finite_differences(
           cell,
-          solver.get_evaluation_point(),
+          context.evaluation_point,
           assemble_local_rhs,
           scratch_data,
           copy_data,
@@ -346,13 +356,10 @@ namespace Verification
     }
 
     max_absolute_error_over_all_elements =
-      Utilities::MPI::max(max_absolute_error_over_all_elements,
-                          solver.mpi_communicator);
+      Utilities::MPI::max(max_absolute_error_over_all_elements, comm);
     max_relative_error_over_all_elements =
-      Utilities::MPI::max(max_relative_error_over_all_elements,
-                          solver.mpi_communicator);
-    matrices_match = Utilities::MPI::min(matrices_match ? 1u : 0u,
-                                         solver.mpi_communicator) == 1u;
+      Utilities::MPI::max(max_relative_error_over_all_elements, comm);
+    matrices_match = Utilities::MPI::min(matrices_match ? 1u : 0u, comm) == 1u;
 
     if (print_problematic_elements)
     {
@@ -363,7 +370,7 @@ namespace Verification
     // The errors are dominated by the round-off of the finite differences,
     // whose digits depend on the platform (compiler, FMA, BLAS of the linear
     // solver), so they are only printed if the matrices do not match.
-    if (solver.mpi_rank == 0)
+    if (Utilities::MPI::this_mpi_process(comm) == 0)
     {
       if (matrices_match)
         std::cout << "Analytical and finite differences matrices match"

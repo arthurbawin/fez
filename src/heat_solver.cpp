@@ -1,7 +1,6 @@
 
+#include <assembly/heat_assemblers.h>
 #include <boundary_condition_tools.h>
-#include <compare_matrix.h>
-#include <deal.II/base/work_stream.h>
 #include <deal.II/dofs/dof_tools.h>
 #include <deal.II/fe/fe_q.h>
 #include <deal.II/fe/fe_simplex_p.h>
@@ -279,6 +278,7 @@ void HeatSolver<dim>::run_time_subinterval(const unsigned int interval_index)
   create_zero_constraints();
   create_nonzero_constraints();
   create_sparsity_pattern();
+  setup_assembly_driver();
 
   /**
    * Apply initial refinement.
@@ -366,7 +366,6 @@ void HeatSolver<dim>::run()
 {
   reset();
   initialize();
-  create_scratch_data();
 
   for (unsigned int i = 0; i < param.time_integration.n_time_intervals; ++i)
     run_time_subinterval(i);
@@ -435,10 +434,34 @@ void HeatSolver<dim>::setup_dofs()
 }
 
 template <int dim>
-void HeatSolver<dim>::create_scratch_data()
+void HeatSolver<dim>::setup_assembly_driver()
 {
-  scratch_data = std::make_unique<ScratchData>(
+  auto scratch_data = std::make_unique<ScratchData>(
     *fe, *mapping, *quadrature, *face_quadrature, time_handler, param);
+
+  std::vector<std::unique_ptr<Assembler>> assemblers;
+  assemblers.emplace_back(
+    std::make_unique<
+      Assembly::Heat::VolumeAssembler<dim, ScratchData, CopyData>>());
+
+  assembly_driver =
+    std::make_unique<AssemblyDriver>(std::move(scratch_data),
+                                     std::move(assemblers),
+                                     /* source_term_cache = */ nullptr);
+}
+
+template <int dim>
+Assembly::Context<dim> HeatSolver<dim>::get_assembly_context()
+{
+  return {param,
+          *dof_handler,
+          zero_constraints,
+          evaluation_point,
+          *previous_solutions,
+          *source_terms,
+          *exact_solution,
+          system_matrix,
+          system_rhs};
 }
 
 template <int dim>
@@ -552,87 +575,17 @@ void HeatSolver<dim>::assemble_matrix()
   TimerOutput::Scope t(computing_timer, "Assemble matrix");
 
   system_matrix = 0;
-
-  CopyData copy_data(*fe);
-
-#if defined(FEZ_WITH_PETSC)
-  AssertThrow(
-    MultithreadInfo::n_threads() == 1,
-    ExcMessage(
-      "Assembly is running with more than 1 thread, but uses PETSc wrappers "
-      "for parallel matrix and vectors, which are not thread safe."));
-#endif
-
-  // Assemble matrix (multithreaded if supported)
-  WorkStream::run(dof_handler->begin_active(),
-                  dof_handler->end(),
-                  *this,
-                  &HeatSolver::assemble_local_matrix,
-                  &HeatSolver::copy_local_to_global_matrix,
-                  *scratch_data,
-                  copy_data);
+  assembly_driver->assemble_matrix(get_assembly_context());
   system_matrix.compress(VectorOperation::add);
-}
-
-template <int dim>
-void HeatSolver<dim>::assemble_local_matrix(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned = cell->is_locally_owned();
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(
-    cell, evaluation_point, *previous_solutions, source_terms, exact_solution);
-
-  auto &local_matrix = copy_data.local_matrix();
-  local_matrix       = 0;
-
-  const double bdf_c0 = time_handler.bdf_coefficients[0];
-
-  for (unsigned int q = 0; q < scratch_data.n_q_points; ++q)
-  {
-    const double JxW        = scratch_data.JxW[q];
-    const auto  &phi_t      = scratch_data.phi_t[q];
-    const auto  &grad_phi_t = scratch_data.grad_phi_t[q];
-
-    for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-    {
-      const auto &phi_t_i      = phi_t[i];
-      const auto &grad_phi_t_i = grad_phi_t[i];
-
-      for (unsigned int j = 0; j < scratch_data.dofs_per_cell; ++j)
-      {
-        local_matrix(i, j) +=
-          (bdf_c0 * phi_t_i * phi_t[j] + grad_phi_t_i * grad_phi_t[j]) * JxW;
-      }
-    }
-  }
-  cell->get_dof_indices(copy_data.dof_indices());
-}
-
-template <int dim>
-void HeatSolver<dim>::copy_local_to_global_matrix(const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-  zero_constraints.distribute_local_to_global(copy_data.local_matrix(),
-                                              copy_data.dof_indices(),
-                                              system_matrix);
 }
 
 template <int dim>
 void HeatSolver<dim>::compare_analytical_matrix_with_fd()
 {
-  CopyData copy_data(*fe);
-  Verification::compare_analytical_matrix_with_fd<dim>(
-    *this,
-    *scratch_data,
-    copy_data,
-    this->param.nonlinear_solver.write_problematic_elements);
+  // Compare the matrices at the present solution
+  local_evaluation_point = *present_solution;
+  evaluation_point       = *present_solution;
+  assembly_driver->compare_analytical_matrix_with_fd(get_assembly_context());
 }
 
 template <int dim>
@@ -641,75 +594,8 @@ void HeatSolver<dim>::assemble_rhs()
   TimerOutput::Scope t(computing_timer, "Assemble RHS");
 
   system_rhs = 0;
-
-  CopyData copy_data(*fe);
-
-  // Assemble RHS (multithreaded if supported)
-  WorkStream::run(dof_handler->begin_active(),
-                  dof_handler->end(),
-                  *this,
-                  &HeatSolver::assemble_local_rhs,
-                  &HeatSolver::copy_local_to_global_rhs,
-                  *scratch_data,
-                  copy_data);
-
+  assembly_driver->assemble_rhs(get_assembly_context());
   system_rhs.compress(VectorOperation::add);
-}
-
-template <int dim>
-void HeatSolver<dim>::assemble_local_rhs(
-  const typename DoFHandler<dim>::active_cell_iterator &cell,
-  ScratchData                                          &scratch_data,
-  CopyData                                             &copy_data)
-{
-  copy_data.cell_is_locally_owned = cell->is_locally_owned();
-
-  if (!cell->is_locally_owned())
-    return;
-
-  scratch_data.reinit(
-    cell, evaluation_point, *previous_solutions, source_terms, exact_solution);
-
-  auto &local_rhs = copy_data.local_rhs();
-  local_rhs       = 0;
-
-  //
-  // Volume contributions
-  //
-  for (unsigned int q = 0; q < scratch_data.n_q_points; ++q)
-  {
-    const double JxW = scratch_data.JxW[q];
-
-    const auto &temperature_value    = scratch_data.temperature_values[q];
-    const auto &temperature_gradient = scratch_data.temperature_gradients[q];
-    const auto &source_term_temperature =
-      scratch_data.source_term_temperature[q];
-
-    const double dTdt = time_handler.compute_time_derivative_at_quadrature_node(
-      q, temperature_value, scratch_data.previous_temperature_values);
-
-    const auto &phi_t      = scratch_data.phi_t[q];
-    const auto &grad_phi_t = scratch_data.grad_phi_t[q];
-
-    for (unsigned int i = 0; i < scratch_data.dofs_per_cell; ++i)
-    {
-      local_rhs(i) -= (phi_t[i] * (dTdt + source_term_temperature) +
-                       grad_phi_t[i] * temperature_gradient) *
-                      JxW;
-    }
-  }
-
-  cell->get_dof_indices(copy_data.dof_indices());
-}
-
-template <int dim>
-void HeatSolver<dim>::copy_local_to_global_rhs(const CopyData &copy_data)
-{
-  if (!copy_data.cell_is_locally_owned)
-    return;
-  zero_constraints.distribute_local_to_global(copy_data.local_rhs(),
-                                              copy_data.dof_indices(),
-                                              system_rhs);
 }
 
 template <int dim>
@@ -900,6 +786,7 @@ void HeatSolver<dim>::adapt_mesh()
     create_zero_constraints();
     create_nonzero_constraints();
     create_sparsity_pattern();
+    setup_assembly_driver();
     direct_solver_reuse =
       std::make_unique<PETScWrappers::SparseDirectMUMPSReuse>(solver_control,
                                                               mpi_communicator);
